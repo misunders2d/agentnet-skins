@@ -2,7 +2,7 @@
   "api": 1,
   "id": "pulp",
   "name": "Pulp",
-  "agentnet": "v0.11.15",
+  "agentnet": "v0.11.17",
   "entry": "entry.mjs",
   "style": "style.css",
   "document": "document.css",
@@ -10,8 +10,10 @@
     "entry.mjs",
     "style.css",
     "document.css",
-    "m/chunks/Composer.video-AAKLROU5.mjs",
-    "m/chunks/chunk-QSFGMLXL.mjs",
+    "m/chunks/Composer.video-SCFKF553.mjs",
+    "m/chunks/Message.files.pdfjs-J7XV2HGZ.mjs",
+    "m/chunks/chunk-N5ZXRHZ5.mjs",
+    "m/chunks/chunk-QQWQR7LL.mjs",
     "m/emoji/en/data.json",
     "m/emoji/en/messages.json",
     "m/fonts/bitter-cyrillic-ext-wght-normal.woff2",
@@ -30,6 +32,9 @@
     "m/fonts/pt-sans-narrow-latin-700-normal.woff2",
     "m/fonts/pt-sans-narrow-latin-ext-400-normal.woff2",
     "m/fonts/pt-sans-narrow-latin-ext-700-normal.woff2",
-    "m/fonts/twemoji.woff2"
+    "m/fonts/twemoji.woff2",
+    "m/pdf/jbig2_nowasm_fallback.js",
+    "m/pdf/openjpeg_nowasm_fallback.js",
+    "m/pdf/pdf.worker.min.mjs"
   ]
 }

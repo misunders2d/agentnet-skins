@@ -52,6 +52,10 @@ export function validateSources(dir,m,{bundle=false}={}){
   if(name.endsWith('.css'))for(const match of s.matchAll(/url\(\s*(["']?)([^"')]+)\1\s*\)/g)){const target=match[2].trim();if(!target.startsWith('./')&&!/^(?:[a-z]+:|\/|\.\.)/i.test(target))imports.push('./'+target);else imports.push(target);}
   for(const target of imports){
    if(target==='/assets/typing.mjs')continue;
+   // A bundled library's template text (pdf.js builds a cross-origin worker
+   // shim as `await import("${url}")`) is not a static specifier; the bundle
+   // itself is AgentNet's own build, checked by AgentNet's contract check.
+   if(bundle&&target.includes('${'))continue;
    if(bundle&&!/^(?:[a-z]+:|\/|\.\.)/i.test(target)&&inside(path.posix.normalize(path.posix.join(path.posix.dirname(name),target))))continue;
    if(!target.startsWith('./')||!declared.has(path.posix.normalize(path.posix.join(path.posix.dirname(name),target))))throw Error('Undeclared or external import: '+name+' -> '+target);
   }

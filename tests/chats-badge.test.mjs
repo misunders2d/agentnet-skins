@@ -34,29 +34,37 @@ const server=http.createServer((req,res)=>{
  catch{res.writeHead(404);res.end();}
 });
 
-test('Classic, Holonet and Zoom show unread on the Chats rail item: count, muted-only dot, cleared',async()=>{
+test('Classic, Holonet and Zoom show unread on the Chats rail item at 1280 and 390: count, 99+ inside the item and clear of the icon, muted-only dot, cleared',async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  try{
-  for(const skin of ['classic','holonet','zoom']){
-   const context=await browser.newContext({viewport:{width:1280,height:720}}),page=await context.newPage(),errors=[];
+  for(const skin of ['classic','holonet','zoom'])for(const [vw,vh] of [[1280,720],[390,844]]){
+   const tag=skin+' '+vw,context=await browser.newContext({viewport:{width:vw,height:vh}}),page=await context.newPage(),errors=[];
    page.setDefaultTimeout(8000);page.on('pageerror',e=>errors.push(String(e.stack)));
    await page.goto(origin+'/?skin='+skin);await page.waitForFunction(()=>window.ready);
    const chats=page.locator('#skin').getByRole('button',{name:'Chats',exact:true}),badge=page.locator('#skin #chats-unread');
    await badge.waitFor({state:'visible'});
-   assert.equal((await badge.innerText()).trim(),'3',skin+': count');
-   assert.equal(await chats.getAttribute('aria-description'),'3 unread',skin+': spoken count, name stays Chats');
-   if(shots)await page.screenshot({path:path.join(shots,'chats-badge-'+skin+'-count.png')});
+   assert.equal((await badge.innerText()).trim(),'3',tag+': count');
+   assert.equal(await chats.getAttribute('aria-description'),'3 unread',tag+': spoken count, name stays Chats');
+   // The widest badge stays inside the Chats item (so the rail) and the viewport, clear of the icon.
+   await page.evaluate(()=>fixture.set(120,120));
+   await page.waitForFunction(()=>document.querySelector('#skin').shadowRoot.querySelector('#chats-unread')?.textContent==='99+');
+   const box=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return{l:b.left,t:b.top,r:b.right,b:b.bottom};},c=document.querySelector('#skin').shadowRoot.querySelector('#nav-chats');return{item:r(c),badge:r(c.querySelector('#chats-unread')),icon:r(c.querySelector('svg')),vw:innerWidth,vh:innerHeight};});
+   const inside=(a,o)=>a.l>=o.l-1&&a.t>=o.t-1&&a.r<=o.r+1&&a.b<=o.b+1,apart=(a,o)=>a.r<=o.l+1||a.l>=o.r-1||a.b<=o.t+1||a.t>=o.b-1;
+   assert.ok(inside(box.badge,box.item),tag+': 99+ inside the Chats item '+JSON.stringify(box));
+   assert.ok(inside(box.badge,{l:0,t:0,r:box.vw,b:box.vh}),tag+': 99+ inside the viewport '+JSON.stringify(box));
+   assert.ok(apart(box.badge,box.icon),tag+': 99+ clear of the icon '+JSON.stringify(box));
+   if(shots)await page.screenshot({path:path.join(shots,'chats-badge-'+skin+'-'+vw+'-99.png')});
    await page.evaluate(()=>fixture.set(2,0));
    await page.waitForFunction(()=>document.querySelector('#skin').shadowRoot.querySelector('#chats-unread.an-chats-dot:not([hidden])'));
-   assert.equal((await badge.innerText()).trim(),'',skin+': muted-only unread is a dot');
-   assert.ok((await badge.boundingBox())?.width>0,skin+': dot visible');
-   assert.equal(await chats.getAttribute('aria-description'),'Unread in muted chats',skin+': spoken dot');
-   if(shots)await page.screenshot({path:path.join(shots,'chats-badge-'+skin+'-dot.png')});
+   assert.equal((await badge.innerText()).trim(),'',tag+': muted-only unread is a dot');
+   assert.ok((await badge.boundingBox())?.width>0,tag+': dot visible');
+   assert.equal(await chats.getAttribute('aria-description'),'Unread in muted chats',tag+': spoken dot');
+   if(shots)await page.screenshot({path:path.join(shots,'chats-badge-'+skin+'-'+vw+'-dot.png')});
    await page.evaluate(()=>fixture.set(0,0));
    await badge.waitFor({state:'hidden'});
-   assert.equal(await chats.getAttribute('aria-description'),null,skin+': no description when nothing is unread');
-   assert.deepEqual(errors,[],skin+': page errors');
+   assert.equal(await chats.getAttribute('aria-description'),null,tag+': no description when nothing is unread');
+   assert.deepEqual(errors,[],tag+': page errors');
    await context.close();
   }
  }finally{await browser.close();server.close();}

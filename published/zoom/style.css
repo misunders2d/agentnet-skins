@@ -1008,6 +1008,7 @@ button.reaction { cursor: pointer; }
 
 .an-outbox-due { display: inline-block; min-width: 1.5em; padding: 2px 5px; border: 1px solid currentColor; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.2; }
 .an-outbox-due[hidden] { display: none; }
+.an-chats-dot { min-width: 0; width: 8px; height: 8px; padding: 0; background: currentColor; opacity: .7; vertical-align: middle; }
 /* agentnet-shared-v33 end */
 
 /* Native textarea selection and a package-local formatting menu. */

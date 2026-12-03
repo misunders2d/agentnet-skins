@@ -887,6 +887,9 @@ button.reaction { cursor: pointer; }
 
 .an-outbox-due { display: inline-block; min-width: 1.5em; padding: 2px 5px; border: 1px solid currentColor; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.2; }
 .an-outbox-due[hidden] { display: none; }
+.an-chats-dot { min-width: 0; width: 8px; height: 8px; padding: 0; background: currentColor; opacity: .7; vertical-align: middle; }
+.an-chats-icon { display: inline-flex; align-items: center; gap: 2px; }
+.an-chats-icon .an-outbox-due:not(.an-chats-dot) { min-width: 16px; padding: 0 3px; font-size: 11px; line-height: 16px; }
 /* agentnet-shared-v33 end */
 
 /* Pending entry keeps Activity reachable while the selected pane loads. */

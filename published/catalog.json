@@ -8,7 +8,7 @@
       "version": "1.11.3",
       "api": 1,
       "agentnet": "v0.11.17",
-      "digest": "eab1566994032e0a998d76cfdb2b9fbfc924eb8fbf1afc12dc1207f3a4ca8308",
+      "digest": "67de5b1133b9b60fd1c92e6e5b60e6da17ad07f96430906e996bc9818495693f",
       "files": [
         {
           "path": "skin.json",
@@ -17,8 +17,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "27283898a9ca9022b34ed1cf6c6b061e2261893eca4f6d81f3e49aac80f521c5",
-          "size": 482783
+          "sha256": "5c45da30b3951844125af375e91a5c456c14d2ae2089c8d85472a2c21e363fb4",
+          "size": 483814
         },
         {
           "path": "composer-followup.mjs",
@@ -32,8 +32,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "550d66f8bca2385847827f253edad0751e0bc3f0c9e8fd08a0cb73be0f84f4db",
-          "size": 67359
+          "sha256": "f17624fe7c21ef6b1a6d5d63238fe836fa94e5adeb9de6f4b841844ea31425a5",
+          "size": 67685
         },
         {
           "path": "template.mjs",
@@ -210,7 +210,7 @@
       "version": "1.11.3",
       "api": 1,
       "agentnet": "v0.11.17",
-      "digest": "3cebb257d454cdc401071d5857b1b0a5a880b10065ad21e79fe22dd249347ee0",
+      "digest": "765355511929be729425d10b6470dc400864b8edfa8022378f7837022e8afe74",
       "files": [
         {
           "path": "skin.json",
@@ -219,8 +219,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "c7dc1d293476d25f99eb876130a8fdfe77bafd07004b12973defc51b25f0f633",
-          "size": 457290
+          "sha256": "98549b6739d37518113353fd0bc4b423ba62c18db0a9bc4b79306a37f5e83d30",
+          "size": 458321
         },
         {
           "path": "composer-followup.mjs",
@@ -234,8 +234,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "a1de3b3820f800902e5ce2722ad1595b1007ea0a1201602ba6bcf4cabaec2e5c",
-          "size": 81825
+          "sha256": "cf03d169cb8b1c5bc3e581161a4faa67f022bd70865b75e483b7c850e4d6a05c",
+          "size": 82151
         },
         {
           "path": "template.mjs",
@@ -594,7 +594,7 @@
       "version": "1.11.3",
       "api": 1,
       "agentnet": "v0.11.17",
-      "digest": "ef18cd3a03922e1a7a3780a16b8a6b2a6dcf52c11e2bb9c1e3a1cf2bee8f9c67",
+      "digest": "e01c0f8f0eb158f014cb5a9b80dce8635da5334f671db1285659f78f87ee8e75",
       "files": [
         {
           "path": "skin.json",
@@ -603,8 +603,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "a0c745b98147f178083a4fa7c0e034b09724c0197ae136193abd41b9dffd7d9f",
-          "size": 503162
+          "sha256": "29446db95ac970818209ce0c518666ac52b8508ca8f9c557cd2f337c54b7c8c7",
+          "size": 504193
         },
         {
           "path": "composer-followup.mjs",
@@ -618,8 +618,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "4326e34d033ef102efc3fe95a694f61fc1bb3880638d44626bfa0c7be731f251",
-          "size": 73202
+          "sha256": "96ecf5c1b83cff8c364bb6bfd402dcbdc08e61ec1a1244a88dba207f0d036f49",
+          "size": 73528
         },
         {
           "path": "template.mjs",

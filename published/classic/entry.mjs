@@ -499,7 +499,7 @@ async function loadOverview() {
   const gen = state.gen;
   const o = await api("/api/overview");
   if (gen !== state.gen) return o; // answered for a workspace no longer shown: nothing of it is drawn
-  state.overview = o;paintReminderChanges();
+  state.overview = o;paintReminderChanges();updateChatsBadge();
   for (const id of ["profile-btn", "new-btn", "conversation-details"]) $(id).disabled = false;
   if (!state.version) state.version = o.version;
   else if (o.version && o.version !== state.version) updated(o.version);
@@ -1064,6 +1064,14 @@ function outboxOptions() {
 function updateOutboxBadge() {
  const button=$('nav-outbox'),badge=$('outbox-due');if(!button||!badge)return;
  const count=projectedReminders().filter(r=>r.overdue).length;badge.hidden=!count;badge.textContent=String(count);button.setAttribute('aria-label','Outbox'+(count?', '+count+' reminders due':''));
+}
+function updateChatsBadge() {
+ // MEL-889: the app badge's totals on Chats: the unmuted count, a dot when only muted chats are unread, nothing while unknown.
+ const button=$('nav-chats');if(!button)return;
+ let badge=$('chats-unread');if(!badge){badge=el('span',{id:'chats-unread',class:'an-outbox-due','aria-hidden':'true',hidden:true});const icon=button.querySelector('svg');if(icon){const row=el('span',{class:'an-chats-icon'});icon.replaceWith(row);row.append(icon,badge);}else button.append(badge);} // beside the icon, above the label: the item keeps its height
+ const o=state.overview,known=typeof o?.alert_total==='number'&&typeof o?.unread_total==='number',count=known?o.alert_total:0,dot=known&&!count&&o.unread_total>0;
+ badge.hidden=!count&&!dot;badge.textContent=count?(count>99?'99+':String(count)):'';badge.classList.toggle('an-chats-dot',dot);
+ if(count||dot)button.setAttribute('aria-description',count?count+' unread':'Unread in muted chats');else button.removeAttribute('aria-description');
 }
 function setupOutboxNav() {
  if($('nav-outbox'))return;

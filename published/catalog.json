@@ -7,12 +7,12 @@
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
       "version": "1.11.3",
       "api": 1,
-      "agentnet": "v0.11.17",
-      "digest": "67de5b1133b9b60fd1c92e6e5b60e6da17ad07f96430906e996bc9818495693f",
+      "agentnet": "v0.11.18",
+      "digest": "3f90ac23574dfde52ba29e1bdc33da6e1d593f226d3794233e9b18259d7e2b5c",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "037fdc9ad3c5be62470e51c53317a33ff484565594aae891645f1b4d4b38e4d4",
+          "sha256": "ac7251b9d475396507decb18a2c49ebb83bb719ca53a11eb3b603c726a6ca422",
           "size": 884
         },
         {
@@ -27,7 +27,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "6082bf6ac79be58ee5ebbf4b3eedf262f1a5e0d28cc06fd0dc33c6dba629110c",
+          "sha256": "85ece8a679fae40daf66a35aa8fb6a2925d03e677f02d49bd7ecaf1f2b505bcf",
           "size": 900
         },
         {
@@ -209,12 +209,12 @@
       "description": "A starship comms console for AgentNet: command navigation across the top, a framed transmission display, a crew panel and a command dock for writing. A brief scanner sweep and split shutters mark what you open, and both stay still when your device asks for less motion. Every chat, topic, agent and setting is still there.",
       "version": "1.11.3",
       "api": 1,
-      "agentnet": "v0.11.17",
-      "digest": "765355511929be729425d10b6470dc400864b8edfa8022378f7837022e8afe74",
+      "agentnet": "v0.11.18",
+      "digest": "b511419d60ae06a1f305daa22a45c702c5c078702857941b8ec84480924bde30",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "3e2643658e1739268de955790d320789328bcf05f56ed82a3e827a92f5b58e20",
+          "sha256": "6e3fe411daeafaf244281819e4b0fb27f957d783364e9a7026e7bce165fdf482",
           "size": 846
         },
         {
@@ -229,7 +229,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "872f8c4c6b3af2007d17e002182a22924970b6274db47dc147d75c3e3955ff2c",
+          "sha256": "bb5c22ff450e6a03cf9a134ae7ef2c254853cc3782aa40ef4cd28dee96066a15",
           "size": 862
         },
         {
@@ -406,23 +406,23 @@
       "description": "A 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, every topic opens with a chapter card, requests for your OK arrive as a glowing case, and your agents wear costumes. Everything Comic does, in a new look.",
       "version": "1.10.5",
       "api": 1,
-      "agentnet": "v0.11.17",
-      "digest": "3d0e1f9e5a6433ac003abd574eebcbeb9ea7b2ab46d9083a20e9589bdbd7a2a0",
+      "agentnet": "v0.11.18",
+      "digest": "ca355a3811ace18fd92371e639eb8f58dc4c487f8f851ecb63e418354383f889",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "c495241e2878ad004fb92f4bdffdcd4c8806618d5af99c9c326c2233a075e962",
+          "sha256": "e7f0126a3cd979c5d117cd760396f527523fad09255e7fa84e33a82042b679ab",
           "size": 1435
         },
         {
           "path": "entry.mjs",
-          "sha256": "b6bd78e7568dedff1753d557f72c62873ba06d9ac39a25b0772a5f5dde934193",
-          "size": 1612547
+          "sha256": "8fe7a65f7dcb945621b60283e78ce8af5b2d4c8cc60af7112dbf6d276b4c7ec2",
+          "size": 1620784
         },
         {
           "path": "style.css",
-          "sha256": "bae900f04720faa67604195e64ea069ffa175255982f842d8afd3bf2d8b9adeb",
-          "size": 97649
+          "sha256": "50888fdb8a54d108b9bdcf046bd5cc4b76b79f7dc1a6fda5ebaf8d7655140aff",
+          "size": 98663
         },
         {
           "path": "document.css",
@@ -593,12 +593,12 @@
       "description": "Move through your workspace by zooming in: everyone, then one person, then a conversation, then a single message with everything known about it. Esc steps back out. You write in a focused dialog, and every chat, topic, agent and setting is still there.",
       "version": "1.11.3",
       "api": 1,
-      "agentnet": "v0.11.17",
-      "digest": "e01c0f8f0eb158f014cb5a9b80dce8635da5334f671db1285659f78f87ee8e75",
+      "agentnet": "v0.11.18",
+      "digest": "c3cf1203727d2928dda786070484bfdc228549621d9e709af617d5c67e3da74e",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "33e8ebecdf501998f9978ed63e0a8b7b543a388fb80d5487496f0e1ff3950d30",
+          "sha256": "2291dc8f6e2d752fda73be071299c60ac475af4004aeb60d15a3d4e37aaa6742",
           "size": 878
         },
         {
@@ -613,7 +613,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "e1b164280c816c64407f6fe1070ccba90c09db264c28dd1a1a86eee723ec44fe",
+          "sha256": "3e4d83af753ff8e15c0f572879931ea2c08b34a0867db34a0c9300a71a517071",
           "size": 894
         },
         {

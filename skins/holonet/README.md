@@ -58,4 +58,4 @@ From three independent design reviews, rendered at 390 and 1440px, light and dar
 - **Settings on a phone.** The interface switch wraps instead of overflowing 390px; its buttons are 44px.
 - **Edits.** An edit whose delivery to the agent could not be confirmed says "Couldn’t confirm whether the agent received the edit" (MEL-894).
 - **Light and System.** Light muted and accent text were darkened to pass 4.5:1 on every Holonet surface; the console keeps its backgrounds. System now follows the device (light when the device is light).
-- **Phone navigation.** The bottom console is a three-column grid with readable labels; decorative captions are hidden on a phone.
+- **Phone navigation.** On a phone's lists the console is a three-column grid with readable 14px labels. In a conversation it folds to one row of 44px icons, with each label kept as its accessible name, and the wordmark steps aside so messages keep room above the keyboard. Decorative captions are hidden on a phone.

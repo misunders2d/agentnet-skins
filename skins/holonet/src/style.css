@@ -1050,3 +1050,21 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
   .msg .foot > .sep:has(+ :is(.routine, details.tech:not([open]), .msg-menu:not([open]))) { opacity: 0; }
   .msg:is(:hover, :focus-within) .foot > .sep { opacity: .6; }
 }
+/* Outbox nav icon (a tray with an up arrow), drawn in the item's colour. */
+#nav-outbox::before { content: ""; display: block; flex: none; width: 20px; height: 20px; background: currentColor; -webkit-mask: var(--outbox-icon) center / contain no-repeat; mask: var(--outbox-icon) center / contain no-repeat;
+  --outbox-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 13v6h16v-6M4 13h4l1.5 2.5h5L16 13h4M12 3v8M8.5 6.5L12 3l3.5 3.5'/%3E%3C/svg%3E"); }
+/* Attachment chips: 14px name and size on tight lines keep chips compact. */
+.attach-chip :is(.file-name, .file-size) { line-height: 1.2; }
+.attach-chip .file-size { font-variant-numeric: tabular-nums; }
+/* File rows: tight lines keep compact chips compact. The extension badge is a decorative (aria-hidden) icon, not reading text. */
+.file :is(.file-name, .file-size, .file-note, .file-state) { line-height: 1.2; }
+.file-icon { font-size: 11px; }
+/* Phone, in a conversation: the console folds to one row of 44px icons
+   (labels stay as their accessible names) and the wordmark steps aside, so
+   messages keep room above the keyboard. Lists keep the readable two-row console. */
+@media (max-width: 760px) {
+  .holonet-root:has(#composer:not([hidden])) .bridge-header > .console-id { display: none; }
+  .holonet-root:has(#composer:not([hidden])) .command-nav { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .holonet-root:has(#composer:not([hidden])) .command-nav .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .holonet-root .conv-head .presence { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}

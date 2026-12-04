@@ -13,6 +13,9 @@ const check=(ok,msg)=>{if(!ok)result.failures.push(msg);};
 // tap: the control is visible, 44px or more both ways, on top at its centre, then touched.
 // A view may redraw under the finger (a pushed change); the same control is
 // then found again, never a different one.
+// hold: a real touch press held for 400 ms on the element's centre (Chromium touch events, as a finger sends them).
+async function hold(loc,label){const b=await loc.boundingBox();if(!b)throw Error(label+' has no box');const x=b.x+b.width/2,y=b.y+Math.min(b.height/2,20),cdp=await page.context().newCDPSession(page);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});await page.waitForTimeout(400);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();result.taps.push(label+' (hold)');}
 async function tap(loc,label){
  for(let attempt=1;;attempt++){
   try{
@@ -169,7 +172,12 @@ async function backToChat(){const rungs=z().locator('.ladder .rung');await rungs
   await tap(theirs.getByRole('button',{name:'Remind me…',exact:true}),'Remind me');await page.locator('#dialog').waitFor();await page.locator('#dialog-cancel').tap();
   await tap(theirs.locator('details.tech > summary'),'Details');check(await theirs.locator('details.tech').evaluate(d=>d.open),'Details opens');
   const mine=page.locator('#timeline .msg.out').last();
-  await tap(mine.locator('.msg-menu > summary'),'Message actions');await mine.getByRole('button',{name:'Edit',exact:true}).waitFor();await mine.locator('.msg-menu > summary').tap();
+  /* Phones (owner decision 2026-12-04): no visible "⋯" beside a message; holding the message opens its actions, and the summary stays focusable and shows on focus. */
+  const sum=mine.locator('.msg-menu > summary'),sumBox=async()=>sum.evaluate(n=>{const r=n.getBoundingClientRect();return Math.round(r.width)+'x'+Math.round(r.height);});
+  check(await sumBox()==='1x1','Phone hides the message "⋯": '+await sumBox());
+  await hold(mine.locator('.bubble'),'Message actions');await mine.getByRole('button',{name:'Edit',exact:true}).waitFor();check(await mine.locator('.msg-menu').evaluate(d=>d.open),'Holding a message opens its actions');
+  await page.locator('#composer textarea').first().focus();check(!(await mine.locator('.msg-menu').evaluate(d=>d.open)),'The composer taking focus closes the message actions');
+  await sum.focus();await page.keyboard.press('Enter');await mine.getByRole('button',{name:'Edit',exact:true}).waitFor();await page.keyboard.press('Escape');check(!(await mine.locator('.msg-menu').evaluate(d=>d.open))&&await sum.evaluate(n=>n.getRootNode().activeElement===n),'Escape closes the message actions and returns focus to them');result.checks.push('Phone message actions: hold opens, composer focus and Escape close, keyboard reaches them');
   await tap(page.locator('.topics-bar').getByRole('button',{name:'New topic'}),'New topic');check(await page.locator('.topics-bar').getByRole('button',{name:'New topic'}).getAttribute('aria-pressed')==='true','New topic shows as chosen');
   await tap(page.locator('.topics-bar').getByRole('button',{name:/^Main/}),'Main');
   // Phone: the header chips are hidden; Conversation details holds Mute and Project space.

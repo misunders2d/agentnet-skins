@@ -17,9 +17,16 @@ Comic's fixes whenever it is rebuilt.
   bandage; a crew cut and a boxing glove), chosen from the agent's key, so
   each agent always wears the same one. Moods (working, waiting, done,
   asleep) stay as in Comic.
-- **Typed slips.** Messages are set in a typewriter face; an agent's reply
-  sits on a red offset print. Send is a rubber stamp; typing shows two
-  dancing feet.
+- **Typed slips.** Messages are set in a typewriter face (PT Mono) at 16px
+  with 1.5 line height; an agent's reply sits on a red offset print. Send is
+  a rubber stamp; typing shows two dancing feet.
+- **Three faces, on purpose.** Bitter for display, PT Sans Narrow for labels
+  (at least 14px; 13px only for times, with tabular figures) and PT Mono for
+  messages. The typewriter face is Pulp's documented third family (owner
+  decision, 2026-12-04).
+- **The stamp's tilt is paint only.** The Send button keeps an upright
+  52×44px (40px tall on a wide screen) hit box; the tilted border is drawn
+  inside it.
 - **Day and night.** Paper and press-black ink, or diner neon. Reduced
   motion turns every animation off.
 

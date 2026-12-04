@@ -142,10 +142,23 @@ async function openMessage() {
   return page.locator('.zoom-message');
 }
 
+// hold: a real touch press held for 400 ms (Chromium touch events, as a finger sends them).
+async function hold(target) {
+  const box = await target.boundingBox();
+  assert(box, 'Expected a message to hold');
+  const x = box.x + box.width / 2, y = box.y + Math.min(box.height / 2, 20), cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await page.waitForTimeout(400);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
 async function edit(message, touch = false) {
   const activate = button => touch ? button.tap() : button.click();
   const actions = message.getByLabel('Message actions', { exact: true }).first();
-  await activate(actions);
+  // Phones in Classic and Holonet have no visible "⋯": holding the message opens its actions.
+  if (touch && !zoom) await hold(message.locator('.bubble').first());
+  else await activate(actions);
   if (zoom && touch) {
     const selector = '.zoom-layer:last-child .zoom-message > .msg-menu > summary';
     const menu = await page.evaluateHandle(async ({ selector, conv, body }) => {

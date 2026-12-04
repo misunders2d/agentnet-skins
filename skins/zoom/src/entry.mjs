@@ -471,6 +471,13 @@ const statusWord = { declined: "Declined", failed: "Failed", timeout: "Timed out
 // address is its title, as a verified detail.
 const runsAgent = (addr) => runsAgentIn(state.overview, addr);
 const whoText = (addr) => whoTextIn(state.overview, addr);
+const namedState = (text, peer) => typeof text === "string" && peer && text.includes(peer) ? text.split(peer).join(whoText(peer)) : text;
+// writeLabel: a chat header's Write button shows just "Write" on a phone (the rest
+// wrapped the header at 390px); its accessible name keeps the whole label.
+function writeLabel(text) {
+  return [el("span", {}, "Write"), el("span", { class: "write-rest" }, text.slice(5))];
+}
+
 function who(addr) {
   const w = whoParts(state.overview, addr);
   return el("span", { class: "who", title: addr }, w.name, (w.key || w.device) && el("span", { class: "who-agent" }, " · " + [w.key, w.device].filter(Boolean).join(" · ")));
@@ -6413,7 +6420,7 @@ const motion = () => !window.matchMedia("(prefers-reduced-motion: reduce)").matc
 const needsYou = (m) => !isReport(m) && (m.actions || []).some((a) => decisionActions.includes(a));
 const working = (m) => (m.actions || []).includes("cancel");
 // A DM message's author is the signed sender metadata; a device message's is {label, about}.
-const authorName = (m) => (m.author && typeof m.author === "object" ? m.author.label : m.author) || (m.dir === "in" ? m.from : "You (this computer)");
+const authorName = (m) => { const a = (m.author && typeof m.author === "object" ? m.author.label : m.author) || (m.dir === "in" ? m.from : "You (this computer)"); return m.from && a === m.from ? whoText(a) : a; };
 const faceOf = (m) => m.face || (m.dir === "out" && state.overview ? state.overview.me.address : m.from);
 
 // dialogFiles is a write dialog's files: the open conversation's draft
@@ -6455,7 +6462,7 @@ function writeDialog(t, m) {
   const kind = el("select", { id: "write-kind" }, ["message", "question", "task"].map((k) => el("option", { value: k }, k[0].toUpperCase() + k.slice(1))));
   const last = t.messages[t.messages.length - 1];
   dialog({
-    title: m ? "Answer " + m.from : (topicFresh[t.id] ? "New topic with " : "Write to ") + t.peer,
+    title: m ? "Answer " + whoText(m.from) : (topicFresh[t.id] ? "New topic with " : "Write to ") + whoText(t.peer), // names, never a raw routing address
     body: [m && el("div", { class: "quote" }, collapsedText(shownText(m))),
       el("label", { for: "write-body", class: "field-label" }, m ? "Your answer" : "Message"), field,
       !m && [el("label", { for: "write-kind", class: "field-label" }, "Send as"), kind],
@@ -6882,8 +6889,8 @@ const Zoom = {
       el("header", { class: "zoom-head zoom-chat-head" }, el("div", { class: "zoom-chat-title" },
         el("p", { class: "hint" }, humanGroup(d) ? (dmHumanGuest(d) ? "Guest in group: " : "Group: ") + d.title + " · " + groupMemberCount(d) : "DM with " + d.peer.label + " (the name they give) · " + devicesText(d.peer)),
         el("h2", {}, title)),
-        el("div", { class: "zoom-write" }, el("button",{type:"button",class:"btn","aria-label":"Conversation details",onclick:conversationDetails},"⋯"), el("button", { type: "button", class: "btn primary", disabled: !!d.frozen || state.sending || dmHumanGuest(d) && !guestAuthor(d), onclick: () => dmWriteDialog(d) },
-          groupContextWaiting() ? "Updating verified group details…" : d.frozen ? "Nothing more can be sent in this conversation" : dmHumanGuest(d) && !guestAuthor(d) ? "Join before writing in this group" : humanGroup(d) ? "Write in this group…" : "Write in this DM…"))),
+        el("div", { class: "zoom-write" }, el("button",{type:"button",class:"btn","aria-label":"Conversation details",onclick:conversationDetails},"⋯"), el("button", { type: "button", class: "btn primary", disabled: !!d.frozen || state.sending || dmHumanGuest(d) && !guestAuthor(d), "aria-label": !groupContextWaiting() && !d.frozen && !(dmHumanGuest(d) && !guestAuthor(d)) ? (humanGroup(d) ? "Write in this group…" : "Write in this DM…") : undefined, onclick: () => dmWriteDialog(d) },
+          groupContextWaiting() ? "Updating verified group details…" : d.frozen ? "Nothing more can be sent in this conversation" : dmHumanGuest(d) && !guestAuthor(d) ? "Join before writing in this group" : writeLabel(humanGroup(d) ? "Write in this group…" : "Write in this DM…")))),
       el("div", { class: "peer-chips zoom-chips" }, dmNotifyChips(d),
         d.peer?.person && el("button", { type: "button", class: "peer-chip" + (state.driveOpen ? " on" : ""), title: "This DM's shared Google Drive folder, if the workspace has Drive on; files there are outside AgentNet's encryption", onclick: () => toggleDrivePanel(state.dmData) }, "Project space")),
       state.driveOpen && d.peer?.person && placeDrivePanel(true),
@@ -6978,7 +6985,8 @@ const Zoom = {
     return el("div", { class: "zoom-scene" },
       el("header", { class: "zoom-head zoom-chat-head" }, el("div", { class: "zoom-chat-title" }, el("p", { class: "hint" }, who(t.peer)), el("h2", {}, firstLine(t.messages[0].body, 80))),
         el("div", { class: "zoom-write" }, el("button",{type:"button",class:"btn","aria-label":"Conversation details",onclick:conversationDetails},"⋯"), el("button", { type: "button", class: "btn primary", disabled: !!t.key.pending || state.sending,
-          onclick: () => writeDialog(t, null) }, t.key.pending ? "Sending is blocked until you trust the new key" : "Write in this conversation…"))),
+          "aria-label": t.key.pending ? undefined : "Write in this conversation…",
+          onclick: () => writeDialog(t, null) }, t.key.pending ? "Sending is blocked until you trust the new key" : writeLabel("Write in this conversation…")))),
       ownModelReport(t.peer,state.deviceAgentID||""),
       $("compose-error").textContent && el("p",{class:"error",role:"alert"},$("compose-error").textContent),
       el("ol", { class: "mini-chat" }, withDays(t.messages, (m) => {
@@ -6996,7 +7004,7 @@ const Zoom = {
           m.summary && el("p", { class: "narr" }, "Your responder's summary: " + collapsedText(m.summary)),
           execLine(m, t),
           working(m) && nativeActivity(m.detail),
-          m.state_text && !needsYou(m) && el("p", { class: "narr" + (working(m) ? " running" : "") }, deviceSendText(m)),
+          m.state_text && !needsYou(m) && el("p", { class: "narr" + (working(m) ? " running" : "") }, namedState(deviceSendText(m), t?.peer)),
           storageSendActions(m, ""),
           proposalCard(m.proposal),
           needsYou(m) && el("div", { class: "decide" }, el("p", { class: "decide-why" }, (m.state_text || "").replace(/^Needs you: /, "Needs you · ")),
@@ -7023,7 +7031,7 @@ const Zoom = {
       m.summary && el("div", { class: "note" }, el("p", { class: "note-label" }, "Summary written on this computer by your responder"), el("p", { class: "body" }, collapsedText(m.summary))),
       execLine(m, t),
       working(m) && nativeActivity(m.detail),
-      m.state_text && el("p", { class: "hint" }, deviceSendText(m)),
+      m.state_text && el("p", { class: "hint" }, namedState(deviceSendText(m), t?.peer)),
       storageSendActions(m, ""),
       (m.actions || []).length > 0 && el("div", { class: "acts" }, m.actions.map((a, i) => actionButton(a, m, t, i === 0))),
       d);

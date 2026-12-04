@@ -11,10 +11,12 @@ export function SendButton({ ready, busy, label }: { ready: boolean; busy: boole
   return (
     <button type="submit" data-part="send" onMouseDown={keep} aria-disabled={!ready || busy} aria-label={label} title={label}
       className={"pulp-stamp self-end " + (ready ? "" : "pulp-stamp-off")}>
-      {busy ? <span className="pulp-feet" aria-hidden="true"><i /><i /></span> : <>
-        <IconArrowUp size={20} stroke={2.5} aria-hidden="true" className="lg:hidden" />
-        <span aria-hidden="true" className="hidden lg:block">{label}</span>
-      </>}
+      <span className="pulp-stamp-ink">
+        {busy ? <span className="pulp-feet" aria-hidden="true"><i /><i /></span> : <>
+          <IconArrowUp size={20} stroke={2.5} aria-hidden="true" className="lg:hidden" />
+          <span aria-hidden="true" className="hidden lg:block">{label}</span>
+        </>}
+      </span>
     </button>
   );
 }

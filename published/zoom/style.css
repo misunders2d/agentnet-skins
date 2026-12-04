@@ -1090,7 +1090,7 @@ input[type=file]::file-selector-button {
   min-height: 32px; margin-right: 10px; padding: 4px 14px; border: 1px solid var(--input-line, var(--line));
   border-radius: var(--r-card, 8px); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
 }
-@media (min-width: 761px) and (pointer: fine) {
+@media (pointer: fine) {
   .hub-back, .contact-modes button, .chip, .peer-chip, .new-conv { min-height: 32px; }
   .msg .foot summary, .msg-menu > summary { min-height: 32px; display: inline-flex; align-items: center; }
   .msg-menu > summary { min-width: 32px; justify-content: center; }

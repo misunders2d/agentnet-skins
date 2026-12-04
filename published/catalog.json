@@ -8,7 +8,7 @@
       "version": "1.12.0",
       "api": 1,
       "agentnet": "v0.11.18",
-      "digest": "96256e6c66c908e971537da22a200cec6ed0a18814576c9283acef440ea38ec6",
+      "digest": "69bfc32487b5761a409031496fd0fc8dc25b92c172daf1904d394a9b9c0b5f6c",
       "files": [
         {
           "path": "skin.json",
@@ -32,8 +32,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "e32ab33b0467351b0b8ef0fce9b67473e50fd796eb2e17f87debd0df8b3de719",
-          "size": 71814
+          "sha256": "d3bac3c16fad05397b7e501f5d829f533f6c013fc887de633354cc7333336829",
+          "size": 71791
         },
         {
           "path": "template.mjs",
@@ -179,26 +179,26 @@
       "previews": [
         {
           "path": "previews/desktop-light.png",
-          "sha256": "a438ba849d491260632e9cb0936b9f1d2ebbbe6c32482ba12d0e0ab6b60a8c1c",
-          "size": 141875,
+          "sha256": "694f3e895dfa59d79fabac76dbfdeedd79eaccf4d82313a4d8aad0ba068e42c7",
+          "size": 142243,
           "alt": "Classic on a desktop, light: the chat list beside the open conversation, in a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/desktop-dark.png",
-          "sha256": "bbcfc8ab0e651560651cc58d597b8f26ba10130b1104f4172c4cfba251e641ed",
-          "size": 144535,
+          "sha256": "c91c6a7693799870945048ebb66568c1e8adfdfe845d8819abd906416dcfcc54",
+          "size": 144935,
           "alt": "Classic on a desktop, dark: the chat list beside the open conversation, in a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/mobile-light.png",
-          "sha256": "47c0f730b9d57d836062d1bf275a7ebbd0bab7c2d6e11cd06972cad96ee025f8",
-          "size": 51127,
+          "sha256": "55d39ae6a47de43f4afdb082036071e99c1adeb726d5d3bccac770f172d32d4c",
+          "size": 54315,
           "alt": "Classic on a phone, light: a conversation with the fictional Tomasz Reyes about a glaze test"
         },
         {
           "path": "previews/mobile-dark.png",
-          "sha256": "dbca5b107b7be6aee11d8128f359a86d7246d264b802015cdd520d1c68a23c6a",
-          "size": 52876,
+          "sha256": "637571ea153ee734d9f47f6bb3cba5310ddb4773b4b80d12db959ea861ef7b26",
+          "size": 55995,
           "alt": "Classic on a phone, dark: a conversation with the fictional Tomasz Reyes about a glaze test"
         }
       ]
@@ -210,7 +210,7 @@
       "version": "1.12.0",
       "api": 1,
       "agentnet": "v0.11.18",
-      "digest": "64498d73fc378641a11ba98e6e04ed358671b77df4f4334285b92c7ef5f541db",
+      "digest": "dd0d9e4dcf32222ae2357b66a237db65e6e6ab0838f4509eadfeb1c278787d33",
       "files": [
         {
           "path": "skin.json",
@@ -234,8 +234,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "8ee8ff5137fe8dc6a833f52b4707f937b2848c130b600fa395a6f8514fe10e7e",
-          "size": 88147
+          "sha256": "0fb4d23e458f8e78ffb54cf12778a541a6d9cdc8c167fb33975fab42b824ae58",
+          "size": 88124
         },
         {
           "path": "template.mjs",
@@ -376,26 +376,26 @@
       "previews": [
         {
           "path": "previews/desktop-light.png",
-          "sha256": "6ab46248a2aa6a4c2e94229f95a5fae616830425f7520f1425179d444e9b3a04",
-          "size": 133065,
+          "sha256": "098f0f7f97f0b5c1add315a443ed3f5c128e30ffba05723f679b2cb6b49d0586",
+          "size": 133310,
           "alt": "Holonet on a desktop, light: the framed transmission display, in a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/desktop-dark.png",
-          "sha256": "ebc5717d7e7a6750ed32fab6b3fa5f1a5ba0c17baea24fe0a0d0ec2bfb0bd183",
-          "size": 134928,
+          "sha256": "8b50c74ac6d5283d20a153d1aae5c924401f028be31614249868932a9473fcd3",
+          "size": 135166,
           "alt": "Holonet on a desktop, dark: the framed transmission display, in a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/mobile-light.png",
-          "sha256": "64d1925913b17fe62bf5325d45b87d2277a3101f03bd04c7488de5d9f55492cd",
-          "size": 56703,
+          "sha256": "265bf4da77dde74488d0ff478692faefbce82b1c11cf97f775ed7150146e95b7",
+          "size": 56806,
           "alt": "Holonet on a phone, light: a conversation with the fictional Tomasz Reyes about a glaze test"
         },
         {
           "path": "previews/mobile-dark.png",
-          "sha256": "2bbb2d8e2ec98b0bba4f4aac73e37a6058f0a6119e99b8f99b1799509505a10c",
-          "size": 57189,
+          "sha256": "5b785392204cfd26ec7a4ddcfd72b2d1286fe0e4c2ef6c4a168d111e6dcc3e52",
+          "size": 57273,
           "alt": "Holonet on a phone, dark: a conversation with the fictional Tomasz Reyes about a glaze test"
         }
       ]
@@ -563,26 +563,26 @@
       "previews": [
         {
           "path": "previews/desktop-light.png",
-          "sha256": "184db686f4932f4fc4bd9f02e53e485ed1990393ea51956814a5ee565ab65105",
-          "size": 133519,
+          "sha256": "306f8751ddc0e73eef8b9b146454a816cf1e916d1362dab44e786522d93d6b58",
+          "size": 133800,
           "alt": "Pulp on a desktop, day: the contents list beside a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/desktop-dark.png",
-          "sha256": "67d3133804185b329b636a599110b5c7f577fbbac3919404c458817177d473dc",
-          "size": 133181,
+          "sha256": "79ab42886ab90ee6627a70d79d2fe65f4867545a1f68807e084558c73202b928",
+          "size": 133347,
           "alt": "Pulp on a desktop, night: the same fictional conversation in diner neon"
         },
         {
           "path": "previews/mobile-light.png",
-          "sha256": "990c3cd9d6cf62d1cca01a3870b6b7b7133638220730cba5662065fa8a840b78",
-          "size": 63909,
+          "sha256": "d20ab50baf720100790d5441fa24ed45309318ebb12ca0f2f0287ba943c039d3",
+          "size": 64145,
           "alt": "Pulp on a phone, day: a conversation with the fictional Tomasz Reyes about a glaze test"
         },
         {
           "path": "previews/mobile-dark.png",
-          "sha256": "fa0d00a99747ce07457e1eb2c986412cedca677637ac5ab5a63551c5289c207c",
-          "size": 63703,
+          "sha256": "2c25735712ac10d768a071afe1fb129e96ef97c9e605d80373cede5884244ddc",
+          "size": 64000,
           "alt": "Pulp on a phone, night: the same fictional conversation and composer"
         }
       ]
@@ -594,7 +594,7 @@
       "version": "1.12.0",
       "api": 1,
       "agentnet": "v0.11.18",
-      "digest": "54102edf9dfd8bcf9db325a4786b8b1a3532bb9861a098bda1122a9bc1f1dc59",
+      "digest": "8194db6b35e8e3ade444793042b943c87341e6950f4a24e06d1268ace0d73878",
       "files": [
         {
           "path": "skin.json",
@@ -618,8 +618,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "fd9f58a02e8ca01de05a314f1c18bad1453b922b5f54f7c8334fefc1d14587ec",
-          "size": 77337
+          "sha256": "ae181a677daa96702eeeb10b7612e5ec3742336bc59301d03e437a082ac5f115",
+          "size": 77314
         },
         {
           "path": "template.mjs",
@@ -765,26 +765,26 @@
       "previews": [
         {
           "path": "previews/desktop-light.png",
-          "sha256": "b7c2d66c6dd820afb2978674f673469e0e4834510c028223fdfc81ade44d3bfe",
-          "size": 105962,
+          "sha256": "4ae4462baf144926359a0a97d07e2df714ac87d74418ae098f471d61c5236abf",
+          "size": 105902,
           "alt": "Zoom on a desktop, light: the conversation level with its zoom ladder, in a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/desktop-dark.png",
-          "sha256": "a221a649f9d40cbd79efdb30b8e87182d6c310449f128a3c1994d4167cd55199",
-          "size": 108654,
+          "sha256": "25cbbe994ac921c3439987ef5a32113fcd80aed68c922041b4448e44468e88f3",
+          "size": 108613,
           "alt": "Zoom on a desktop, dark: the conversation level with its zoom ladder, in a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/mobile-light.png",
-          "sha256": "3c7480477edb7292831e25a5b700ca1d275992a2e6d621c5d7e0565ef3ea240b",
-          "size": 68289,
+          "sha256": "0655d0841c9a962d5af7c2ff825ed6f1b0979a001f6ddf07b3824943d963da47",
+          "size": 68236,
           "alt": "Zoom on a phone, light: a conversation with the fictional Tomasz Reyes about a glaze test"
         },
         {
           "path": "previews/mobile-dark.png",
-          "sha256": "4a6713c48ee509c99e4d5d9e60aff6c76510457fcd31fd6cb1a89734c4753fd4",
-          "size": 69186,
+          "sha256": "afc3153e2fdc1cfb231dbc35dadd601cc9115a83a389bf7660e06ff54d618100",
+          "size": 69177,
           "alt": "Zoom on a phone, dark: a conversation with the fictional Tomasz Reyes about a glaze test"
         }
       ]

@@ -1105,3 +1105,7 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
 .bubble { max-width: min(100%, calc(68ch + 28px)); }
 .mc-bubble { max-width: min(70%, calc(68ch + 28px)); }
 @media (max-width: 760px) { .zoom-write .write-rest { display: none; } }
+@media (pointer: coarse) {
+  .hub-back { min-width: 44px; }
+  .msg-menu .menu-items button { min-height: 44px; }
+}

@@ -13,8 +13,8 @@ const check=(ok,msg)=>{if(!ok)result.failures.push(msg);};
 // tap: the control is visible, 44px or more both ways, on top at its centre, then touched.
 // A view may redraw under the finger (a pushed change); the same control is
 // then found again, never a different one.
-// hold: a real touch press held for 400 ms on the element's centre (Chromium touch events, as a finger sends them).
-async function hold(loc,label){const b=await loc.boundingBox();if(!b)throw Error(label+' has no box');const x=b.x+b.width/2,y=b.y+Math.min(b.height/2,20),cdp=await page.context().newCDPSession(page);
+// hold: a real touch press held for 400 ms on the element's centre, scrolled into view first like tap() (Chromium touch events, as a finger sends them).
+async function hold(loc,label){await loc.scrollIntoViewIfNeeded();const b=await loc.boundingBox();if(!b)throw Error(label+' has no box');const x=b.x+b.width/2,y=b.y+Math.min(b.height/2,20),cdp=await page.context().newCDPSession(page);
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});await page.waitForTimeout(400);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();result.taps.push(label+' (hold)');}
 async function tap(loc,label){
  for(let attempt=1;;attempt++){

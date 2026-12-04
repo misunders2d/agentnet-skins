@@ -144,6 +144,7 @@ async function openMessage() {
 
 // hold: a real touch press held for 400 ms (Chromium touch events, as a finger sends them).
 async function hold(target) {
+  await target.scrollIntoViewIfNeeded(); // a finger touches what is on screen, as tap() scrolls first
   const box = await target.boundingBox();
   assert(box, 'Expected a message to hold');
   const x = box.x + box.width / 2, y = box.y + Math.min(box.height / 2, 20), cdp = await page.context().newCDPSession(page);

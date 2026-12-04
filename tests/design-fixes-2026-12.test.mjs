@@ -65,7 +65,8 @@ test('Hold: focus leaving the held message cancels it; the release never reopens
  let r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.focused(null);assert.equal(r.menu.open,false,s+': focus outside the skin closes the shown menu');assert.equal(r.g.active(),false,s);
  r.g.up(r.ev(300));r.run(1000);assert.equal(r.menu.open,false,s+': the release does not reopen it');assert.deepEqual(r.focused,[],s+': nor take focus back');assert.equal(r.g.swallows(r.ev(0)),false,s+': and arms no click guard');
  r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.focused('m2');r.run(250);r.g.up(r.ev(300));assert.equal(r.menu.open,false,s+': focus elsewhere in the skin before the deadline cancels the pending hold');assert.deepEqual(r.focused,[],s);
- r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.focused('m1');r.g.up(r.ev(300));assert.equal(r.menu.open,true,s+': focus inside the held message keeps it');assert.deepEqual(r.focused,['first'],s);}});
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.focused('m1');r.g.up(r.ev(300));assert.equal(r.menu.open,true,s+': focus inside the held message keeps it');assert.deepEqual(r.focused,['first'],s);
+ assert.match(read(s,'src/entry.mjs'),/win\.addEventListener\("focusin", \(e\) => hold\.focused\(msgKey\(e\.composedPath\(\)\[0\] \|\| e\.target\)\), capture\)/,s+': window focus reaches the gesture');}});
 test('Hold: swallowing the lift\'s compatibility click returns focus to the live open menu',()=>{for(const s of standalone){
  let r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));assert.deepEqual(r.focused,['first'],s);
  r.menu={open:true,name:'redrawn'};assert.equal(r.g.swallows(r.ev(0)),true,s);assert.deepEqual(r.focused,['first','redrawn'],s+': the mousedown took focus; the swallowed click gives it back to the live menu');

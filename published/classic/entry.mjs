@@ -6591,10 +6591,11 @@ function start() {
       swallow = false; closeOthers(e.target);
       const d = e.pointerType === "touch" ? menuOf(e.target) : null;
       stop(); if (!d) return;
-      press = { x: e.clientX, y: e.clientY, id: e.pointerId, timer: setTimeout(() => { press = null; swallow = true; navigator.vibrate?.(8); openMenu(d); }, 200) };
+      press = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp, d, timer: setTimeout(() => { press = null; swallow = true; navigator.vibrate?.(8); openMenu(d); }, 200) };
     }, on);
     root.addEventListener("pointermove", (e) => { if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) stop(); }, on);
-    root.addEventListener("pointerup", stop, on);
+    // A busy page can handle the lift before the timer runs: event times decide.
+    root.addEventListener("pointerup", (e) => { const held = press && e.pointerId === press.id && e.timeStamp - press.t >= 200 ? press.d : null; stop(); if (held) { swallow = true; navigator.vibrate?.(8); openMenu(held); } }, on);
     root.addEventListener("pointercancel", stop, on);
     root.addEventListener("click", (e) => { if (swallow) { swallow = false; e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, signal: abort.signal });
     root.addEventListener("contextmenu", (e) => {

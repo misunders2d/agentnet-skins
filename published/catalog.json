@@ -5,10 +5,10 @@
       "id": "classic",
       "name": "Classic",
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
-      "version": "1.11.3",
+      "version": "1.12.0",
       "api": 1,
       "agentnet": "v0.11.18",
-      "digest": "3f90ac23574dfde52ba29e1bdc33da6e1d593f226d3794233e9b18259d7e2b5c",
+      "digest": "7669ac594d56055db5f83d9d849137904f23853dad7e21e5fae4099cbfb41756",
       "files": [
         {
           "path": "skin.json",
@@ -17,8 +17,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "5c45da30b3951844125af375e91a5c456c14d2ae2089c8d85472a2c21e363fb4",
-          "size": 483814
+          "sha256": "c2ae3b630f4330e9491dd2ae426af4107d7076e0e805d7d6e5deaf24c907a5bf",
+          "size": 487846
         },
         {
           "path": "composer-followup.mjs",
@@ -32,8 +32,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "f17624fe7c21ef6b1a6d5d63238fe836fa94e5adeb9de6f4b841844ea31425a5",
-          "size": 67685
+          "sha256": "e32ab33b0467351b0b8ef0fce9b67473e50fd796eb2e17f87debd0df8b3de719",
+          "size": 71814
         },
         {
           "path": "template.mjs",
@@ -67,7 +67,7 @@
         },
         {
           "path": "assistant-setup.css",
-          "sha256": "b792aadf2a755f396dc6aea5f30cf1e8560fd09afaac30087d1c9125ca9cda39",
+          "sha256": "a2dc47b58efff9a89742bd3679a87d541a842bf26d64ed1579b18e8bf9ba2ddb",
           "size": 5559
         },
         {
@@ -179,26 +179,26 @@
       "previews": [
         {
           "path": "previews/desktop-light.png",
-          "sha256": "6dacf5b0865d107ffdf728397eecb0afd812ef6d30ad415ce713d5fb4a99151c",
-          "size": 146420,
+          "sha256": "f329b2147afb65739b4d13e1f00089f662a459b7a0ade697a904f2045a37af0f",
+          "size": 142052,
           "alt": "Classic on a desktop, light: the chat list beside the open conversation, in a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/desktop-dark.png",
-          "sha256": "cc499ce34fba50bc67361c9dbf3c12c3d4b28aa763f797d7d57b167109f44dcd",
-          "size": 151055,
+          "sha256": "8b7719757abb794c6931252e00fd17f9e61c0d82b962b7742160fc67b34d518b",
+          "size": 144660,
           "alt": "Classic on a desktop, dark: the chat list beside the open conversation, in a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/mobile-light.png",
-          "sha256": "6f8ad0c067253fd8a0ce3a3154c989137c7b954d2c13c00d9e296533c018b2a0",
-          "size": 57745,
+          "sha256": "eff8be73a5d0739ed9691cdae160eda95580ca7a92386d5322052e57b1bc9574",
+          "size": 51137,
           "alt": "Classic on a phone, light: a conversation with the fictional Tomasz Reyes about a glaze test"
         },
         {
           "path": "previews/mobile-dark.png",
-          "sha256": "6d3ace8ebcefea255ee1b18848dbbf4edf952925443554e3789dfbad2098b2bd",
-          "size": 59316,
+          "sha256": "3cbfb6d8ff5411996cbdc43e5a1259a20c23c274db7f6cb69bd3f913c8c22943",
+          "size": 52926,
           "alt": "Classic on a phone, dark: a conversation with the fictional Tomasz Reyes about a glaze test"
         }
       ]
@@ -207,10 +207,10 @@
       "id": "holonet",
       "name": "Holonet",
       "description": "A starship comms console for AgentNet: command navigation across the top, a framed transmission display, a crew panel and a command dock for writing. A brief scanner sweep and split shutters mark what you open, and both stay still when your device asks for less motion. Every chat, topic, agent and setting is still there.",
-      "version": "1.11.3",
+      "version": "1.12.0",
       "api": 1,
       "agentnet": "v0.11.18",
-      "digest": "b511419d60ae06a1f305daa22a45c702c5c078702857941b8ec84480924bde30",
+      "digest": "29348df271f2ada3a194115ca0b0783d96c6da4354a54fa4100bcc538d384476",
       "files": [
         {
           "path": "skin.json",
@@ -219,8 +219,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "98549b6739d37518113353fd0bc4b423ba62c18db0a9bc4b79306a37f5e83d30",
-          "size": 458321
+          "sha256": "9303908441ee84a124d95e4e8ca216699b0ea843dc3199eda7efeef991e56a33",
+          "size": 462353
         },
         {
           "path": "composer-followup.mjs",
@@ -234,8 +234,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "cf03d169cb8b1c5bc3e581161a4faa67f022bd70865b75e483b7c850e4d6a05c",
-          "size": 82151
+          "sha256": "8ee8ff5137fe8dc6a833f52b4707f937b2848c130b600fa395a6f8514fe10e7e",
+          "size": 88147
         },
         {
           "path": "template.mjs",
@@ -269,7 +269,7 @@
         },
         {
           "path": "assistant-setup.css",
-          "sha256": "b792aadf2a755f396dc6aea5f30cf1e8560fd09afaac30087d1c9125ca9cda39",
+          "sha256": "a2dc47b58efff9a89742bd3679a87d541a842bf26d64ed1579b18e8bf9ba2ddb",
           "size": 5559
         },
         {
@@ -376,26 +376,26 @@
       "previews": [
         {
           "path": "previews/desktop-light.png",
-          "sha256": "57ef0cd31bf58f8535d2e71a8af420e1ec58392cd360b0861cba329e15ec8624",
-          "size": 135127,
+          "sha256": "ddd95768aa659ba967a1bfbca3f18154cec638d7e762feeda06bbc8cf7a7b5ac",
+          "size": 133176,
           "alt": "Holonet on a desktop, light: the framed transmission display, in a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/desktop-dark.png",
-          "sha256": "770a577bc80910929d4bec0504b639d843c56c64a65973547a1909db3e67ce33",
-          "size": 136607,
+          "sha256": "d14a8c135243e7f20c2a5f3d26cb160c523672133998c3f2187e14f971d90d0a",
+          "size": 135079,
           "alt": "Holonet on a desktop, dark: the framed transmission display, in a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/mobile-light.png",
-          "sha256": "ea81a4eb9bdc1e4ba2c8ee0ef0a222520bf0d3e34c4b38c9658524e76ba48578",
-          "size": 53946,
+          "sha256": "404b44f913907519840a338362d9fc89261d0992df19ba540a255f9d7aef972f",
+          "size": 56724,
           "alt": "Holonet on a phone, light: a conversation with the fictional Tomasz Reyes about a glaze test"
         },
         {
           "path": "previews/mobile-dark.png",
-          "sha256": "490488bd626cac94e2d0a2d1723858986ad029f0b21bd249201215a70dd41837",
-          "size": 54020,
+          "sha256": "3f43caa6f58863b36c98e320341ca8d24c0ee355cf17d639c38d1f30274bb5f5",
+          "size": 57231,
           "alt": "Holonet on a phone, dark: a conversation with the fictional Tomasz Reyes about a glaze test"
         }
       ]
@@ -404,10 +404,10 @@
       "id": "pulp",
       "name": "Pulp",
       "description": "A 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, every topic opens with a chapter card, requests for your OK arrive as a glowing case, and your agents wear costumes. Everything Comic does, in a new look.",
-      "version": "1.10.5",
+      "version": "1.11.0",
       "api": 1,
       "agentnet": "v0.11.18",
-      "digest": "ca355a3811ace18fd92371e639eb8f58dc4c487f8f851ecb63e418354383f889",
+      "digest": "5535f83ecd9c9490a94a534b0cbab5fe7a7151983e679fadfaa6d637ba021e12",
       "files": [
         {
           "path": "skin.json",
@@ -416,13 +416,13 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "8fe7a65f7dcb945621b60283e78ce8af5b2d4c8cc60af7112dbf6d276b4c7ec2",
-          "size": 1620784
+          "sha256": "962be49297190f5c3026fd5236f0d1c67191a496dcea050ec141e5eb6b63c390",
+          "size": 1620841
         },
         {
           "path": "style.css",
-          "sha256": "50888fdb8a54d108b9bdcf046bd5cc4b76b79f7dc1a6fda5ebaf8d7655140aff",
-          "size": 98663
+          "sha256": "f648d72072da933237f37139203adabd88ed2ae8355169d568e31fb95b7483e8",
+          "size": 98987
         },
         {
           "path": "document.css",
@@ -563,26 +563,26 @@
       "previews": [
         {
           "path": "previews/desktop-light.png",
-          "sha256": "d8c27b1f5ac13436dfe11f08bbdd1a15001a4369f428f271f41428a85848fec1",
-          "size": 132206,
+          "sha256": "b9dd40cee145964da8d0c2a8e41950635d846029e6b00a16b49e881a349e1ae0",
+          "size": 133351,
           "alt": "Pulp on a desktop, day: the contents list beside a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/desktop-dark.png",
-          "sha256": "492d2dd9992af9b53180d68ac9b22b45c07179e5033e4867d3918c476955bfd8",
-          "size": 132553,
+          "sha256": "924e113907b85c015ccdc40a4a4883c49778588570809e2e8905baff4a3b46fe",
+          "size": 133080,
           "alt": "Pulp on a desktop, night: the same fictional conversation in diner neon"
         },
         {
           "path": "previews/mobile-light.png",
-          "sha256": "498e97307b89f3f648622c833c9f9804e4cf0d920eae4efc8b7f66b7dfa41c2e",
-          "size": 65162,
+          "sha256": "aa4c4b0401dbf2a59abbdb644b7cad41527a1f89591325d335c986f6e07d0fab",
+          "size": 63869,
           "alt": "Pulp on a phone, day: a conversation with the fictional Tomasz Reyes about a glaze test"
         },
         {
           "path": "previews/mobile-dark.png",
-          "sha256": "6c4e6ad04a025dd91a1f5e1098c6d58ce30ebe7c7c137f351e6f0ff63b12f530",
-          "size": 65352,
+          "sha256": "517201e860071c79e237b070a2bf35a210a189afb92516335061eb685b4c4afc",
+          "size": 63765,
           "alt": "Pulp on a phone, night: the same fictional conversation and composer"
         }
       ]
@@ -591,10 +591,10 @@
       "id": "zoom",
       "name": "Zoom",
       "description": "Move through your workspace by zooming in: everyone, then one person, then a conversation, then a single message with everything known about it. Esc steps back out. You write in a focused dialog, and every chat, topic, agent and setting is still there.",
-      "version": "1.11.3",
+      "version": "1.12.0",
       "api": 1,
       "agentnet": "v0.11.18",
-      "digest": "c3cf1203727d2928dda786070484bfdc228549621d9e709af617d5c67e3da74e",
+      "digest": "df27096a83f73af2554019ba7bbb0a0d1080cf0c63e5b6508569fef057677712",
       "files": [
         {
           "path": "skin.json",
@@ -603,8 +603,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "29446db95ac970818209ce0c518666ac52b8508ca8f9c557cd2f337c54b7c8c7",
-          "size": 504193
+          "sha256": "942c05539033410b712888716cbb06b019753de56175ec86cd327b2c9f65a17a",
+          "size": 508738
         },
         {
           "path": "composer-followup.mjs",
@@ -618,8 +618,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "96ecf5c1b83cff8c364bb6bfd402dcbdc08e61ec1a1244a88dba207f0d036f49",
-          "size": 73528
+          "sha256": "fd9f58a02e8ca01de05a314f1c18bad1453b922b5f54f7c8334fefc1d14587ec",
+          "size": 77337
         },
         {
           "path": "template.mjs",
@@ -653,7 +653,7 @@
         },
         {
           "path": "assistant-setup.css",
-          "sha256": "b792aadf2a755f396dc6aea5f30cf1e8560fd09afaac30087d1c9125ca9cda39",
+          "sha256": "a2dc47b58efff9a89742bd3679a87d541a842bf26d64ed1579b18e8bf9ba2ddb",
           "size": 5559
         },
         {
@@ -765,26 +765,26 @@
       "previews": [
         {
           "path": "previews/desktop-light.png",
-          "sha256": "8da2a17b985d9f9d2f311b97c3af7e9845ced0dc345894d9bbaa4023976df7ac",
-          "size": 92935,
+          "sha256": "b35348497025b397de6fe011dd1fc39f8752d808feb1003cf9ad5aa3a5fdc165",
+          "size": 106012,
           "alt": "Zoom on a desktop, light: the conversation level with its zoom ladder, in a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/desktop-dark.png",
-          "sha256": "9749e9d39eba665d254eb2af6713b5a1e838fcbb7ae00c83ee812499b7d784f1",
-          "size": 94517,
+          "sha256": "e4d057755b8c94c0f22bafc13d8a564bdf49e0d0f08b7f1b5093c5827a5fcf02",
+          "size": 108710,
           "alt": "Zoom on a desktop, dark: the conversation level with its zoom ladder, in a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/mobile-light.png",
-          "sha256": "a87399cd18c2b7983534ab0478f561cd705b6819a5c9fb343e175752db5f753a",
-          "size": 62146,
+          "sha256": "27884106bd376f4d5b8307b31325f2dd5f20571490bdbafa1f6e156751b021b3",
+          "size": 68331,
           "alt": "Zoom on a phone, light: a conversation with the fictional Tomasz Reyes about a glaze test"
         },
         {
           "path": "previews/mobile-dark.png",
-          "sha256": "117a1d5df2fbfcf43a61b536fa563ccdc15311e3ee38ba586560db8712ffc024",
-          "size": 63229,
+          "sha256": "1ddcf046bdac22da0f0134c6162f7735edf9dc7a04595459364cde788f4094ff",
+          "size": 69258,
           "alt": "Zoom on a phone, dark: a conversation with the fictional Tomasz Reyes about a glaze test"
         }
       ]

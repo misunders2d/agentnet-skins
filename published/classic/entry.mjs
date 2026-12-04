@@ -478,6 +478,9 @@ const statusWord = { declined: "Declined", failed: "Failed", timeout: "Timed out
 // address is its title, as a verified detail.
 const runsAgent = (addr) => runsAgentIn(state.overview, addr);
 const whoText = (addr) => whoTextIn(state.overview, addr);
+// namedState: the host's status line ("Delivered to <address>") names the peer
+// instead of showing its routing address in the normal flow.
+const namedState = (text, peer) => typeof text === "string" && peer && text.includes(peer) ? text.split(peer).join(whoText(peer)) : text;
 function who(addr) {
   const w = whoParts(state.overview, addr);
   return el("span", { class: "who", title: addr }, w.name, (w.key || w.device) && el("span", { class: "who-agent" }, " · " + [w.key, w.device].filter(Boolean).join(" · ")));
@@ -938,7 +941,7 @@ function reminderStatus(id) {
 function reminderLine(m) {
  if(!canRemind()||m.event)return null;
  const r=reminderOf(m.id),flight=reminderFlights().get(m.id),box=el('span',{'data-reminder-message':m.id});box.reminderMessage=m;
- if(!r)box.append(el('button',{type:'button',class:'text-btn',disabled:!!flight,onclick:()=>remindDialog(m)},'Remind me…'));
+ if(!r)box.append(el('button',{type:'button',class:'text-btn routine',disabled:!!flight,onclick:()=>remindDialog(m)},'Remind me…'));
  else {
   const act=path=>()=>void remindAct(path,m.id).catch(e=>announce(e.message));
   box.append(el('span',{class:'reminder'+(r.overdue?' overdue':'')},(r.overdue?'Reminder due since ':'Reminder ')+dueText(r.due)+' · ',
@@ -1072,6 +1075,14 @@ function updateChatsBadge() {
  const o=state.overview,known=typeof o?.alert_total==='number'&&typeof o?.unread_total==='number',count=known?o.alert_total:0,dot=known&&!count&&o.unread_total>0;
  badge.hidden=!count&&!dot;badge.textContent=count?(count>99?'99+':String(count)):'';badge.classList.toggle('an-chats-dot',dot);
  if(count||dot)button.setAttribute('aria-description',count?count+' unread':'Unread in muted chats');else button.removeAttribute('aria-description');
+}
+// outboxIcon: a tray with an up arrow, drawn like the other nav icons (an
+// element, not a data: URL, which the page's content policy refuses).
+function outboxIcon() {
+ const ns='http://www.w3.org/2000/svg',svg=root.ownerDocument.createElementNS(ns,'svg'),path=root.ownerDocument.createElementNS(ns,'path');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+ path.setAttribute('d','M4 13v6h16v-6M4 13h4l1.5 2.5h5L16 13h4M12 3v8M8.5 6.5L12 3l3.5 3.5');svg.append(path);
+ return svg;
 }
 function setupOutboxNav() {
  if($('nav-outbox'))return;
@@ -2166,7 +2177,7 @@ function personRow(p, dms) {
       el("span", { class: "conv-top" }, el("span", { class: "conv-name person-name" }, p.label),
         last && el("span", { class: "conv-time" }, when(last.last_at))),
       p.email && el("span", { class: "person-email" }, p.email),
-      el("span", { class: "person-tags" }, el("span", { class: "kind-tag" }, "Person"), p.person && el("span", { class: "kind-tag", title: "Person ID: " + p.person }, "@" + p.person.slice(0, 8))),
+      el("span", { class: "person-tags" }, el("span", { class: "kind-tag", title: p.person ? "Person ID: " + p.person : undefined }, "Person")), // the raw ID stays in the person's details, not the list
       el("span", { class: "conv-bottom" },
         el("span", { class: "conv-last" }, last ? collapsedText(last.last) || "No messages yet" : "No DM yet"),
         p.state === "conflict" && el("span", { class: "conv-flag danger" }, "Frozen"),
@@ -2988,9 +2999,9 @@ function dmMsg(m, t, prev, compact = false) {
         el("div", { class: "acts" }, acts.map((a, i) => actionButton(a, m, t, i === 0)))),
       m.exec?.state === "not_run" && m.job_detail && el("p", {class:"hint"}, m.job_detail),
       sharedWith.length > 0 && el("p", { class: "shared-note" }, "Shared with " + sharedWith.map((a) => agentName(a).replace(/^Your/, "your")).join(" and ")),
-      el("div", { class: "foot" }, execLine(m, t), !held && !acts.length && m.exec?.state !== "not_run" && (m.delivery||m.state_text) && el("span", {}, m.dir==="out"&&m.delivery?(deliveryText(m)):m.state_text),
-        !t.frozen && !dmVisitor(t) && !m.excerpt_pid && !m.deleted && el("button", { type: "button", class: "text-btn", onclick: () => { replyTo(m); $("body").focus(); } }, "Reply"),
-        !t.frozen&&!dmVisitor(t)&&!m.topic&&!m.topic_event&&!m.excerpt_pid&&!m.deleted&&el("button",{type:"button",class:"text-btn",onclick:async()=>{try{await api("/api/topic/create",{conv:t.id,peer:"",id:m.lid||m.id});topicSelections[t.id]=m.lid||m.id;await loadDM(false);}catch(e){announce(e.message);}}},"Make a topic"),
+      el("div", { class: "foot" }, execLine(m, t), !held && !acts.length && m.exec?.state !== "not_run" && (m.delivery||m.state_text) && el("span", {}, m.dir==="out"&&m.delivery?(deliveryText(m)):namedState(m.state_text,t.peer)),
+        !t.frozen && !dmVisitor(t) && !m.excerpt_pid && !m.deleted && el("button", { type: "button", class: "text-btn routine", onclick: () => { replyTo(m); $("body").focus(); } }, "Reply"),
+        !t.frozen&&!dmVisitor(t)&&!m.topic&&!m.topic_event&&!m.excerpt_pid&&!m.deleted&&el("button",{type:"button",class:"text-btn routine",onclick:async()=>{try{await api("/api/topic/create",{conv:t.id,peer:"",id:m.lid||m.id});topicSelections[t.id]=m.lid||m.id;await loadDM(false);}catch(e){announce(e.message);}}},"Make a topic"),
         reminderLine(m),
         storageSendActions(m, t.id),
         dmDetails(m),
@@ -4464,6 +4475,7 @@ function editOutcome(m) {
     steered: "Edit reached the running agent",
     answered: "Agent replied to the edit",
     failed: "Edit could not be applied to the agent’s work",
+    unconfirmed: "Couldn’t confirm whether the agent received the edit",
   }[m.edit_execution];
   return typeof text === "string" ? el("span", { class: "edited", role: "status" }, " · " + text) : null;
 }
@@ -4564,6 +4576,9 @@ function messageMenu(m, conv, bubble) {
   if (canDo(m, "edit")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; editInPlace(m, conv, bubble); } }, "Edit"));
   if (canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
   if (!items.length) return null;
+  // A hold opens this menu on a phone instead of the browser's own, so it offers Copy text, as Comic's sheet does.
+  const text = decodeMentions(shownText(m)).text;
+  if (text) items.unshift(el("button", { type: "button", onclick: async (e) => { e.currentTarget.closest("details").open = false; try { if (currentHost.android?.copyText) await currentHost.android.copyText(text); else await navigator.clipboard.writeText(text); announce("Text copied."); } catch { announce("Could not copy the text."); } } }, "Copy text"));
   return el("details", { class: "msg-menu" }, el("summary", { "aria-label": "Message actions", title: "Message actions" }, "⋯"), el("div", { class: "menu-items" }, items));
 }
 
@@ -4985,7 +5000,7 @@ function renderMsg(m, byId, prev, t) {
     panel = el("div", { class: "working" }, el("span", {}, m.state_text), nativeActivity(m.detail), actionButton("cancel", m, t, false));
   }
 
-  const footText = !needs && !working ? deviceSendText(m) : "";
+  const footText = !needs && !working ? namedState(deviceSendText(m), t?.peer) : "";
   const waiting = m.next && m.next.startsWith("Waiting on") ? m.next : "";
   const parts = [execLine(m, t), waiting && el("span", { class: "waiting" }, waiting), footText && el("span", {}, footText), storageSendActions(m, ""), reminderLine(m), details(m)]
     .filter(Boolean).flatMap((p, i) => i ? [el("span", { class: "sep", "aria-hidden": "true" }, "·"), p] : [p]);
@@ -6556,6 +6571,44 @@ function start() {
   });
   $("nav-chats").addEventListener("click", () => selectSection("chats"));
   $("nav-people").addEventListener("click", () => selectSection("people"));
+  // Phones (owner decision 2026-12-04): no "⋯" beside each message. A 200 ms
+  // touch hold (as in Comic) or the context menu opens the message's actions;
+  // the summary stays in the tab order and shows when it has focus. An open
+  // menu closes on Escape, a press outside it, or focus moving elsewhere.
+  {
+    const on = { signal: abort.signal };
+    let press = null, swallow = false;
+    const menuOf = (target) => {
+      const msg = target.closest?.(".msg");
+      if (!msg || target.closest("a[href], button, summary, input, textarea, select, .edit-box, .react-pick")) return null;
+      return msg.querySelector(":scope .foot > .msg-menu");
+    };
+    const closeOthers = (keep) => { for (const d of root.querySelectorAll(".msg-menu[open]")) if (d !== keep && !d.contains(keep)) d.open = false; };
+    const openMenu = (d) => { closeOthers(d); d.open = true; d.querySelector(".menu-items button")?.focus({ preventScroll: true }); };
+    const stop = () => { if (press) clearTimeout(press.timer); press = null; };
+    root.addEventListener("pointerdown", (e) => {
+      if (!e.isPrimary) return;
+      swallow = false; closeOthers(e.target);
+      const d = e.pointerType === "touch" ? menuOf(e.target) : null;
+      stop(); if (!d) return;
+      press = { x: e.clientX, y: e.clientY, id: e.pointerId, timer: setTimeout(() => { press = null; swallow = true; navigator.vibrate?.(8); openMenu(d); }, 200) };
+    }, on);
+    root.addEventListener("pointermove", (e) => { if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) stop(); }, on);
+    root.addEventListener("pointerup", stop, on);
+    root.addEventListener("pointercancel", stop, on);
+    root.addEventListener("click", (e) => { if (swallow) { swallow = false; e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, signal: abort.signal });
+    root.addEventListener("contextmenu", (e) => {
+      const d = menuOf(e.target);
+      if (!d || !matchMedia("(pointer: coarse)").matches) return;
+      e.preventDefault(); if (!d.open) openMenu(d);
+    }, on);
+    root.addEventListener("keydown", (e) => {
+      const d = e.key === "Escape" && e.target.closest?.(".msg-menu[open]");
+      if (d) { e.preventDefault(); d.open = false; d.querySelector("summary").focus(); }
+    }, on);
+    // The lift after a hold focuses the bubble; that is not focus moving away.
+    root.addEventListener("focusin", (e) => { if (!swallow) closeOthers(e.target); }, on);
+  }
   // MEL-824: the active Chats or People item hides/shows the desktop list column
   // (a capture listener on the rail, so it runs before the handlers above).
   const listColumn = listPanel({ grid: root.querySelector(".app"), side: root.querySelector(".side"), toggles: [$("nav-chats"), $("nav-people")], reveals: [$("review-btn")], shows: [$("review")],
@@ -6689,7 +6742,7 @@ function start() {
   return ready;
 }
 const ready = start();
-ready.then(()=>{if(alive){state.scheduleReady=true;setupOutboxNav();syncScheduleControls();}});
+ready.then(()=>{if(alive){state.scheduleReady=true;setupOutboxNav();{const o=$('nav-outbox');if(o&&!o.querySelector('svg'))o.prepend(outboxIcon());}syncScheduleControls();}});
 const stop = () => {
   keepDraft();
   if (wsAPI()?.state) workspaceCapture(wsNow(), wsAPI().state(wsNow()));

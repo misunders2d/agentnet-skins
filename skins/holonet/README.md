@@ -24,7 +24,7 @@ The current candidate targets AgentNet v0.9.7 at [`3374c1c812499100d3cc9b8dedfdd
 
 Build: `node scripts/build.mjs holonet` from repository root. Install/import `dist/holonet/` as described in the [main README](../../README.md).
 
-Targets Host API v1; `"agentnet": "v0.9.3"`, targeting the v0.9.3 candidate pinned in `upstream.json`. No code, images or imports require a sibling skin, CDN or external network service. Holonet always starts with its dark direction for System mode; explicit Light and Dark choices remain available. Unsent drafts are namespaced by manifest identity and workspace; staged files are retired after reconnect rather than replayed.
+Targets Host API v1; `"agentnet": "v0.9.3"`, targeting the v0.9.3 candidate pinned in `upstream.json`. No code, images or imports require a sibling skin, CDN or external network service. System follows the device: light when the device is light, dark otherwise; explicit Light and Dark choices override it. Unsent drafts are namespaced by manifest identity and workspace; staged files are retired after reconnect rather than replayed.
 
 ## v0.8.26 usability corrections
 

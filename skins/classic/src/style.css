@@ -4,7 +4,7 @@
    what needs you. No external fonts or images: CSP allows only this origin. */
 .classic-root {
   --canvas: #fafaf9; --surface: #ffffff; --sunken: #eef0f3; --hover: #f1f2f5; --line: #e3e5e9;
-  --text: #20262d; --muted: #5d6370;
+  --text: #20262d; --muted: #5d6370; --input-line: #8a909b;
   --accent: #147d73; --accent-ink: #ffffff; --accent-soft: #e9f4f1; --accent-text: #126a62;
   --theirs: #eceef2;
   --attn: #a14a07; --attn-soft: #fdf1e1; --attn-line: #f0c48a;
@@ -20,7 +20,7 @@
 @media (prefers-color-scheme: dark) {
   .classic-root:not([data-theme="light"]) {
     --canvas: #0f1115; --surface: #161920; --sunken: #1d212a; --hover: #1b1f27; --line: #272b35;
-    --text: #e8eaef; --muted: #a2a8b4;
+    --text: #e8eaef; --muted: #a2a8b4; --input-line: #6b7280;
     --accent: #1f7a71; --accent-ink: #ffffff; --accent-soft: #173831; --accent-text: #8bddca;
     --theirs: #20242d;
     --attn: #f4b35e; --attn-soft: #2e2211; --attn-line: #6b4a1c;
@@ -55,7 +55,7 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); }
 .btn.primary:hover { filter: brightness(1.08); }
 .btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
-.chip { border-radius: 999px; padding: 3px 10px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; }
+.chip { border-radius: 999px; padding: 3px 10px; background: var(--surface); border: 1px solid var(--input-line); font-size: 13px; }
 .chip:hover { background: var(--hover); }
 .text-btn { color: var(--accent-text); font-weight: 550; padding: 2px 4px; border-radius: 6px; }
 .text-btn:hover { text-decoration: underline; }
@@ -98,7 +98,7 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 .side-actions { display: flex; gap: 8px; align-items: stretch; }
 .review-wrap { position: relative; flex: 1; min-width: 0; }
 .new-btn {
-  flex: none; width: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface);
+  flex: none; width: 42px; border-radius: 12px; border: 1px solid var(--input-line); background: var(--surface);
   color: var(--text); display: grid; place-items: center;
 }
 .new-btn:hover { background: var(--hover); }
@@ -126,8 +126,10 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 .review-text { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .search { padding: 0 16px 8px; }
-.search input { width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--sunken); }
-.search input:focus { border-color: var(--accent); outline: none; background: var(--surface); }
+.search input { width: 100%; padding: 8px 12px; border: 1px solid var(--input-line); border-radius: 10px; background: var(--sunken); }
+.search input:focus { border-color: var(--accent); background: var(--surface); } /* keeps the :focus-visible ring (design fixes 2026-12-04) */
+/* Placeholder hints use the muted ink, not the browser's #757575 (3.0-3.9:1 on these fields). */
+textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }
 .conv-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px; }
 .contact-item.open { background: var(--sunken); border-radius: 14px; margin: 2px 0; }
 .contact-item.open .conv-item.contact:hover { background: transparent; }
@@ -213,7 +215,7 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 .topic { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60ch; }
 .topic:empty { display: none; }
 .peer-chips { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.peer-chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--muted); }
+.peer-chip { border: 1px solid var(--input-line); background: var(--surface); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--muted); }
 .peer-chip:hover { background: var(--hover); color: var(--text); }
 .peer-chip.on { border-color: var(--accent-soft); background: var(--accent-soft); color: var(--accent-text); font-weight: 550; }
 .back { display: none; margin-left: -8px; }
@@ -336,12 +338,12 @@ details.tech dd { margin: 0; overflow-wrap: anywhere; color: var(--text); }
 .responder-choice { display: grid; gap: 6px; margin: 10px 0; }
 .responder-choice label { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
 .responder-choice label.off { color: var(--muted); }
-#responder input[type="text"] { width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); margin-top: 6px; }
+#responder input[type="text"] { width: 100%; padding: 9px 12px; border: 1px solid var(--input-line); border-radius: 12px; background: var(--canvas); margin-top: 6px; }
 .replying { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted); padding: 0 6px 6px; }
 .replying-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compose-box {
   min-height: 0; flex-shrink: 0; display: flex; flex-direction: column;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow);
+  background: var(--surface); border: 1px solid var(--input-line); border-radius: 18px; box-shadow: var(--shadow);
   padding: 10px 10px 8px 16px;
 }
 .compose-box:focus-within { border-color: var(--accent); }
@@ -382,16 +384,17 @@ dialog .shared-resource-row { min-inline-size: 0; border: 1px solid var(--line);
 dialog .shared-resource-links { overflow-wrap: anywhere; }
 dialog .field-label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 0; }
 dialog input[type="text"], dialog select {
-  width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); margin-top: 6px;
+  width: 100%; padding: 9px 12px; border: 1px solid var(--input-line); border-radius: 12px; background: var(--canvas); margin-top: 6px;
 }
-dialog textarea { width: 100%; min-height: 80px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); margin-top: 6px; }
+dialog textarea { width: 100%; min-height: 80px; padding: 10px 12px; border: 1px solid var(--input-line); border-radius: 12px; background: var(--canvas); margin-top: 6px; }
 dialog .check { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 6px; padding: 10px 12px; border-radius: 12px; background: var(--attn-soft); }
 dialog .check input { margin-top: 4px; width: 16px; height: 16px; accent-color: var(--accent); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 
 /* presentation switch */
-.interfaces-switch { display: flex; gap: 2px; padding: 2px; background: var(--sunken); border-radius: 999px; }
-.interfaces-switch button { flex: 1; border: 0; background: none; border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 550; color: var(--muted); }
+/* Wraps instead of overflowing a phone-wide Settings panel (design fixes 2026-12-04). */
+.interfaces-switch { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--sunken); border-radius: 12px; }
+.interfaces-switch button { flex: 1 1 auto; border: 0; background: none; border-radius: 10px; padding: 4px 10px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .interfaces-switch button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
 .interfaces-switch button:hover { color: var(--text); }
 
@@ -434,7 +437,7 @@ dialog .check input { margin-top: 4px; width: 16px; height: 16px; accent-color: 
 @media (prefers-reduced-motion: no-preference) {
   .bubble { transition: outline-color .4s; }
 }
-.review .report-actions button.chip { width: auto; display: inline-block; border: 1px solid var(--line); background: var(--surface); padding: 3px 10px; border-radius: 999px; }
+.review .report-actions button.chip { width: auto; display: inline-block; border: 1px solid var(--input-line); background: var(--surface); padding: 3px 10px; border-radius: 999px; }
 
 /* directory: who the server lists */
 .presence-dot { flex: none; font-size: 11.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
@@ -453,7 +456,7 @@ dialog .check input { margin-top: 4px; width: 16px; height: 16px; accent-color: 
 .join-recovery { padding: 10px 12px; border-radius: 10px; background: var(--attn-soft); border: 1px solid var(--attn-line); color: var(--text); }
 .join-form { display: grid; gap: 6px; margin: 16px 0 14px; }
 .join-form label { font-size: 13px; font-weight: 600; margin-top: 8px; }
-.join-form input, .join-form textarea { width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px;
+.join-form input, .join-form textarea { width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--input-line); border-radius: 10px;
   background: var(--canvas); color: var(--text); font: inherit; }
 .join-form textarea { resize: vertical; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
 .join-form input:focus, .join-form textarea:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -528,7 +531,7 @@ dialog .check input { margin-top: 4px; width: 16px; height: 16px; accent-color: 
 .reminder { font-size: 12.5px; color: var(--muted); }
 .reminder.overdue { color: var(--attn); font-weight: 600; }
 .reminder-item.overdue .conv-time { color: var(--attn); font-weight: 650; }
-input[type="datetime-local"] { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); color: var(--text); }
+input[type="datetime-local"] { font: inherit; padding: 6px 10px; border: 1px solid var(--input-line); border-radius: 8px; background: var(--canvas); color: var(--text); }
 /* Files: waiting to be sent, and in messages. */
 .attach-list { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .attach-chip { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); max-width: 100%; }
@@ -572,7 +575,7 @@ input[type="datetime-local"] { font: inherit; padding: 6px 10px; border: 1px sol
 
 .classic-root[data-theme="dark"] {
     --canvas: #0f1115; --surface: #161920; --sunken: #1d212a; --hover: #1b1f27; --line: #272b35;
-    --text: #e8eaef; --muted: #a2a8b4;
+    --text: #e8eaef; --muted: #a2a8b4; --input-line: #6b7280;
     --accent: #1f7a71; --accent-ink: #ffffff; --accent-soft: #173831; --accent-text: #8bddca;
     --theirs: #20242d;
     --attn: #f4b35e; --attn-soft: #2e2211; --attn-line: #6b4a1c;
@@ -601,7 +604,7 @@ input[type="datetime-local"] { font: inherit; padding: 6px 10px; border: 1px sol
 .side-head h1 { font-size: 21px; letter-spacing: -.035em; font-weight: 650; }
 .side-actions .new-btn { width: 34px; height: 34px; border: 0; background: var(--sunken); border-radius: 9px; }
 .search { padding: 0 16px 12px; }
-.search input { border-radius: 10px; background: var(--sunken); border-color: transparent; min-height: 40px; }
+.search input { border-radius: 10px; background: var(--sunken); border-color: var(--input-line); min-height: 40px; }
 .conv-list { padding: 0 8px 12px; }
 .contact-tabs { padding: 0 8px 8px; }
 .contact-modes { gap: 4px; justify-content: flex-start; }
@@ -696,7 +699,7 @@ button.reaction { cursor: pointer; }
 .menu-items button { border: 0; background: transparent; text-align: left; padding: 8px 10px; border-radius: 8px; font: inherit; color: var(--text); cursor: pointer; }
 .menu-items button:hover { background: var(--hover); }
 .edit-box { display: grid; gap: 6px; min-width: min(420px, 70vw); }
-.edit-box textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); color: var(--text); font: inherit; resize: vertical; }
+.edit-box textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--input-line); border-radius: 10px; background: var(--canvas); color: var(--text); font: inherit; resize: vertical; }
 .edit-actions { display: flex; gap: 8px; }
 .balloon.gone .balloon-text { color: var(--muted); font-style: italic; }
 
@@ -726,13 +729,13 @@ button.reaction { cursor: pointer; }
 .drive-panel .drive-space h3 { margin: 0; font-size: 15px; }
 .drive-panel .drive-space p { margin: 0; color: var(--muted); font-size: 13px; }
 .drive-panel .drive-space label { display: grid; gap: 3px; font-size: 13px; }
-.drive-panel .drive-space input, .drive-panel .drive-space select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); }
+.drive-panel .drive-space input, .drive-panel .drive-space select { font: inherit; padding: 6px 10px; border: 1px solid var(--input-line); border-radius: 8px; background: var(--surface); color: var(--text); }
 .drive-panel .drive-space button, #file-storage .drive-space button { font: inherit; font-size: 13px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); cursor: pointer; justify-self: start; }
 #file-storage .drive-space { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
 #file-storage .drive-space p { margin: 0; color: var(--muted); font-size: 13px; }
 #file-storage .drive-space pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 #file-storage .drive-space label { display: grid; gap: 3px; font-size: 13px; }
-#file-storage .drive-space input { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); }
+#file-storage .drive-space input { font: inherit; padding: 6px 10px; border: 1px solid var(--input-line); border-radius: 8px; background: var(--surface); color: var(--text); }
 #file-storage .drive-space input[type="checkbox"] { justify-self: start; padding: 0; }
 .file-drive { font-size: 12px; }
 /* Teams (People > Teams) and a team's page. */
@@ -751,7 +754,7 @@ button.reaction { cursor: pointer; }
 .named-agent-card .detail-actions { flex-wrap: wrap; }
 .named-agent-outcome { font-size: 14px; }
 .agent-target { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; min-width: 0; }
-.agent-target select { min-width: 0; max-width: 100%; flex: 1 1 220px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.agent-target select { min-width: 0; max-width: 100%; flex: 1 1 220px; padding: 5px 8px; border: 1px solid var(--input-line); border-radius: 8px; background: var(--surface); }
 .agent-target p { flex-basis: 100%; }
 .named-agent-id { white-space: normal; overflow-wrap: anywhere; }
 #typing-settings .typing-preference { display: flex; align-items: flex-start; gap: .5rem; margin: .65rem 0; }
@@ -779,7 +782,7 @@ button.reaction { cursor: pointer; }
 .topics-bar .topic-chip { flex:1;min-width:0; }
 .topics-bar [aria-pressed=true],.topics-list [aria-pressed=true] { background:var(--accent-soft);color:var(--accent-text); }
 .topics-list { position:absolute; inset:0 0 0 auto; z-index:50; width:min(440px,100%); display:flex;flex-direction:column;gap:10px; padding:16px; background:var(--surface); border:1px solid var(--line); box-shadow:var(--shadow); }
-.topics-list input[type=search] { min-height:44px; width:100%; background:var(--canvas);border:1px solid var(--line);padding:8px; }
+.topics-list input[type=search] { min-height:44px; width:100%; background:var(--canvas);border:1px solid var(--input-line);padding:8px; }
 .topics-actions { display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0; }
 .topics-rows { overflow:auto;min-height:0;flex:1; }
 .topic-row { display:grid;grid-template-columns:32px minmax(0,1fr);padding:4px 0; }
@@ -812,7 +815,7 @@ button.reaction { cursor: pointer; }
 @media (max-width: 760px), (pointer: coarse) {
   .msg .foot .text-btn, .msg .foot summary, .result-head .text-btn, .agent-node-dms .text-btn, .person-cluster details > summary, .zoom-message summary, .zoom-message .text-btn { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .react-pick > summary { width: 44px; height: 44px; }
-  .settings-tabs [role=tab], .topics-bar button, .peer-chip, .zoom-write .btn, .zoom-message .act, .ladder .rung { min-height: 44px; min-width: 44px; }
+  .settings-tabs [role=tab], .interfaces-switch button, #theme-choice button, .topics-bar button, .peer-chip, .zoom-write .btn, .zoom-message .act, .ladder .rung { min-height: 44px; min-width: 44px; }
   #settings-close, #back, #conversation-details { min-width: 44px; min-height: 44px; }
 }
 
@@ -859,7 +862,7 @@ button.reaction { cursor: pointer; }
 .an-schedule-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
 /* Group invitation dates use the same field layout as scheduled sends. */
 .an-invite-since label { display: block; min-width: 0; }
-.an-invite-since input { display: block; box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 8px; font: inherit; color: var(--text); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; }
+.an-invite-since input { display: block; box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 8px; font: inherit; color: var(--text); background: var(--canvas); border: 1px solid var(--input-line); border-radius: 8px; }
 .an-invite-since .an-hit { min-height: 44px; }
 .an-schedule-nav button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
 .an-schedule-when { display: block; font-weight: 700; }
@@ -997,3 +1000,22 @@ button.reaction { cursor: pointer; }
 .chat-section > button:hover { background: var(--sunken); }
 .chat-section > button .count { margin-inline-start: auto; }
 .chat-section > ul { list-style: none; padding: 0; margin: 0; }
+
+/* Targets (owner decision 2026-12-04): at least 44 x 44px on a phone or any coarse
+   pointer; at least 32px with a fine pointer (frequent composer tools 40px); never
+   under 24px. The native file chooser gets the same button shape as the others. */
+input[type=file] { max-width: 100%; }
+input[type=file]::file-selector-button {
+  min-height: 32px; margin-right: 10px; padding: 4px 14px; border: 1px solid var(--input-line, var(--line));
+  border-radius: var(--r-card, 8px); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+}
+@media (min-width: 761px) and (pointer: fine) {
+  .hub-back, .contact-modes button, .chip, .peer-chip, .new-conv { min-height: 32px; }
+  .msg .foot summary, .msg-menu > summary { min-height: 32px; display: inline-flex; align-items: center; }
+  .msg-menu > summary { min-width: 32px; justify-content: center; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .chip, .btn, .contact-modes button, .new-conv, .hub-back, .search input, .zoom-search { min-height: 44px; }
+  .new-btn, #new-btn { min-width: 44px; min-height: 44px; }
+  input[type=file]::file-selector-button { min-height: 44px; }
+}

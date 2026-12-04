@@ -1035,9 +1035,17 @@ function updateChatsBadge() {
  badge.hidden=!count&&!dot;badge.textContent=count?(count>99?'99+':String(count)):'';badge.classList.toggle('an-chats-dot',dot);
  if(count||dot)button.setAttribute('aria-description',count?count+' unread':'Unread in muted chats');else button.removeAttribute('aria-description');
 }
+// The Outbox nav item draws a tray with an upward arrow, in the same 24px stroke
+// icon style as Chats, People and Activity (design fixes 2026-12-04).
+function outboxIcon() {
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+ path.setAttribute('d','M4 13v6h16v-6M4 13h4l1.5 2.5h5L16 13h4M12 3v8M8.5 6.5L12 3l3.5 3.5');svg.append(path);
+ return svg;
+}
 function setupOutboxNav() {
  if($('nav-outbox'))return;
- const button=el('button',{type:'button',id:'nav-outbox',class:'nav-item','aria-current':'false',onclick:()=>{keepDraft();if(typeof syncScheduleControls==='function')syncScheduleControls();else if(!scheduleUI)setupSchedule();void scheduleUI?.openOutbox('scheduled');}},el('span',{class:'nav-label'},'Outbox'),el('span',{id:'outbox-due',class:'an-outbox-due',hidden:true}));
+ const button=el('button',{type:'button',id:'nav-outbox',class:'nav-item','aria-current':'false',onclick:()=>{keepDraft();if(typeof syncScheduleControls==='function')syncScheduleControls();else if(!scheduleUI)setupSchedule();void scheduleUI?.openOutbox('scheduled');}},outboxIcon(),el('span',{class:'nav-label'},'Outbox'),el('span',{id:'outbox-due',class:'an-outbox-due',hidden:true}));
  ($('review-btn').closest('.review-wrap')||$('review-btn')).before(button);updateOutboxBadge();
 }
 
@@ -4252,6 +4260,7 @@ function editOutcome(m) {
     steered: "Edit reached the running agent",
     answered: "Agent replied to the edit",
     failed: "Edit could not be applied to the agent’s work",
+    unconfirmed: "Couldn’t confirm whether the agent received the edit",
   }[m.edit_execution];
   return typeof text === "string" ? el("span", { class: "edited", role: "status" }, " · " + text) : null;
 }

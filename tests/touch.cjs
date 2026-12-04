@@ -13,9 +13,14 @@ const check=(ok,msg)=>{if(!ok)result.failures.push(msg);};
 // tap: the control is visible, 44px or more both ways, on top at its centre, then touched.
 // A view may redraw under the finger (a pushed change); the same control is
 // then found again, never a different one.
-// hold: a real touch press held for 400 ms on the element's centre, scrolled into view first like tap() (Chromium touch events, as a finger sends them).
-async function hold(loc,label){await loc.scrollIntoViewIfNeeded();const b=await loc.boundingBox();if(!b)throw Error(label+' has no box');const x=b.x+b.width/2,y=b.y+Math.min(b.height/2,20),cdp=await page.context().newCDPSession(page);
- await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});await page.waitForTimeout(400);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();result.taps.push(label+' (hold)');}
+// hold: a real touch press held for 400 ms (Chromium touch events, as a finger sends them),
+// scrolled into view first like tap(), and only where the element is on top at that point.
+async function hold(loc,label){await loc.scrollIntoViewIfNeeded();
+ const at=await loc.evaluate(n=>{const root=n.getRootNode();if(!root.elementFromPoint)throw Error('detached by a redraw');const r=n.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+Math.min(r.height/2,20),top=root.elementFromPoint(x,y);return {x,y,hit:!!top&&(top===n||n.contains(top)),top:top?.outerHTML.slice(0,300)};});
+ if(!at.hit)throw Error(label+' is covered where it is held: '+at.top);
+ const cdp=await page.context().newCDPSession(page);
+ try{await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:at.x,y:at.y}]});await page.waitForTimeout(400);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}finally{await cdp.detach();}
+ result.taps.push(label+' (hold)');}
 async function tap(loc,label){
  for(let attempt=1;;attempt++){
   try{
@@ -106,7 +111,7 @@ async function backToChat(){const rungs=z().locator('.ladder .rung');await rungs
   await tap(z().locator('.mini-chat .mc.mine button.mc-bubble').last(),'Own message');await z().locator('.zoom-message').waitFor();await settled();
   await tap(z().locator('.zoom-message details.tech > summary'),'Details');
   /* Phones (owner decision 2026-12-04): no visible "⋯" in the message view; holding the message opens its actions, Escape closes them. */
-  const menu=z().locator('.zoom-message > .msg-menu > summary');if(await menu.count()){check(await menu.evaluate(n=>{const r=n.getBoundingClientRect();return r.width<=1&&r.height<=1;}),'Phone hides the message view "⋯"');await hold(z().locator('.zoom-message > .body').first(),'Message actions');await z().getByRole('button',{name:'Edit',exact:true}).waitFor();await page.keyboard.press('Escape');check(!(await z().locator('.zoom-message > .msg-menu').evaluate(d=>d.open)),'Escape closes the message actions');result.checks.push('Zoom phone message actions: hold opens, Escape closes');}
+  const menu=z().locator('.zoom-message > .msg-menu > summary');if(!await menu.count())throw Error('The Zoom message view has no message actions');check(await menu.evaluate(n=>{const r=n.getBoundingClientRect();return r.width<=1&&r.height<=1;}),'Phone hides the message view "⋯"');await hold(z().locator('.zoom-message > .body').first(),'Message actions');await z().getByRole('button',{name:'Edit',exact:true}).waitFor();await page.keyboard.press('Escape');check(!(await z().locator('.zoom-message > .msg-menu').evaluate(d=>d.open)),'Escape closes the message actions');result.checks.push('Zoom phone message actions: hold opens, Escape closes');
   const rungs=z().locator('.ladder .rung');await tap(rungs.nth((await rungs.count())-2),'Ladder: back to the chat');await z().locator('.mini-chat').waitFor();await settled();
   /* Long history (v0.8.26 Android report): Write is in reach the moment a long chat opens and anywhere while its history scrolls, in a DM, never scrolled to; tapped where it is, it writes to that chat (and a Reply still quotes its message). */
   const longChat=async(name,label)=>{const content=z().locator('.zoom-layer:last-child .zoom-content'),write=z().getByRole('button',{name,exact:true});

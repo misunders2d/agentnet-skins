@@ -1084,9 +1084,41 @@ function outboxIcon() {
  path.setAttribute('d','M4 13v6h16v-6M4 13h4l1.5 2.5h5L16 13h4M12 3v8M8.5 6.5L12 3l3.5 3.5');svg.append(path);
  return svg;
 }
+// holdGesture: a touch held 200ms on a message opens its actions. The press lives
+// until the same finger lifts or is cancelled, and that event's own time and
+// movement decide: a busy page can run the timer before a queued short lift or
+// scroll, so those close a menu the timer opened. Other fingers are ignored. Only
+// the holding finger's own click is swallowed, and only until it expires.
+function holdGesture({ resolve, open, close, schedule, cancel }) {
+  let press = null, eat = null;
+  const fire = () => { if (press && !press.menu) { press.menu = resolve(press.key); if (press.menu) open(press.menu); } };
+  const undo = () => { if (press?.menu) close(press.menu); };
+  const end = () => { if (press) cancel(press.timer); press = null; };
+  const forget = () => { if (eat) cancel(eat.timer); eat = null; };
+  return {
+    down(e, key) {
+      if (press && e.pointerId !== press.id) return;
+      end(); forget();
+      if (key != null) press = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, key, menu: null, timer: schedule(fire, 200) };
+    },
+    move(e) {
+      if (!press || e.pointerId !== press.id || Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 8) return;
+      if (e.timeStamp - press.t < 200) { undo(); end(); } else { fire(); end(); }
+    },
+    up(e) {
+      if (!press || e.pointerId !== press.id) return;
+      if (e.timeStamp - press.t < 200) undo(); else fire();
+      if (e.timeStamp - press.t >= 200 && press.menu) { const id = press.id; eat = { id, timer: schedule(() => { eat = null; }, 700) }; }
+      end();
+    },
+    cancelled(e) { if (!press || e.pointerId !== press.id) return; if (e.timeStamp - press.t < 200) undo(); end(); },
+    swallows(e) { if (!eat || e.pointerType !== "touch" || e.pointerId !== eat.id) return false; forget(); return true; },
+    holding() { return !!(press?.menu || eat); },
+  };
+}
 function setupOutboxNav() {
  if($('nav-outbox'))return;
- const button=el('button',{type:'button',id:'nav-outbox',class:'nav-item','aria-current':'false',onclick:()=>{keepDraft();if(typeof syncScheduleControls==='function')syncScheduleControls();else if(!scheduleUI)setupSchedule();void scheduleUI?.openOutbox('scheduled');}},el('span',{class:'nav-label'},'Outbox'),el('span',{id:'outbox-due',class:'an-outbox-due',hidden:true}));
+ const button=el('button',{type:'button',id:'nav-outbox',class:'nav-item','aria-current':'false',onclick:()=>{keepDraft();if(typeof syncScheduleControls==='function')syncScheduleControls();else if(!scheduleUI)setupSchedule();void scheduleUI?.openOutbox('scheduled');}},outboxIcon(),el('span',{class:'nav-label'},'Outbox'),el('span',{id:'outbox-due',class:'an-outbox-due',hidden:true}));
  ($('review-btn').closest('.review-wrap') || $('review-btn')).before(button);updateOutboxBadge();
 }
 
@@ -6577,27 +6609,22 @@ function start() {
   // menu closes on Escape, a press outside it, or focus moving elsewhere.
   {
     const on = { signal: abort.signal };
-    let press = null, swallow = false;
-    const menuOf = (target) => {
+    const keyOf = (target) => {
       const msg = target.closest?.(".msg");
       if (!msg || target.closest("a[href], button, summary, input, textarea, select, .edit-box, .react-pick")) return null;
-      return msg.querySelector(":scope .foot > .msg-menu");
+      return msg.id && msg.querySelector(":scope .foot > .msg-menu") ? msg.id : null;
     };
+    // The message may have been redrawn during the hold: find its current menu.
+    const menuAt = (id) => root.querySelector("#" + CSS.escape(id))?.querySelector(":scope .foot > .msg-menu") || null;
+    const menuOf = (target) => { const id = keyOf(target); return id == null ? null : menuAt(id); };
     const closeOthers = (keep) => { for (const d of root.querySelectorAll(".msg-menu[open]")) if (d !== keep && !d.contains(keep)) d.open = false; };
     const openMenu = (d) => { closeOthers(d); d.open = true; d.querySelector(".menu-items button")?.focus({ preventScroll: true }); };
-    const stop = () => { if (press) clearTimeout(press.timer); press = null; };
-    root.addEventListener("pointerdown", (e) => {
-      if (!e.isPrimary) return;
-      swallow = false; closeOthers(e.target);
-      const d = e.pointerType === "touch" ? menuOf(e.target) : null;
-      stop(); if (!d) return;
-      press = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp, d, timer: setTimeout(() => { press = null; swallow = true; navigator.vibrate?.(8); openMenu(d); }, 200) };
-    }, on);
-    root.addEventListener("pointermove", (e) => { if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) stop(); }, on);
-    // A busy page can handle the lift before the timer runs: event times decide.
-    root.addEventListener("pointerup", (e) => { const held = press && e.pointerId === press.id && e.timeStamp - press.t >= 200 ? press.d : null; stop(); if (held) { swallow = true; navigator.vibrate?.(8); openMenu(held); } }, on);
-    root.addEventListener("pointercancel", stop, on);
-    root.addEventListener("click", (e) => { if (swallow) { swallow = false; e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, signal: abort.signal });
+    const hold = holdGesture({ resolve: menuAt, open: (d) => { navigator.vibrate?.(8); openMenu(d); }, close: (d) => { d.open = false; }, schedule: setTimeout, cancel: (timer) => { globalThis.clearTimeout(timer); timers.delete(timer); } });
+    root.addEventListener("pointerdown", (e) => { if (!e.isPrimary) return; closeOthers(e.target); hold.down(e, e.pointerType === "touch" ? keyOf(e.target) : null); }, on);
+    root.addEventListener("pointermove", (e) => hold.move(e), on);
+    root.addEventListener("pointerup", (e) => hold.up(e), on);
+    root.addEventListener("pointercancel", (e) => hold.cancelled(e), on);
+    root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, signal: abort.signal });
     root.addEventListener("contextmenu", (e) => {
       const d = menuOf(e.target);
       if (!d || !matchMedia("(pointer: coarse)").matches) return;
@@ -6607,8 +6634,8 @@ function start() {
       const d = e.key === "Escape" && e.target.closest?.(".msg-menu[open]");
       if (d) { e.preventDefault(); d.open = false; d.querySelector("summary").focus(); }
     }, on);
-    // The lift after a hold focuses the bubble; that is not focus moving away.
-    root.addEventListener("focusin", (e) => { if (!swallow) closeOthers(e.target); }, on);
+    // The lift after a hold focuses the message; that is not focus moving away.
+    root.addEventListener("focusin", (e) => { if (!hold.holding()) closeOthers(e.target); }, on);
   }
   // MEL-824: the active Chats or People item hides/shows the desktop list column
   // (a capture listener on the rail, so it runs before the handlers above).
@@ -6743,7 +6770,7 @@ function start() {
   return ready;
 }
 const ready = start();
-ready.then(()=>{if(alive){state.scheduleReady=true;setupOutboxNav();{const o=$('nav-outbox');if(o&&!o.querySelector('svg'))o.prepend(outboxIcon());}syncScheduleControls();}});
+ready.then(()=>{if(alive){state.scheduleReady=true;setupOutboxNav();syncScheduleControls();}});
 const stop = () => {
   keepDraft();
   if (wsAPI()?.state) workspaceCapture(wsNow(), wsAPI().state(wsNow()));

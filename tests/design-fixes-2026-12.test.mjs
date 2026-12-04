@@ -7,7 +7,7 @@ import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';
 const root=process.env.AGENTNET_COLLECTION_CANDIDATE||path.resolve(import.meta.dirname,'..');
 const read=(...p)=>fs.readFileSync(path.join(root,'skins',...p),'utf8');
 const standalone=['classic','holonet','zoom'];
-function declaration(src,name){let start=src.indexOf('function '+name+'(');assert(start>=0,name);let depth=0,end=src.indexOf('{',start);for(;end<src.length;end++){if(src[end]==='{')depth++;else if(src[end]==='}'&&--depth===0)break;}return src.slice(start,end+1);}
+function declaration(src,name){let start=src.indexOf('function '+name+'(');assert(start>=0,name);let depth=0,end=src.indexOf(') {',start)+2;/* the body, not a destructured parameter */for(;end<src.length;end++){if(src[end]==='{')depth++;else if(src[end]==='}'&&--depth===0)break;}return src.slice(start,end+1);}
 const constLine=(src,name)=>{const i=src.indexOf('const '+name+' = ');assert(i>=0,name);return src.slice(i,src.indexOf('\n',i));};
 const hex=h=>{h=h.replace('#','');return [0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255).map(c=>c<=.03928?c/12.92:((c+.055)/1.055)**2.4);};
 const lum=h=>{const [r,g,b]=hex(h);return .2126*r+.7152*g+.0722*b;};
@@ -28,15 +28,35 @@ test('Holonet light text passes AA and System follows a light device',()=>{const
 test('Placeholders use the muted ink and search keeps its focus ring',()=>{for(const s of standalone){const css=read(s,'src/style.css');assert.match(css,/textarea::placeholder, input::placeholder \{ color: var\(--muted\); opacity: 1; \}/,s);assert.doesNotMatch(css,/\.search input:focus \{[^}]*outline: none/,s);}});
 
 test('Readable text is at least 14px; 13px is only for times and counts',()=>{for(const s of standalone)for(const f of ['style.css','assistant-setup.css','drivespace.css']){const css=read(s,'src',f);
- for(const m of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)){const sizes=[...m[2].matchAll(/font(?:-size)?:[^;]*?\b(\d+(?:\.\d+)?)px/g)].map(x=>+x[1]);for(const px of sizes){if(px>=14)continue;assert((px===13&&/time|count|badge|when|due|stamp|ago|kbd|meta|num/i.test(m[1]))||/^[\s\S]*\.file-icon \s*$/.test(m[1]),s+'/'+f+': '+px+'px on '+m[1].trim().slice(0,80));}}}});
+ for(const m of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)){const sizes=[...m[2].matchAll(/font(?:-size)?:[^;]*?\b(\d+(?:\.\d+)?)px/g)].map(x=>+x[1]);for(const px of sizes){if(px>=14)continue;assert((px===13&&/time|count|badge|when|due|stamp|ago|kbd|meta|num/i.test(m[1])),s+'/'+f+': '+px+'px on '+m[1].trim().slice(0,80));}}}});
 
-test('Phones hide the per-message "⋯" but keep it focusable, and a hold opens it',()=>{for(const s of standalone){const css=read(s,'src/style.css'),src=read(s,'src/entry.mjs'),sel=s==='zoom'?'\\.zoom-message > ':'\\.msg \\.foot > ';
- assert.match(css,new RegExp('@media \\(pointer: coarse\\) \\{\\s*'+sel+'\\.msg-menu:not\\(\\[open\\]\\) > summary:not\\(:focus-visible\\) \\{[^}]*clip-path: inset\\(50%\\)'),s);assert.match(src,/items\.unshift\(el\("button"[^\n]*"Copy text"\)\)/,s);
- assert.match(src,/setTimeout\(\(\) => \{ press = null; swallow = true;[^}]*openMenu\(d\); \}, 200\)/,s);assert.match(src,/root\.addEventListener\("contextmenu"/,s);assert.match(src,/pointerup", \(e\) => \{ const held = press && e\.pointerId === press\.id && e\.timeStamp - press\.t >= 200/,s+': a hold is timed by event times, not only the timer');assert.match(src,/e\.key === "Escape" && e\.target\.closest\?\.\("\.msg-menu\[open\]"\)/,s);}});
+test('Phones hide the per-message "⋯" but keep it focusable; Copy text is offered',()=>{for(const s of standalone){const css=read(s,'src/style.css'),src=read(s,'src/entry.mjs'),sel=s==='zoom'?'\\.zoom-message > ':'\\.msg \\.foot > ';
+ assert.match(css,new RegExp('@media \\(pointer: coarse\\) \\{\\s*'+sel+'\\.msg-menu:not\\(\\[open\\]\\) > summary:not\\(:focus-visible\\) \\{[^}]*clip-path: inset\\(50%\\)'),s);assert.match(src,/items\.unshift\(el\("button"[^\n]*"Copy text"\)\)/,s);}});
+
+// The hold gesture, driven with a fake clock: what the finger did decides, not when the page ran.
+function holdRig(s){const ctx={Math};vm.createContext(ctx);vm.runInContext(declaration(read(s,'src/entry.mjs'),'holdGesture')+'\nthis.f=holdGesture;',ctx);
+ let now=0,n=0;const timers=new Map(),rig={menu:{open:false,name:'first'},timers};
+ rig.g=ctx.f({resolve:key=>key==='m1'?rig.menu:null,open:d=>{d.open=true;},close:d=>{d.open=false;},schedule:(fn,ms)=>{timers.set(++n,{fn,at:now+ms});return n;},cancel:id=>{timers.delete(id);}});
+ rig.run=to=>{now=to;for(const [id,x] of [...timers])if(x.at<=now){timers.delete(id);x.fn();}};
+ rig.ev=(at,more={})=>({pointerId:1,pointerType:'touch',clientX:10,clientY:10,timeStamp:at,...more});return rig;}
+test('Hold: 200ms opens; a quick release, a scroll or another finger do not',()=>{for(const s of standalone){
+ let r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(120));r.run(1000);assert.equal(r.menu.open,false,s+': quick release opens nothing');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);assert.equal(r.menu.open,true,s+': the timer opens a held press');r.g.up(r.ev(150));assert.equal(r.menu.open,false,s+': a queued short release closes what a late timer opened');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.move(r.ev(60,{clientY:40}));r.run(1000);assert.equal(r.menu.open,false,s+': a scroll cancels the hold');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.cancelled(r.ev(90));assert.equal(r.menu.open,false,s+': a queued early scroll cancel closes it');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(50,{pointerId:2}));r.g.cancelled(r.ev(60,{pointerId:2}));r.g.up(r.ev(300));assert.equal(r.menu.open,true,s+': another finger does not cancel the hold; the release time opens it before the timer runs');
+ r=holdRig(s);const first=r.menu;r.g.down(r.ev(0),'m1');r.menu={open:false,name:'redrawn'};r.run(250);assert.equal(r.menu.open,true,s+': the redrawn message menu opens');assert.equal(first.open,false,s+': not the replaced one');
+ r.g.up(r.ev(400));assert.equal([...r.timers.values()].length,1,s+': only the click guard timer remains');}});
+test('Hold: only the holding finger\'s own click is swallowed, never a keyboard activation',()=>{for(const s of standalone){
+ let r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));
+ assert.equal(r.g.swallows({pointerType:'',pointerId:-1}),false,s+': keyboard or screen reader click goes through');assert.equal(r.g.swallows({pointerType:'mouse',pointerId:1}),false,s);
+ assert.equal(r.g.swallows({pointerType:'touch',pointerId:1}),true,s+': the lift\'s own click is swallowed');assert.equal(r.g.swallows({pointerType:'touch',pointerId:1}),false,s+': once');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));r.run(2000);assert.equal(r.g.swallows({pointerType:'touch',pointerId:1}),false,s+': the guard expires when no click came');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(100));assert.equal(r.g.swallows({pointerType:'touch',pointerId:1}),false,s+': a tap\'s click is never swallowed');assert.equal(r.g.holding(),false,s);}});
 
 test('Pulp: 16px typed slips, a readable delivered tick, an upright stamp',()=>{const css=read('pulp','overlay/theme.css'),send=read('pulp','overlay/SendButton.tsx');
  assert.match(css,/\[data-part=bubble\] \{ font-family: "PT Mono"[^}]*font-size: 1rem; line-height: 1\.5; \}/);
- const me=css.match(/\[data-part=message\]\[data-from=me\] \[data-part=bubble\] \{([^}]*)\}/)[1],mine=tokens(css.match(/\.an-root\[data-theme=dark\] \{[^}]*\}/)[0])['an-mine'];
+ const me=css.match(/\[data-part=message\]\[data-from=me\] \[data-part=bubble\] \{([^}]*)\}/)[1],mine=tokens(css.match(/\.an-root\[data-theme=dark\][^{]*\{[^}]*\}/)[0])['an-mine'];
  assert(contrast(tokens(me)['an-ok-ink'],mine)>=3,'dark delivered tick '+contrast(tokens(me)['an-ok-ink'],mine).toFixed(2));
- const stamp=css.match(/\.pulp-stamp \{([^}]*)\}/)[1];assert.doesNotMatch(stamp,/rotate/);assert.match(css,/\.pulp-stamp-ink \{[^}]*rotate\(-3deg\)/);assert.match(send,/<span className="pulp-stamp-ink">/);
+ const stamp=css.match(/\.pulp-stamp \{([^}]*)\}/)[1];assert.match(css,/@media \(min-width: 64rem\) and \(pointer: fine\) \{ \.pulp-stamp \{ height: 40px; \} \}/,'40px stamp only with a mouse');assert.match(css,/\.pulp-stamp-ink \{[^}]*pointer-events: none/,'the tilted ink never takes the press');assert.match(css,/\.an-root, \.an-root \[data-theme-preview=light\] \{/);assert.match(css,/\.an-root\[data-theme=dark\], \.an-root \[data-theme-preview=dark\] \{/);assert.doesNotMatch(stamp,/rotate/);assert.match(css,/\.pulp-stamp-ink \{[^}]*rotate\(-3deg\)/);assert.match(send,/<span className="pulp-stamp-ink">/);
  for(const m of css.matchAll(/font: (?:\d+ )?(\d+)px/g))assert(+m[1]>=13,m[0]);});

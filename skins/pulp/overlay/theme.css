@@ -6,7 +6,7 @@
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
-.an-root {
+.an-root, .an-root [data-theme-preview=light] {
   --an-canvas: #F2E6C9;      /* pulp paper */
   --an-surface: #FBF4E2;     /* a fresh slip */
   --an-sunken: #E9DAB6;
@@ -51,7 +51,7 @@
   --pulp-mark: #E8B53C;      /* the rail's wordmark */
   color-scheme: light;
 }
-.an-root[data-theme=dark] {
+.an-root[data-theme=dark], .an-root [data-theme-preview=dark] {
   --an-canvas: #15110F; --an-surface: #221B17; --an-sunken: #1A1411; --an-ink: #F2E6C9; --an-outline: #8C7861; --an-hairline: #3A2F27;
   --an-text-2: #DCCDB2; --an-muted: #BDAE90; --an-mine: #E3A82B; --an-mine-ink: #1C1814; --an-theirs: #221B17; --an-agent: #2C1D19;
   --an-agent-ink: #FF8A7E; --an-agent-fill: #FF6A5C; --an-act: #FF6A5C; --an-act-ink: #1C0E0B; --an-approval-ink: #F2C46B;
@@ -145,10 +145,10 @@
     border: 0; color: var(--pulp-print); background: transparent;
     font: 900 16px/1 "Bitter", Georgia, serif; letter-spacing: .06em; text-transform: uppercase;
   }
-  @media (min-width: 64rem) { .pulp-stamp { height: 40px; } }
+  @media (min-width: 64rem) and (pointer: fine) { .pulp-stamp { height: 40px; } }
   /* The tilt is paint only: the button's hit box stays upright inside its slot. */
   .pulp-stamp-ink {
-    display: grid; place-items: center; padding: 0 12px; border: 3px solid currentColor; transform: rotate(-3deg);
+    display: grid; place-items: center; padding: 0 12px; border: 3px solid currentColor; transform: rotate(-3deg); pointer-events: none;
     transition: transform 120ms var(--ease-out-soft);
   }
   .pulp-stamp:active .pulp-stamp-ink { transform: rotate(-3deg) translate(1px, 1px) scale(.97); }

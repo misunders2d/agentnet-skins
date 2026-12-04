@@ -1087,8 +1087,9 @@ function outboxIcon() {
 // holdGesture: a touch held 200ms on a message shows its actions (Comic's long-press
 // shape). One press at a time, keyed by message; the live menu is looked up at every
 // step, so a redraw never strands it. Movement past 8px, a cancel, or a release that
-// came before 200ms (a busy page may run the timer first) hides it again. Focus moves
-// into the menu only after a valid release, and only that finger's click is swallowed.
+// came before 200ms (a busy page may run the timer first) hides it again, as does focus
+// leaving the held message. Focus moves into the menu only after a valid release, and
+// only that finger's click is swallowed (focus returns to the menu its mousedown took).
 function holdGesture({ resolve, show, hide, focus, schedule, cancel }) {
   let press = null, guard = null;
   const end = () => { if (press) cancel(press.timer); press = null; };
@@ -1103,6 +1104,7 @@ function holdGesture({ resolve, show, hide, focus, schedule, cancel }) {
     },
     move(e) { if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) rollback(); },
     cancelled(e) { if (press && e.pointerId === press.id) rollback(); },
+    focused(key) { if (press && key !== press.key) rollback(); },
     up(e) {
       if (!press || e.pointerId !== press.id) return;
       if (e.timeStamp - press.t < 200) return rollback();
@@ -1110,7 +1112,10 @@ function holdGesture({ resolve, show, hide, focus, schedule, cancel }) {
       end();
       if (d) { show(d); focus(d); guard = { id, key, timer: schedule(() => { guard = null; }, 400) }; }
     },
-    swallows(e) { if (!guard || !e.detail || e.pointerType !== "touch" || e.pointerId !== guard.id) return false; drop(); return true; },
+    swallows(e) {
+      if (!guard || !e.detail || e.pointerType !== "touch" || e.pointerId !== guard.id) return false;
+      const d = resolve(guard.key); drop(); if (d?.open) focus(d); return true;
+    },
     active() { return !!press; },
     keeps(key) { return key != null && (guard?.key === key || (!!press?.shown && press.key === key)); },
   };
@@ -6627,6 +6632,7 @@ function start() {
     win.addEventListener("pointermove", (e) => hold.move(e), capture);
     win.addEventListener("pointerup", (e) => hold.up(e), capture);
     win.addEventListener("pointercancel", (e) => hold.cancelled(e), capture);
+    win.addEventListener("focusin", (e) => hold.focused(msgKey(e.composedPath()[0] || e.target)), capture);
     root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, capture);
     root.addEventListener("contextmenu", (e) => {
       const d = menuOf(e.target);

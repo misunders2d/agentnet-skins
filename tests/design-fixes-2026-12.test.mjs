@@ -61,6 +61,17 @@ test('Hold: only the holding finger\'s click is swallowed; focus elsewhere still
  r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));r.run(2000);assert.equal(r.g.swallows(r.ev(0)),false,s+': the guard expires when no click came');assert.equal(r.g.keeps('m1'),false,s);
  r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(100));assert.equal(r.g.swallows(r.ev(0)),false,s+': a tap\'s click is never swallowed');assert.equal(r.g.active(),false,s);}});
 
+test('Hold: focus leaving the held message cancels it; the release never reopens or pulls focus',()=>{for(const s of standalone){
+ let r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.focused(null);assert.equal(r.menu.open,false,s+': focus outside the skin closes the shown menu');assert.equal(r.g.active(),false,s);
+ r.g.up(r.ev(300));r.run(1000);assert.equal(r.menu.open,false,s+': the release does not reopen it');assert.deepEqual(r.focused,[],s+': nor take focus back');assert.equal(r.g.swallows(r.ev(0)),false,s+': and arms no click guard');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.focused('m2');r.run(250);r.g.up(r.ev(300));assert.equal(r.menu.open,false,s+': focus elsewhere in the skin before the deadline cancels the pending hold');assert.deepEqual(r.focused,[],s);
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.focused('m1');r.g.up(r.ev(300));assert.equal(r.menu.open,true,s+': focus inside the held message keeps it');assert.deepEqual(r.focused,['first'],s);}});
+test('Hold: swallowing the lift\'s compatibility click returns focus to the live open menu',()=>{for(const s of standalone){
+ let r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));assert.deepEqual(r.focused,['first'],s);
+ r.menu={open:true,name:'redrawn'};assert.equal(r.g.swallows(r.ev(0)),true,s);assert.deepEqual(r.focused,['first','redrawn'],s+': the mousedown took focus; the swallowed click gives it back to the live menu');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));r.menu.open=false;assert.equal(r.g.swallows(r.ev(0)),true,s);assert.deepEqual(r.focused,['first'],s+': a menu closed meanwhile is not refocused');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));assert.equal(r.g.swallows({pointerType:'mouse',pointerId:1,detail:1}),false,s);assert.deepEqual(r.focused,['first'],s+': an unmatched click moves nothing');}});
+
 test('Pulp: 16px typed slips, a readable delivered tick, an upright stamp',()=>{const css=read('pulp','overlay/theme.css'),send=read('pulp','overlay/SendButton.tsx');
  assert.match(css,/\[data-part=bubble\] \{ font-family: "PT Mono"[^}]*font-size: 1rem; line-height: 1\.5; \}/);
  const me=css.match(/\[data-part=message\]\[data-from=me\] \[data-part=bubble\] \{([^}]*)\}/)[1],mine=tokens(css.match(/\.an-root\[data-theme=dark\][^{]*\{[^}]*\}/)[0])['an-mine'];

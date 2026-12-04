@@ -32,7 +32,7 @@ test('Readable text is at least 14px; 13px is only for times and counts',()=>{fo
 
 test('Phones hide the per-message "⋯" but keep it focusable, and a hold opens it',()=>{for(const s of standalone){const css=read(s,'src/style.css'),src=read(s,'src/entry.mjs'),sel=s==='zoom'?'\\.zoom-message > ':'\\.msg \\.foot > ';
  assert.match(css,new RegExp('@media \\(pointer: coarse\\) \\{\\s*'+sel+'\\.msg-menu:not\\(\\[open\\]\\) > summary:not\\(:focus-visible\\) \\{[^}]*clip-path: inset\\(50%\\)'),s);assert.match(src,/items\.unshift\(el\("button"[^\n]*"Copy text"\)\)/,s);
- assert.match(src,/setTimeout\(\(\) => \{ press = null; swallow = true;[^}]*openMenu\(d\); \}, 200\)/,s);assert.match(src,/root\.addEventListener\("contextmenu"/,s);assert.match(src,/e\.key === "Escape" && e\.target\.closest\?\.\("\.msg-menu\[open\]"\)/,s);}});
+ assert.match(src,/setTimeout\(\(\) => \{ press = null; swallow = true;[^}]*openMenu\(d\); \}, 200\)/,s);assert.match(src,/root\.addEventListener\("contextmenu"/,s);assert.match(src,/pointerup", \(e\) => \{ const held = press && e\.pointerId === press\.id && e\.timeStamp - press\.t >= 200/,s+': a hold is timed by event times, not only the timer');assert.match(src,/e\.key === "Escape" && e\.target\.closest\?\.\("\.msg-menu\[open\]"\)/,s);}});
 
 test('Pulp: 16px typed slips, a readable delivered tick, an upright stamp',()=>{const css=read('pulp','overlay/theme.css'),send=read('pulp','overlay/SendButton.tsx');
  assert.match(css,/\[data-part=bubble\] \{ font-family: "PT Mono"[^}]*font-size: 1rem; line-height: 1\.5; \}/);

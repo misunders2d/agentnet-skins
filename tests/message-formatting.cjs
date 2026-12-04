@@ -156,8 +156,8 @@ async function hold(target) {
 async function edit(message, touch = false) {
   const activate = button => touch ? button.tap() : button.click();
   const actions = message.getByLabel('Message actions', { exact: true }).first();
-  // Phones in Classic and Holonet have no visible "⋯": holding the message opens its actions.
-  if (touch && !zoom) await hold(message.locator('.bubble').first());
+  // Phones have no visible "⋯": holding the message opens its actions.
+  if (touch) await hold(zoom ? message.locator(':scope > .body').first() : message.locator('.bubble').first());
   else await activate(actions);
   if (zoom && touch) {
     const selector = '.zoom-layer:last-child .zoom-message > .msg-menu > summary';

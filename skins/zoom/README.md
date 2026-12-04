@@ -54,7 +54,7 @@ From three independent design reviews, rendered at 390 and 1440px, light and dar
 - **Edits.** An edit whose delivery to the agent could not be confirmed says "Couldn’t confirm whether the agent received the edit" (MEL-894).
 - **Names in Zoom.** The write dialog title and message author line show the person or device name. On a phone the Write button reads "Write", with the full label kept for screen readers.
 - **Disabled rungs** keep full-strength text with a dashed dot instead of fading to 45%.
-- Zoom has no per-message "⋯" in its lists: a message’s actions live in the single-message view you reach by tapping it.
+- **Phone message actions.** Tap a message to open it. On a touch screen the message view has no "⋯": hold the message (200ms, as in Comic) or long-press for the context menu to open its actions, which include Copy text. The actions button stays in the tab order for keyboards and screen readers and shows when it has focus. Escape, a press outside, or focus moving away closes the menu.
 
 ## Provenance
 

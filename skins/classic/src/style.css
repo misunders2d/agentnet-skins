@@ -1043,3 +1043,8 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
   .hub-back { min-width: 44px; }
   .msg-menu .menu-items button { min-height: 44px; }
 }
+/* A separator before a hover-revealed action hides and shows with it. */
+@media (hover: hover) and (pointer: fine) {
+  .msg .foot > .sep:has(+ :is(.routine, details.tech:not([open]), .msg-menu:not([open]))) { opacity: 0; }
+  .msg:is(:hover, :focus-within) .foot > .sep { opacity: .6; }
+}

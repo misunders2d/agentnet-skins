@@ -30,8 +30,8 @@ test('Placeholders use the muted ink and search keeps its focus ring',()=>{for(c
 test('Readable text is at least 14px; 13px is only for times and counts',()=>{for(const s of standalone)for(const f of ['style.css','assistant-setup.css','drivespace.css']){const css=read(s,'src',f);
  for(const m of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)){const sizes=[...m[2].matchAll(/font(?:-size)?:[^;]*?\b(\d+(?:\.\d+)?)px/g)].map(x=>+x[1]);for(const px of sizes){if(px>=14)continue;assert(px===13&&/time|count|badge|when|due|stamp|ago|kbd|meta|num/i.test(m[1]),s+'/'+f+': '+px+'px on '+m[1].trim().slice(0,80));}}}});
 
-test('Phones hide the per-message "⋯" but keep it focusable, and a hold opens it',()=>{for(const s of ['classic','holonet']){const css=read(s,'src/style.css'),src=read(s,'src/entry.mjs');
- assert.match(css,/@media \(pointer: coarse\) \{\s*\.msg \.foot > \.msg-menu:not\(\[open\]\) > summary:not\(:focus-visible\) \{[^}]*clip-path: inset\(50%\)/,s);
+test('Phones hide the per-message "⋯" but keep it focusable, and a hold opens it',()=>{for(const s of standalone){const css=read(s,'src/style.css'),src=read(s,'src/entry.mjs'),sel=s==='zoom'?'\\.zoom-message > ':'\\.msg \\.foot > ';
+ assert.match(css,new RegExp('@media \\(pointer: coarse\\) \\{\\s*'+sel+'\\.msg-menu:not\\(\\[open\\]\\) > summary:not\\(:focus-visible\\) \\{[^}]*clip-path: inset\\(50%\\)'),s);assert.match(src,/items\.unshift\(el\("button"[^\n]*"Copy text"\)\)/,s);
  assert.match(src,/setTimeout\(\(\) => \{ press = null; swallow = true;[^}]*openMenu\(d\); \}, 200\)/,s);assert.match(src,/root\.addEventListener\("contextmenu"/,s);assert.match(src,/e\.key === "Escape" && e\.target\.closest\?\.\("\.msg-menu\[open\]"\)/,s);}});
 
 test('Pulp: 16px typed slips, a readable delivered tick, an upright stamp',()=>{const css=read('pulp','overlay/theme.css'),send=read('pulp','overlay/SendButton.tsx');

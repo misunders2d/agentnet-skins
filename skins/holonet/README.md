@@ -51,7 +51,7 @@ From three independent design reviews, rendered at 390 and 1440px, light and dar
 
 - **Type floor.** Body text is 16px. Readable secondary text (hints, labels, chips, captions) is at least 14px; 13px is kept only for timestamps and count badges, which use tabular figures. Messages wrap near 68 characters.
 - **Targets.** On a touch screen (coarse pointer) every control is at least 44×44px; with a mouse at least 32px tall; never under 24px. The file picker is a styled button.
-- **Phone message actions.** On a touch screen there is no "⋯" beside each message. Hold a message (200ms, as in Comic) or long-press for the context menu to open its actions. The actions button is still in the tab order for keyboards and screen readers, and shows when it has focus. An open menu closes on Escape, on a press outside it, or when focus moves (the composer included).
+- **Phone message actions.** On a touch screen there is no "⋯" beside each message. Hold a message (200ms, as in Comic) or long-press for the context menu to open its actions, which include Copy text. The actions button is still in the tab order for keyboards and screen readers, and shows when it has focus. An open menu closes on Escape, on a press outside it, or when focus moves (the composer included).
 - **Desktop calm.** With a mouse, routine actions under a message (Reply, Make a topic, Remind me…, Details, the actions menu, add a reaction) appear on hover or keyboard focus.
 - **Contrast.** Input, chip and composer borders use a 3:1 line colour; placeholders use the muted ink. The search box keeps its focus ring.
 - **Names.** Delivery lines name the person or device ("Delivered to Pixel"), not its raw address.

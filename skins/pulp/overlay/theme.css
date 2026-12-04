@@ -131,7 +131,7 @@
   [data-part=bubble] { font-family: "PT Mono", ui-monospace, "Courier New", monospace; font-size: 1rem; line-height: 1.5; }
   [data-part=message][data-from=agent] [data-part=bubble] { box-shadow: 4px 4px 0 0 var(--pulp-print); }
   /* Your own slip is mustard in both themes, so its small print stays dark. */
-  [data-part=message][data-from=me] [data-part=bubble] { box-shadow: -4px 4px 0 0 var(--an-shadow); --an-muted: #4A3D2C; --an-text-2: #3A2F24; --an-ink: #1C1814; --an-ok-ink: #1C4A1E; }
+  [data-part=message][data-from=me] [data-part=bubble] { box-shadow: -4px 4px 0 0 var(--an-shadow); --an-muted: #4A3D2C; --an-text-2: #3A2F24; --an-ink: #1C1814; --an-ok-ink: #1C4A1E; --an-ok-bg: #DCE8C8; }
   [data-part=conversation-head] h1, [data-part=conversation-head] h2 { font-family: "Bitter", Georgia, serif; font-weight: 900; }
 
   /* Typing: two small feet doing the twist instead of three dots. */

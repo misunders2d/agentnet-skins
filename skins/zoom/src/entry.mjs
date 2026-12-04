@@ -4340,6 +4340,9 @@ function messageMenu(m, conv, bubble) {
   if (canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
   if(conv&&!m.topic&&!m.topic_event&&state.dmData&&!state.dmData.frozen&&!dmVisitor(state.dmData)&&!m.excerpt_pid)items.push(el("button",{type:"button",onclick:async()=>{try{await api("/api/topic/create",{conv,peer:"",id:m.lid||m.id});topicSelections[conv]=m.lid||m.id;await loadDM(false);await Zoom.go(2,{});}catch(e){announce(e.message);}}},"Make a topic"));
   if (!items.length) return null;
+  // A hold opens this menu on a phone instead of the browser's own, so it offers Copy text, as Comic's sheet does.
+  const text = decodeMentions(shownText(m)).text;
+  if (text) items.unshift(el("button", { type: "button", onclick: async (e) => { e.currentTarget.closest("details").open = false; try { if (currentHost.android?.copyText) await currentHost.android.copyText(text); else await navigator.clipboard.writeText(text); announce("Text copied."); } catch { announce("Could not copy the text."); } } }, "Copy text"));
   return el("details", { class: "msg-menu", "data-keep": "message-actions:" + (conv || state.thread) + ":" + m.id }, el("summary", { "aria-label": "Message actions", title: "Message actions" }, "⋯"), el("div", { class: "menu-items" }, items));
 }
 
@@ -6325,6 +6328,44 @@ function start() {
   $("body").addEventListener("input", noteTyping);
   $("body").addEventListener("input", e => { trackMentions(e.isComposing ? undefined : e.target.selectionStart); showMentions(); });
   $("body").addEventListener("keydown", mentionKey);
+  // Phones (owner decision 2026-12-04): no "⋯" in the message view. A 200 ms
+  // touch hold (as in Comic) or the context menu opens the message's actions;
+  // the summary stays in the tab order and shows when it has focus. An open
+  // menu closes on Escape, a press outside it, or focus moving elsewhere.
+  {
+    const on = { signal: abort.signal };
+    let press = null, swallow = false;
+    const menuOf = (target) => {
+      const msg = target.closest?.(".zoom-message");
+      if (!msg || target.closest("a[href], button, summary, input, textarea, select, .edit-box, .react-pick")) return null;
+      return msg.querySelector(":scope > .msg-menu");
+    };
+    const closeOthers = (keep) => { for (const d of root.querySelectorAll(".msg-menu[open]")) if (d !== keep && !d.contains(keep)) d.open = false; };
+    const openMenu = (d) => { closeOthers(d); d.open = true; d.querySelector(".menu-items button")?.focus({ preventScroll: true }); };
+    const stop = () => { if (press) clearTimeout(press.timer); press = null; };
+    root.addEventListener("pointerdown", (e) => {
+      if (!e.isPrimary) return;
+      swallow = false; closeOthers(e.target);
+      const d = e.pointerType === "touch" ? menuOf(e.target) : null;
+      stop(); if (!d) return;
+      press = { x: e.clientX, y: e.clientY, id: e.pointerId, timer: setTimeout(() => { press = null; swallow = true; navigator.vibrate?.(8); openMenu(d); }, 200) };
+    }, on);
+    root.addEventListener("pointermove", (e) => { if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) stop(); }, on);
+    root.addEventListener("pointerup", stop, on);
+    root.addEventListener("pointercancel", stop, on);
+    root.addEventListener("click", (e) => { if (swallow) { swallow = false; e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, signal: abort.signal });
+    root.addEventListener("contextmenu", (e) => {
+      const d = menuOf(e.target);
+      if (!d || !matchMedia("(pointer: coarse)").matches) return;
+      e.preventDefault(); if (!d.open) openMenu(d);
+    }, on);
+    root.addEventListener("keydown", (e) => {
+      const d = e.key === "Escape" && e.target.closest?.(".msg-menu[open]");
+      if (d) { e.preventDefault(); d.open = false; d.querySelector("summary").focus(); }
+    }, on);
+    // The lift after a hold focuses the bubble; that is not focus moving away.
+    root.addEventListener("focusin", (e) => { if (!swallow) closeOthers(e.target); }, on);
+  }
   $("mention-button").addEventListener("click", () => { showMentions(true); $("body").focus(); });
   $("routing-close").addEventListener("click", () => $("routing-settings").close());
   on(root, "pointerdown", e => { if (mentionView && !mentionBox().contains(e.target) && e.target !== mentionInput() && e.target !== $("mention-button")) closeMentions(); });

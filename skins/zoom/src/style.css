@@ -1109,3 +1109,10 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
   .hub-back { min-width: 44px; }
   .msg-menu .menu-items button { min-height: 44px; }
 }
+
+/* Phones: no "⋯" beside the message; a hold or the context menu opens it.
+   It stays reachable by keyboard and screen reader and shows when focused. */
+@media (pointer: coarse) {
+  .zoom-message > .msg-menu:not([open]) > summary:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  .zoom-message { -webkit-touch-callout: none; }
+}

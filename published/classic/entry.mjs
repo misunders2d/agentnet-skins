@@ -1084,36 +1084,35 @@ function outboxIcon() {
  path.setAttribute('d','M4 13v6h16v-6M4 13h4l1.5 2.5h5L16 13h4M12 3v8M8.5 6.5L12 3l3.5 3.5');svg.append(path);
  return svg;
 }
-// holdGesture: a touch held 200ms on a message opens its actions. The press lives
-// until the same finger lifts or is cancelled, and that event's own time and
-// movement decide: a busy page can run the timer before a queued short lift or
-// scroll, so those close a menu the timer opened. Other fingers are ignored. Only
-// the holding finger's own click is swallowed, and only until it expires.
-function holdGesture({ resolve, open, close, schedule, cancel }) {
-  let press = null, eat = null;
-  const fire = () => { if (press && !press.menu) { press.menu = resolve(press.key); if (press.menu) open(press.menu); } };
-  const undo = () => { if (press?.menu) close(press.menu); };
+// holdGesture: a touch held 200ms on a message shows its actions (Comic's long-press
+// shape). One press at a time, keyed by message; the live menu is looked up at every
+// step, so a redraw never strands it. Movement past 8px, a cancel, or a release that
+// came before 200ms (a busy page may run the timer first) hides it again. Focus moves
+// into the menu only after a valid release, and only that finger's click is swallowed.
+function holdGesture({ resolve, show, hide, focus, schedule, cancel }) {
+  let press = null, guard = null;
   const end = () => { if (press) cancel(press.timer); press = null; };
-  const forget = () => { if (eat) cancel(eat.timer); eat = null; };
+  const drop = () => { if (guard) cancel(guard.timer); guard = null; };
+  const rollback = () => { const d = press?.shown && resolve(press.key); if (d) hide(d); end(); };
   return {
     down(e, key) {
-      if (press && e.pointerId !== press.id) return;
-      end(); forget();
-      if (key != null) press = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, key, menu: null, timer: schedule(fire, 200) };
+      end(); drop();
+      if (key == null) return;
+      const p = press = { id: e.pointerId, key, x: e.clientX, y: e.clientY, t: e.timeStamp, shown: false };
+      p.timer = schedule(() => { const d = press === p && resolve(p.key); if (d) { p.shown = true; show(d); } }, 200);
     },
-    move(e) {
-      if (!press || e.pointerId !== press.id || Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 8) return;
-      if (e.timeStamp - press.t < 200) { undo(); end(); } else { fire(); end(); }
-    },
+    move(e) { if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) rollback(); },
+    cancelled(e) { if (press && e.pointerId === press.id) rollback(); },
     up(e) {
       if (!press || e.pointerId !== press.id) return;
-      if (e.timeStamp - press.t < 200) undo(); else fire();
-      if (e.timeStamp - press.t >= 200 && press.menu) { const id = press.id; eat = { id, timer: schedule(() => { eat = null; }, 700) }; }
+      if (e.timeStamp - press.t < 200) return rollback();
+      const { id, key } = press, d = resolve(key);
       end();
+      if (d) { show(d); focus(d); guard = { id, key, timer: schedule(() => { guard = null; }, 400) }; }
     },
-    cancelled(e) { if (!press || e.pointerId !== press.id) return; if (e.timeStamp - press.t < 200) undo(); end(); },
-    swallows(e) { if (!eat || e.pointerType !== "touch" || e.pointerId !== eat.id) return false; forget(); return true; },
-    holding() { return !!(press?.menu || eat); },
+    swallows(e) { if (!guard || !e.detail || e.pointerType !== "touch" || e.pointerId !== guard.id) return false; drop(); return true; },
+    active() { return !!press; },
+    keeps(key) { return key != null && (guard?.key === key || (!!press?.shown && press.key === key)); },
   };
 }
 function setupOutboxNav() {
@@ -6619,23 +6618,27 @@ function start() {
     const menuOf = (target) => { const id = keyOf(target); return id == null ? null : menuAt(id); };
     const closeOthers = (keep) => { for (const d of root.querySelectorAll(".msg-menu[open]")) if (d !== keep && !d.contains(keep)) d.open = false; };
     const openMenu = (d) => { closeOthers(d); d.open = true; d.querySelector(".menu-items button")?.focus({ preventScroll: true }); };
-    const hold = holdGesture({ resolve: menuAt, open: (d) => { navigator.vibrate?.(8); openMenu(d); }, close: (d) => { d.open = false; }, schedule: setTimeout, cancel: (timer) => { globalThis.clearTimeout(timer); timers.delete(timer); } });
+    const msgKey = (t) => t.closest?.(".msg")?.id || null;
+    const hold = holdGesture({ resolve: menuAt, show: (d) => { closeOthers(d); if (!d.open) navigator.vibrate?.(8); d.open = true; }, hide: (d) => { d.open = false; },
+      focus: (d) => d.querySelector(".menu-items button")?.focus({ preventScroll: true }), schedule: setTimeout, cancel: (timer) => { globalThis.clearTimeout(timer); timers.delete(timer); } });
     root.addEventListener("pointerdown", (e) => { if (!e.isPrimary) return; closeOthers(e.target); hold.down(e, e.pointerType === "touch" ? keyOf(e.target) : null); }, on);
-    root.addEventListener("pointermove", (e) => hold.move(e), on);
-    root.addEventListener("pointerup", (e) => hold.up(e), on);
-    root.addEventListener("pointercancel", (e) => hold.cancelled(e), on);
-    root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, signal: abort.signal });
+    // The finger may leave the skin (or a redraw remove what it touched): its end is watched on the window.
+    const win = root.ownerDocument.defaultView, capture = { capture: true, signal: abort.signal };
+    win.addEventListener("pointermove", (e) => hold.move(e), capture);
+    win.addEventListener("pointerup", (e) => hold.up(e), capture);
+    win.addEventListener("pointercancel", (e) => hold.cancelled(e), capture);
+    root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, capture);
     root.addEventListener("contextmenu", (e) => {
       const d = menuOf(e.target);
       if (!d || !matchMedia("(pointer: coarse)").matches) return;
-      e.preventDefault(); if (!d.open) openMenu(d);
+      e.preventDefault(); if (!hold.active() && !d.open) openMenu(d);
     }, on);
     root.addEventListener("keydown", (e) => {
       const d = e.key === "Escape" && e.target.closest?.(".msg-menu[open]");
       if (d) { e.preventDefault(); d.open = false; d.querySelector("summary").focus(); }
     }, on);
-    // The lift after a hold focuses the message; that is not focus moving away.
-    root.addEventListener("focusin", (e) => { if (!hold.holding()) closeOthers(e.target); }, on);
+    // Focus moving into the held message (the lift focuses it) is not focus moving away.
+    root.addEventListener("focusin", (e) => { if (!hold.keeps(msgKey(e.target))) closeOthers(e.target); }, on);
   }
   // MEL-824: the active Chats or People item hides/shows the desktop list column
   // (a capture listener on the rail, so it runs before the handlers above).

@@ -35,24 +35,31 @@ test('Phones hide the per-message "⋯" but keep it focusable; Copy text is offe
 
 // The hold gesture, driven with a fake clock: what the finger did decides, not when the page ran.
 function holdRig(s){const ctx={Math};vm.createContext(ctx);vm.runInContext(declaration(read(s,'src/entry.mjs'),'holdGesture')+'\nthis.f=holdGesture;',ctx);
- let now=0,n=0;const timers=new Map(),rig={menu:{open:false,name:'first'},timers};
- rig.g=ctx.f({resolve:key=>key==='m1'?rig.menu:null,open:d=>{d.open=true;},close:d=>{d.open=false;},schedule:(fn,ms)=>{timers.set(++n,{fn,at:now+ms});return n;},cancel:id=>{timers.delete(id);}});
+ let now=0,n=0;const timers=new Map(),rig={menu:{open:false,name:'first'},timers,focused:[],hidden:[]};
+ rig.g=ctx.f({resolve:key=>key==='m1'?rig.menu:null,show:d=>{d.open=true;},hide:d=>{d.open=false;rig.hidden.push(d.name);},focus:d=>{rig.focused.push(d.name);},schedule:(fn,ms)=>{timers.set(++n,{fn,at:now+ms});return n;},cancel:id=>{timers.delete(id);}});
  rig.run=to=>{now=to;for(const [id,x] of [...timers])if(x.at<=now){timers.delete(id);x.fn();}};
- rig.ev=(at,more={})=>({pointerId:1,pointerType:'touch',clientX:10,clientY:10,timeStamp:at,...more});return rig;}
-test('Hold: 200ms opens; a quick release, a scroll or another finger do not',()=>{for(const s of standalone){
+ rig.ev=(at,more={})=>({pointerId:1,pointerType:'touch',clientX:10,clientY:10,timeStamp:at,detail:1,...more});return rig;}
+test('Hold: 200ms shows the actions; a quick release, a scroll or another finger do not',()=>{for(const s of standalone){
  let r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(120));r.run(1000);assert.equal(r.menu.open,false,s+': quick release opens nothing');
- r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);assert.equal(r.menu.open,true,s+': the timer opens a held press');r.g.up(r.ev(150));assert.equal(r.menu.open,false,s+': a queued short release closes what a late timer opened');
- r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.move(r.ev(60,{clientY:40}));r.run(1000);assert.equal(r.menu.open,false,s+': a scroll cancels the hold');
- r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.cancelled(r.ev(90));assert.equal(r.menu.open,false,s+': a queued early scroll cancel closes it');
- r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(50,{pointerId:2}));r.g.cancelled(r.ev(60,{pointerId:2}));r.g.up(r.ev(300));assert.equal(r.menu.open,true,s+': another finger does not cancel the hold; the release time opens it before the timer runs');
- r=holdRig(s);const first=r.menu;r.g.down(r.ev(0),'m1');r.menu={open:false,name:'redrawn'};r.run(250);assert.equal(r.menu.open,true,s+': the redrawn message menu opens');assert.equal(first.open,false,s+': not the replaced one');
- r.g.up(r.ev(400));assert.equal([...r.timers.values()].length,1,s+': only the click guard timer remains');}});
-test('Hold: only the holding finger\'s own click is swallowed, never a keyboard activation',()=>{for(const s of standalone){
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);assert.equal(r.menu.open,true,s+': the deadline shows a held press');assert.deepEqual(r.focused,[],s+': without taking focus');
+ r.g.up(r.ev(150));assert.equal(r.menu.open,false,s+': a queued short release hides what a late timer showed');assert.deepEqual(r.focused,[],s+': and focus never moved');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.move(r.ev(60,{clientY:40}));r.run(1000);assert.equal(r.menu.open,false,s+': a scroll before the deadline cancels');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.move(r.ev(300,{clientY:40}));assert.equal(r.menu.open,false,s+': a scroll after the deadline hides it');r.g.up(r.ev(400,{clientY:40}));assert.equal(r.menu.open,false,s+': and the release does not reopen it');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.cancelled(r.ev(300));assert.equal(r.menu.open,false,s+': a cancel hides it');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(50,{pointerId:2}));r.g.cancelled(r.ev(60,{pointerId:2}));r.g.up(r.ev(300));assert.equal(r.menu.open,true,s+': another finger changes nothing; the release time opens it before the timer runs');assert.deepEqual(r.focused,['first'],s+': focus moves after a valid release');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));r.g.down(r.ev(500,{pointerId:7}),'m1');r.g.up(r.ev(800,{pointerId:7}));assert.equal(r.focused.length,2,s+': a new press is never blocked by an earlier one');}});
+test('Hold: the live menu is used at every step after a redraw',()=>{for(const s of standalone){
+ let r=holdRig(s);const first=r.menu;r.g.down(r.ev(0),'m1');r.run(250);r.menu={open:false,name:'redrawn'};r.g.up(r.ev(300));
+ assert.equal(r.menu.open,true,s+': the redrawn menu is open after release');assert.deepEqual(r.focused,['redrawn'],s+': and focused');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.menu={open:false,name:'redrawn'};r.g.up(r.ev(150));assert.deepEqual(r.hidden,['redrawn'],s+': a rollback hides the live menu, not a detached one');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.up(r.ev(300));assert.equal([...r.timers.values()].length,1,s+': only the click guard timer remains');}});
+test('Hold: only the holding finger\'s click is swallowed; focus elsewhere still dismisses',()=>{for(const s of standalone){
  let r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));
- assert.equal(r.g.swallows({pointerType:'',pointerId:-1}),false,s+': keyboard or screen reader click goes through');assert.equal(r.g.swallows({pointerType:'mouse',pointerId:1}),false,s);
- assert.equal(r.g.swallows({pointerType:'touch',pointerId:1}),true,s+': the lift\'s own click is swallowed');assert.equal(r.g.swallows({pointerType:'touch',pointerId:1}),false,s+': once');
- r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));r.run(2000);assert.equal(r.g.swallows({pointerType:'touch',pointerId:1}),false,s+': the guard expires when no click came');
- r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(100));assert.equal(r.g.swallows({pointerType:'touch',pointerId:1}),false,s+': a tap\'s click is never swallowed');assert.equal(r.g.holding(),false,s);}});
+ assert.equal(r.g.swallows({pointerType:'',pointerId:-1,detail:0}),false,s+': keyboard or screen reader click goes through');assert.equal(r.g.swallows({pointerType:'mouse',pointerId:1,detail:1}),false,s);
+ assert.equal(r.g.keeps('m1'),true,s+': focus landing in the held message keeps it');assert.equal(r.g.keeps('m2'),false,s+': focus elsewhere dismisses');assert.equal(r.g.keeps(null),false,s);
+ assert.equal(r.g.swallows(r.ev(0)),true,s+': the lift\'s own click is swallowed');assert.equal(r.g.swallows(r.ev(0)),false,s+': once');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));r.run(2000);assert.equal(r.g.swallows(r.ev(0)),false,s+': the guard expires when no click came');assert.equal(r.g.keeps('m1'),false,s);
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(100));assert.equal(r.g.swallows(r.ev(0)),false,s+': a tap\'s click is never swallowed');assert.equal(r.g.active(),false,s);}});
 
 test('Pulp: 16px typed slips, a readable delivered tick, an upright stamp',()=>{const css=read('pulp','overlay/theme.css'),send=read('pulp','overlay/SendButton.tsx');
  assert.match(css,/\[data-part=bubble\] \{ font-family: "PT Mono"[^}]*font-size: 1rem; line-height: 1\.5; \}/);

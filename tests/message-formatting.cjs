@@ -145,9 +145,13 @@ async function openMessage() {
 // hold: a real touch press held for 400 ms (Chromium touch events, as a finger sends them).
 async function hold(target) {
   await target.scrollIntoViewIfNeeded(); // a finger touches what is on screen, as tap() scrolls first
-  const box = await target.boundingBox();
-  assert(box, 'Expected a message to hold');
-  const x = box.x + box.width / 2, y = box.y + Math.min(box.height / 2, 20), cdp = await page.context().newCDPSession(page);
+  // Only where the message is on top at that point, as touch.cjs hold() and tap() check.
+  const { x, y, hit, top } = await target.evaluate(n => {
+    const root = n.getRootNode(), r = n.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + Math.min(r.height / 2, 20), el = root.elementFromPoint?.(x, y);
+    return { x, y, hit: !!el && (el === n || n.contains(el)), top: el?.outerHTML.slice(0, 300) };
+  });
+  assert(hit, 'Expected the held message on top at the touch point: ' + top);
+  const cdp = await page.context().newCDPSession(page);
   try {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await page.waitForTimeout(400);

@@ -1125,3 +1125,6 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
 /* File rows: tight lines keep compact chips compact. The extension badge is a decorative (aria-hidden) icon, not reading text. */
 .file :is(.file-name, .file-size, .file-note, .file-state) { line-height: 1.2; }
 .file-icon { font-size: 11px; }
+/* Search results stay compact at 16px titles and 14px hints. */
+.result { padding-block: 7px; }
+.result-main { line-height: 1.25; }

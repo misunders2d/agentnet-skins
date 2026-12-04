@@ -1063,8 +1063,8 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
    (labels stay as their accessible names) and the wordmark steps aside, so
    messages keep room above the keyboard. Lists keep the readable two-row console. */
 @media (max-width: 760px) {
-  .holonet-root:has(#composer:not([hidden])) .bridge-header > .console-id { display: none; }
-  .holonet-root:has(#composer:not([hidden])) .command-nav { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .holonet-root:has(#composer:not([hidden])) .command-nav .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .holonet-root.show-conv .bridge-header > .console-id { display: none; }
+  .holonet-root.show-conv .command-nav { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .holonet-root.show-conv .command-nav .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .holonet-root .conv-head .presence { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }

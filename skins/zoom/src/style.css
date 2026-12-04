@@ -647,6 +647,8 @@ input[type="datetime-local"] { font: inherit; padding: 6px 10px; border: 1px sol
   .rail-logo { display: none; }
   .nav-item, .nav-rail .review-btn { min-height: 48px; width: 62px; padding: 4px; }
   .settings-btn, .profile-btn { margin: 0; }
+  .nav-rail .nav-label { line-height: 1.2; } /* 14px labels fit the 58px rail */
+  .nav-rail .profile-initial { width: 24px; height: 24px; }
   .side-head { padding: 16px 20px 12px; }
   .conv-head { padding: 10px 12px; flex-wrap: nowrap; }
   .conv-head .peer-chips { display: none; }

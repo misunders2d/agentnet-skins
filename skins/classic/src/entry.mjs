@@ -1076,8 +1076,6 @@ function updateChatsBadge() {
  badge.hidden=!count&&!dot;badge.textContent=count?(count>99?'99+':String(count)):'';badge.classList.toggle('an-chats-dot',dot);
  if(count||dot)button.setAttribute('aria-description',count?count+' unread':'Unread in muted chats');else button.removeAttribute('aria-description');
 }
-// The Outbox nav item draws a tray with an upward arrow, in the same 24px stroke
-// icon style as Chats, People and Activity (design fixes 2026-12-04).
 // outboxIcon: a tray with an up arrow, drawn like the other nav icons (an
 // element, not a data: URL, which the page's content policy refuses).
 function outboxIcon() {

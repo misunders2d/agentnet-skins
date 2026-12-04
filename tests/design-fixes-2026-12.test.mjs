@@ -62,11 +62,21 @@ test('Hold: only the holding finger\'s click is swallowed; focus elsewhere still
  r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(100));assert.equal(r.g.swallows(r.ev(0)),false,s+': a tap\'s click is never swallowed');assert.equal(r.g.active(),false,s);}});
 
 test('Hold: focus leaving the held message cancels it; the release never reopens or pulls focus',()=>{for(const s of standalone){
- let r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.focused(null);assert.equal(r.menu.open,false,s+': focus outside the skin closes the shown menu');assert.equal(r.g.active(),false,s);
+ let r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.left('m1',null);assert.equal(r.menu.open,false,s+': a blur of the held message (focus to nothing) closes the shown menu');assert.equal(r.g.active(),false,s);
  r.g.up(r.ev(300));r.run(1000);assert.equal(r.menu.open,false,s+': the release does not reopen it');assert.deepEqual(r.focused,[],s+': nor take focus back');assert.equal(r.g.swallows(r.ev(0)),false,s+': and arms no click guard');
- r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.focused('m2');r.run(250);r.g.up(r.ev(300));assert.equal(r.menu.open,false,s+': focus elsewhere in the skin before the deadline cancels the pending hold');assert.deepEqual(r.focused,[],s);
- r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.focused('m1');r.g.up(r.ev(300));assert.equal(r.menu.open,true,s+': focus inside the held message keeps it');assert.deepEqual(r.focused,['first'],s);
- assert.match(read(s,'src/entry.mjs'),/win\.addEventListener\("focusin", \(e\) => hold\.focused\(msgKey\(e\.composedPath\(\)\[0\] \|\| e\.target\)\), capture\)/,s+': window focus reaches the gesture');}});
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.left('m1',null);r.run(250);r.g.up(r.ev(300));assert.equal(r.menu.open,false,s+': a blur before the deadline cancels the pending hold');assert.deepEqual(r.focused,[],s);
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);r.g.left('m1','m2');r.g.up(r.ev(300));assert.equal(r.menu.open,false,s+': focus moving from the held message to another one cancels');assert.deepEqual(r.focused,[],s);}});
+test('Hold: focus moving elsewhere, or back into the held message, keeps a valid hold',()=>{for(const s of standalone){
+ let r=holdRig(s);r.g.down(r.ev(0),'m1');r.run(250);
+ r.g.left(null,null);r.g.left(undefined,undefined);r.g.left('m2','m2');r.g.left('m2',null);assert.equal(r.menu.open,true,s+': unrelated background refocus leaves the shown menu');assert.equal(r.g.active(),true,s);
+ r.g.left('m1','m1');assert.equal(r.menu.open,true,s+': a redraw refocusing the same message\'s control has not left it');
+ assert.equal(r.g.keeps(null),true,s+': the generic focus closer defers to a finger still down');assert.equal(r.g.keeps('m2'),true,s);
+ r.g.up(r.ev(300));assert.equal(r.menu.open,true,s+': the release opens it');assert.deepEqual(r.focused,['first'],s+': and focuses it');
+ r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.left('m2',null);r.run(250);r.g.up(r.ev(300));assert.equal(r.menu.open,true,s+': before the deadline too');assert.deepEqual(r.focused,['first'],s);
+ const src=read(s,'src/entry.mjs');
+ assert.match(src,/root\.addEventListener\("focusout", \(e\) => \{\n\s*const from = msgKey\(e\.target\);\n\s*if \(from != null\) queueMicrotask\(\(\) => \{ const now = root\.getRootNode\(\)\.activeElement; hold\.left\(from, now \? msgKey\(now\) : null\); \}\);\n\s*\}, on\);/,s+': the held message\'s focusout reaches the gesture once focus has landed');
+ assert.doesNotMatch(src,/addEventListener\("focusin", \(e\) => hold\./,s+': no window-wide focusin cancel');
+ assert.match(src,/root\.addEventListener\("focusin", \(e\) => \{ if \(!hold\.keeps\(msgKey\(e\.target\)\)\) closeOthers\(e\.target\); \}, on\);/,s+': the generic closer asks the gesture first');}});
 test('Hold: swallowing the lift\'s compatibility click returns focus to the live open menu',()=>{for(const s of standalone){
  let r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));assert.deepEqual(r.focused,['first'],s);
  r.menu={open:true,name:'redrawn'};assert.equal(r.g.swallows(r.ev(0)),true,s);assert.deepEqual(r.focused,['first','redrawn'],s+': the mousedown took focus; the swallowed click gives it back to the live menu');

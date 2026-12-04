@@ -1050,7 +1050,8 @@ function outboxIcon() {
 // shape). One press at a time, keyed by message; the live menu is looked up at every
 // step, so a redraw never strands it. Movement past 8px, a cancel, or a release that
 // came before 200ms (a busy page may run the timer first) hides it again, as does focus
-// leaving the held message. Focus moves into the menu only after a valid release, and
+// leaving the held message (focus moving between other places changes nothing). Focus
+// moves into the menu only after a valid release, and
 // only that finger's click is swallowed (focus returns to the menu its mousedown took).
 function holdGesture({ resolve, show, hide, focus, schedule, cancel }) {
   let press = null, guard = null;
@@ -1066,7 +1067,7 @@ function holdGesture({ resolve, show, hide, focus, schedule, cancel }) {
     },
     move(e) { if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) rollback(); },
     cancelled(e) { if (press && e.pointerId === press.id) rollback(); },
-    focused(key) { if (press && key !== press.key) rollback(); },
+    left(from, to) { if (press && from === press.key && to !== press.key) rollback(); },
     up(e) {
       if (!press || e.pointerId !== press.id) return;
       if (e.timeStamp - press.t < 200) return rollback();
@@ -1079,7 +1080,7 @@ function holdGesture({ resolve, show, hide, focus, schedule, cancel }) {
       const d = resolve(guard.key); drop(); if (d?.open) focus(d); return true;
     },
     active() { return !!press; },
-    keeps(key) { return key != null && (guard?.key === key || (!!press?.shown && press.key === key)); },
+    keeps(key) { return !!press || (key != null && guard?.key === key); },
   };
 }
 function setupOutboxNav() {
@@ -6357,7 +6358,13 @@ function start() {
     win.addEventListener("pointermove", (e) => hold.move(e), capture);
     win.addEventListener("pointerup", (e) => hold.up(e), capture);
     win.addEventListener("pointercancel", (e) => hold.cancelled(e), capture);
-    win.addEventListener("focusin", (e) => hold.focused(msgKey(e.composedPath()[0] || e.target)), capture);
+    // Focus leaving the held message cancels its hold. Where focus landed is read once the
+    // running script ends: a redraw that removes the focused control (focusout, no relatedTarget)
+    // and refocuses its replacement in the same message has not left it.
+    root.addEventListener("focusout", (e) => {
+      const from = msgKey(e.target);
+      if (from != null) queueMicrotask(() => { const now = root.getRootNode().activeElement; hold.left(from, now ? msgKey(now) : null); });
+    }, on);
     root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, capture);
     root.addEventListener("contextmenu", (e) => {
       const d = menuOf(e.target);
@@ -6368,7 +6375,7 @@ function start() {
       const d = e.key === "Escape" && e.target.closest?.(".msg-menu[open]");
       if (d) { e.preventDefault(); d.open = false; d.querySelector("summary").focus(); }
     }, on);
-    // Focus moving into the held message (the lift focuses it) is not focus moving away.
+    // A finger still down owns its menu; after the lift, focus landing in the held message is not focus moving away.
     root.addEventListener("focusin", (e) => { if (!hold.keeps(msgKey(e.target))) closeOthers(e.target); }, on);
   }
   // MEL-824: the active Chats or People item hides/shows the desktop list column

@@ -1076,6 +1076,14 @@ function updateChatsBadge() {
 }
 // The Outbox nav item draws a tray with an upward arrow, in the same 24px stroke
 // icon style as Chats, People and Activity (design fixes 2026-12-04).
+// outboxIcon: a tray with an up arrow, drawn like the other nav icons (an
+// element, not a data: URL, which the page's content policy refuses).
+function outboxIcon() {
+ const ns='http://www.w3.org/2000/svg',svg=root.ownerDocument.createElementNS(ns,'svg'),path=root.ownerDocument.createElementNS(ns,'path');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+ path.setAttribute('d','M4 13v6h16v-6M4 13h4l1.5 2.5h5L16 13h4M12 3v8M8.5 6.5L12 3l3.5 3.5');svg.append(path);
+ return svg;
+}
 function setupOutboxNav() {
  if($('nav-outbox'))return;
  const button=el('button',{type:'button',id:'nav-outbox',class:'nav-item','aria-current':'false',onclick:()=>{keepDraft();if(typeof syncScheduleControls==='function')syncScheduleControls();else if(!scheduleUI)setupSchedule();void scheduleUI?.openOutbox('scheduled');}},el('span',{class:'nav-label'},'Outbox'),el('span',{id:'outbox-due',class:'an-outbox-due',hidden:true}));
@@ -6444,7 +6452,7 @@ function start() {
     }
     if (await restoreAfterReload()) return; // back after an update, with what was unsent
     Zoom.refresh();
-  }).catch(() => { if (alive) $("lost").hidden = false; }).then(()=>{if(alive){state.scheduleReady=true;setupOutboxNav();syncScheduleControls();}});
+  }).catch(() => { if (alive) $("lost").hidden = false; }).then(()=>{if(alive){state.scheduleReady=true;setupOutboxNav();{const o=$('nav-outbox');if(o&&!o.querySelector('svg'))o.prepend(outboxIcon());}syncScheduleControls();}});
   listen();
 }
 function revealZoomContent(content) {

@@ -26,6 +26,8 @@ async function steady(page,pushes,loc,label){
  }
  const t=Date.now();throw Error(label+': the chat kept being redrawn or pushed changes kept arriving; last pushes (ms ago): '+JSON.stringify(pushes.slice(-12).map(p=>(t-p.at)+' '+p.event+' '+p.data)));}
 async function hold(page,pushes,loc,label,during){let at,held;
+ const cdp=await page.context().newCDPSession(page); // set up before the hit test: nothing awaits between it and the press
+ try{
  for(let attempt=1;;attempt++){try{await steady(page,pushes,loc,label);
   held=await loc.elementHandle(); // scroll, measure and press this exact node; a redraw meanwhile is detected
   await held.scrollIntoViewIfNeeded(); // a finger touches what is on screen, as a tap scrolls first
@@ -38,9 +40,10 @@ async function hold(page,pushes,loc,label,during){let at,held;
  try{
   if(!at.onScreen)throw Error(label+' is off-screen where it is held'+where);
   if(!at.hit)throw Error(label+' is covered where it is held'+where+': '+at.top);
-  const cdp=await page.context().newCDPSession(page),pressed=Date.now();
-  try{await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:at.x,y:at.y}]});if(during){await page.waitForTimeout(300);await during();}else await page.waitForTimeout(400);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}finally{await cdp.detach();}
+  const pressed=Date.now();
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:at.x,y:at.y}]});if(during){await page.waitForTimeout(300);await during();}else await page.waitForTimeout(400);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   if(await held.evaluate(n=>n.isConnected))return null;
   return label+': a redraw replaced the held message during the press'+where+' (pushed changes meanwhile: '+JSON.stringify(pushes.filter(p=>p.at>=pressed).map(p=>p.event+' '+p.data))+')';
- }finally{await held.dispose();}}
+ }finally{await held.dispose();}
+ }finally{await cdp.detach();}}
 module.exports={trackPushes,steady,hold};

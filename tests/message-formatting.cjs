@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { chromium } = require(process.env.AGENTNET_PLAYWRIGHT || 'playwright');
+const { trackPushes, hold: holdPress } = require('./touch-hold.cjs');
 
 const world = process.env.AGENTNET_SKIN_WORLD;
 const evidence = process.env.AGENTNET_SKINS_EVIDENCE;
@@ -20,7 +21,7 @@ const revised = 'second private orbit ' + id;
 const hidden = '[Hidden text]';
 const localLimit = 1100;
 const samples = {};
-let browser, page, messageID;
+let browser, page, messageID, pushes = [];
 const errors = [];
 
 const settled = () => zoom ? page.locator('#zoom .zoom-layer:only-child').waitFor() : Promise.resolve();
@@ -50,6 +51,7 @@ async function open(touch = false) {
   page = await context.newPage();
   page.setDefaultTimeout(12000);
   page.on('pageerror', error => errors.push(error.stack || error.message));
+  if (touch) pushes = await trackPushes(page); // a hold waits until these stop
   await page.goto(pageURL);
   await page.goto(new URL('/?skin=' + id, pageURL).href);
   await page.getByRole('button', { name: 'Use this skin', exact: true }).click();
@@ -139,24 +141,16 @@ async function openMessage() {
   if (!zoom) return preview();
   await preview().locator('button.mc-bubble').click();
   await settled();
-  return page.locator('.zoom-message');
+  // Keyed by its stable message id (as touch.cjs), so a redraw finds this same message again.
+  const mid = await page.locator('.zoom-message').first().getAttribute('data-mid');
+  return page.locator('.zoom-message[data-mid="' + mid + '"]').first();
 }
 
-// hold: a real touch press held for 400 ms (Chromium touch events, as a finger sends them).
+// hold: one real touch press on a quiet fixture (tests/touch-hold.cjs, as touch.cjs holds). Covered,
+// off-screen and a redraw replacing the message during the press fail with the point and rect.
 async function hold(target) {
-  await target.scrollIntoViewIfNeeded(); // a finger touches what is on screen, as tap() scrolls first
-  // Only where the message is on top at that point, as touch.cjs hold() and tap() check.
-  const { x, y, hit, top } = await target.evaluate(n => {
-    const root = n.getRootNode(), r = n.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + Math.min(r.height / 2, 20), el = root.elementFromPoint?.(x, y);
-    return { x, y, hit: !!el && (el === n || n.contains(el)), top: el?.outerHTML.slice(0, 300) };
-  });
-  assert(hit, 'Expected the held message on top at the touch point: ' + top);
-  const cdp = await page.context().newCDPSession(page);
-  try {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await page.waitForTimeout(400);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  } finally { await cdp.detach(); }
+  const replaced = await holdPress(page, pushes, target, 'Held message');
+  assert(!replaced, replaced);
 }
 
 async function edit(message, touch = false) {

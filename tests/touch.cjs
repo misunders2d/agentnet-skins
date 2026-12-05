@@ -4,6 +4,7 @@
 // does what it says. Production loader + disposable seeded company only.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {seedPublicHistory,renderedIDMatches}=require('./touch-fixture.cjs');
+const {trackPushes,hold:holdPress}=require('./touch-hold.cjs');
 const {chromium}=require(process.env.AGENTNET_PLAYWRIGHT||'playwright');
 const pkg=process.env.AGENTNET_SKIN_PACKAGE,m=JSON.parse(fs.readFileSync(path.join(pkg,'skin.json'))),world=process.env.AGENTNET_SKIN_WORLD,evidence=process.env.AGENTNET_SKINS_EVIDENCE;
 const family=process.env.AGENTNET_SKIN_FAMILY||m.id,rootClass='.'+family+'-root';
@@ -13,34 +14,10 @@ const check=(ok,msg)=>{if(!ok)result.failures.push(msg);};
 // tap: the control is visible, 44px or more both ways, on top at its centre, then touched.
 // A view may redraw under the finger (a pushed change); the same control is
 // then found again, never a different one.
-// hold: a real touch press held for 400 ms (Chromium touch events, as a finger sends them),
-// scrolled into view first like tap(), and only where the element is on top at that point.
-// The target is keyed by its stable message id, so a redraw before the press finds that same
-// message again (as tap() retries). The press waits for a quiet fixture: no pushed change from the
-// daemon for 6 s (each one refetches and redraws the whole chat) and the message the same node for 1 s.
-// After browser-provider.cjs adds a device, the daemon sends a burst of history changes ("h"), under
-// 3.5 s apart, until it ends; 6 s without one means the burst is over. The clock bounds the wait (180 s).
-// One press only: a redraw that replaces the held message during the press is reported, not retried.
-// during(), when given, runs while the finger is still down after the 200 ms deadline.
-const pushes=[]; // pushed changes (EventSource messages) the page received, with their arrival time
-async function steady(loc,label){
- const end=Date.now()+180000;
- while(Date.now()<end){
-  const since=Date.now()-(pushes.at(-1)?.at||0);if(since<6000){await page.waitForTimeout(Math.min(6000-since,end-Date.now()));continue;}
-  const start=Date.now(),kept=await loc.evaluate(n=>new Promise(resolve=>{const scope=n.getRootNode();let done=false;const end=v=>{if(done)return;done=true;observer.disconnect();clearTimeout(timer);resolve(v);};
-   const observer=new MutationObserver(()=>{if(!n.isConnected)end(false);});observer.observe(scope,{childList:true,subtree:true});const timer=setTimeout(()=>end(n.isConnected),1000);}));
-  if(kept&&!pushes.some(p=>p.at>=start))return;
- }
- const t=Date.now();throw Error(label+': the chat kept being redrawn or pushed changes kept arriving; last pushes (ms ago): '+JSON.stringify(pushes.slice(-12).map(p=>(t-p.at)+' '+p.event+' '+p.data)));}
-async function hold(loc,label,during){let at;
- for(let attempt=1;;attempt++){try{await steady(loc,label);await loc.scrollIntoViewIfNeeded();
- at=await loc.evaluate(n=>{const root=n.getRootNode();if(!root.elementFromPoint)throw Error('detached by a redraw');const r=n.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+Math.min(r.height/2,20),top=root.elementFromPoint(x,y);return {x,y,hit:!!top&&(top===n||n.contains(top)),top:top?.outerHTML.slice(0,300)};});break;}
-  catch(e){if(attempt<3&&/not attached|detached/i.test(e.message)){await page.waitForTimeout(300);continue;}throw e;}} // a redraw before the press: the same message, found again by its id
- if(!at.hit)throw Error(label+' is covered where it is held: '+at.top);
- const held=await loc.elementHandle(),cdp=await page.context().newCDPSession(page),pressed=Date.now();
- try{await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:at.x,y:at.y}]});if(during){await page.waitForTimeout(300);await during();}else await page.waitForTimeout(400);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}finally{await cdp.detach();}
- check(await held.evaluate(n=>n.isConnected),label+': a redraw replaced the held message during the press (pushed changes meanwhile: '+JSON.stringify(pushes.filter(p=>p.at>=pressed).map(p=>p.event+' '+p.data))+')');await held.dispose();
- result.taps.push(label+' (hold)');}
+// hold: one real touch press on a quiet fixture, keyed by the stable message id (tests/touch-hold.cjs).
+// A redraw that replaces the held message during the press is reported, not retried.
+let pushes; // pushed changes (EventSource messages) the page received, with their arrival time
+async function hold(loc,label,during){const replaced=await holdPress(page,pushes,loc,label,during);check(!replaced,replaced);result.taps.push(label+' (hold)');}
 // holdTab: with the trigger of the held message focused and its actions shown under a finger still
 // down, Tab moves to Copy text and the hold stays. One press: its actions must show on that press.
 async function holdTab(target,menu,open,trigger,msg){let s;await trigger.focus();
@@ -99,7 +76,7 @@ async function backToChat(){const rungs=z().locator('.ladder .rung');await rungs
  if(history)console.log('Zoom fixture: DM history settled before browser launch (200)');
  browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM||undefined});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
- {const net=await context.newCDPSession(page);await net.send('Network.enable');net.on('Network.eventSourceMessageReceived',e=>pushes.push({at:Date.now(),event:e.eventName,data:String(e.data).slice(0,80)}));}
+ pushes=await trackPushes(page);
  page.on('request',r=>{if(!reloadTracking)return;const pathname=new URL(r.url()).pathname;if(!pathname.startsWith('/api/'))return;const row={path:pathname,method:r.method(),started:Date.now()};reloadRequests.push(row);pendingReload.set(r,row);});
  page.on('response',r=>{const row=pendingReload.get(r.request());if(row)row.status=r.status();});
  const finishReload=(r,failed)=>{const row=pendingReload.get(r);if(row){row.durationMs=Date.now()-row.started;row.failed=failed;pendingReload.delete(r);}};

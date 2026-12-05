@@ -16,24 +16,27 @@ const check=(ok,msg)=>{if(!ok)result.failures.push(msg);};
 // hold: a real touch press held for 400 ms (Chromium touch events, as a finger sends them),
 // scrolled into view first like tap(), and only where the element is on top at that point.
 // The target is keyed by its stable message id, so a redraw before the press finds that same
-// message again (as tap() retries), and the press waits until it has stayed the same node for 1 s.
+// message again (as tap() retries). The press waits for a quiet fixture: no pushed change from the
+// daemon for 1.5 s (each one refetches and redraws the chat) and the message the same node for 1 s.
 // One press only: a redraw that replaces the held message during the press is reported, not retried.
 // during(), when given, runs while the finger is still down after the 200 ms deadline.
+const pushes=[]; // pushed changes (EventSource messages) the page received, with their arrival time
 async function steady(loc,label){
- for(let attempt=1;attempt<=10;attempt++){
-  const kept=await loc.evaluate(n=>new Promise(resolve=>{const scope=n.getRootNode();let done=false;const end=v=>{if(done)return;done=true;observer.disconnect();clearTimeout(timer);resolve(v);};
+ for(let attempt=1;attempt<=20;attempt++){
+  const since=Date.now()-(pushes.at(-1)?.at||0);if(since<1500){await page.waitForTimeout(1500-since);continue;}
+  const start=Date.now(),kept=await loc.evaluate(n=>new Promise(resolve=>{const scope=n.getRootNode();let done=false;const end=v=>{if(done)return;done=true;observer.disconnect();clearTimeout(timer);resolve(v);};
    const observer=new MutationObserver(()=>{if(!n.isConnected)end(false);});observer.observe(scope,{childList:true,subtree:true});const timer=setTimeout(()=>end(n.isConnected),1000);}));
-  if(kept)return;
+  if(kept&&!pushes.some(p=>p.at>=start))return;
  }
- throw Error(label+': the held message kept being redrawn');}
+ throw Error(label+': the chat kept being redrawn or pushed changes kept arriving');}
 async function hold(loc,label,during){let at;
  for(let attempt=1;;attempt++){try{await steady(loc,label);await loc.scrollIntoViewIfNeeded();
  at=await loc.evaluate(n=>{const root=n.getRootNode();if(!root.elementFromPoint)throw Error('detached by a redraw');const r=n.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+Math.min(r.height/2,20),top=root.elementFromPoint(x,y);return {x,y,hit:!!top&&(top===n||n.contains(top)),top:top?.outerHTML.slice(0,300)};});break;}
   catch(e){if(attempt<3&&/not attached|detached/i.test(e.message)){await page.waitForTimeout(300);continue;}throw e;}} // a redraw before the press: the same message, found again by its id
  if(!at.hit)throw Error(label+' is covered where it is held: '+at.top);
- const held=await loc.elementHandle(),cdp=await page.context().newCDPSession(page);
+ const held=await loc.elementHandle(),cdp=await page.context().newCDPSession(page),pressed=Date.now();
  try{await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:at.x,y:at.y}]});if(during){await page.waitForTimeout(300);await during();}else await page.waitForTimeout(400);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}finally{await cdp.detach();}
- check(await held.evaluate(n=>n.isConnected),label+': a pushed redraw replaced the held message during the press');await held.dispose();
+ check(await held.evaluate(n=>n.isConnected),label+': a redraw replaced the held message during the press (pushed changes meanwhile: '+JSON.stringify(pushes.filter(p=>p.at>=pressed).map(p=>p.event+' '+p.data))+')');await held.dispose();
  result.taps.push(label+' (hold)');}
 // holdTab: with the trigger of the held message focused and its actions shown under a finger still
 // down, Tab moves to Copy text and the hold stays. One press: its actions must show on that press.
@@ -93,6 +96,7 @@ async function backToChat(){const rungs=z().locator('.ladder .rung');await rungs
  if(history)console.log('Zoom fixture: DM history settled before browser launch (200)');
  browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM||undefined});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
+ {const net=await context.newCDPSession(page);await net.send('Network.enable');net.on('Network.eventSourceMessageReceived',e=>pushes.push({at:Date.now(),event:e.eventName,data:String(e.data).slice(0,80)}));}
  page.on('request',r=>{if(!reloadTracking)return;const pathname=new URL(r.url()).pathname;if(!pathname.startsWith('/api/'))return;const row={path:pathname,method:r.method(),started:Date.now()};reloadRequests.push(row);pendingReload.set(r,row);});
  page.on('response',r=>{const row=pendingReload.get(r.request());if(row)row.status=r.status();});
  const finishReload=(r,failed)=>{const row=pendingReload.get(r);if(row){row.durationMs=Date.now()-row.started;row.failed=failed;pendingReload.delete(r);}};

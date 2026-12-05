@@ -28,7 +28,7 @@ async function steady(loc,label){
    const observer=new MutationObserver(()=>{if(!n.isConnected)end(false);});observer.observe(scope,{childList:true,subtree:true});const timer=setTimeout(()=>end(n.isConnected),1000);}));
   if(kept&&!pushes.some(p=>p.at>=start))return;
  }
- throw Error(label+': the chat kept being redrawn or pushed changes kept arriving');}
+ const t=Date.now();throw Error(label+': the chat kept being redrawn or pushed changes kept arriving; last pushes (ms ago): '+JSON.stringify(pushes.slice(-12).map(p=>(t-p.at)+' '+p.event+' '+p.data)));}
 async function hold(loc,label,during){let at;
  for(let attempt=1;;attempt++){try{await steady(loc,label);await loc.scrollIntoViewIfNeeded();
  at=await loc.evaluate(n=>{const root=n.getRootNode();if(!root.elementFromPoint)throw Error('detached by a redraw');const r=n.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+Math.min(r.height/2,20),top=root.elementFromPoint(x,y);return {x,y,hit:!!top&&(top===n||n.contains(top)),top:top?.outerHTML.slice(0,300)};});break;}

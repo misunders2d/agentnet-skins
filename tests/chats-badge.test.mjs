@@ -49,9 +49,13 @@ test('Classic, Holonet and Zoom show unread on the Chats rail item at 1280 and 3
    // The widest badge stays inside the Chats item (so the rail) and the viewport, clear of the icon.
    await page.evaluate(()=>fixture.set(120,120));
    await page.waitForFunction(()=>document.querySelector('#skin').shadowRoot.querySelector('#chats-unread')?.textContent==='99+');
-   const box=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return{l:b.left,t:b.top,r:b.right,b:b.bottom};},c=document.querySelector('#skin').shadowRoot.querySelector('#nav-chats');return{item:r(c),badge:r(c.querySelector('#chats-unread')),icon:r(c.querySelector('svg')),vw:innerWidth,vh:innerHeight};});
+   const box=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return{l:b.left,t:b.top,r:b.right,b:b.bottom};},c=document.querySelector('#skin').shadowRoot.querySelector('#nav-chats');return{item:r(c),badge:r(c.querySelector('#chats-unread')),icon:r(c.querySelector('svg')),rail:r(c.closest('nav')),vw:innerWidth,vh:innerHeight};});
    const inside=(a,o)=>a.l>=o.l-1&&a.t>=o.t-1&&a.r<=o.r+1&&a.b<=o.b+1,apart=(a,o)=>a.r<=o.l+1||a.l>=o.r-1||a.b<=o.t+1||a.t>=o.b-1;
    assert.ok(inside(box.badge,box.item),tag+': 99+ inside the Chats item '+JSON.stringify(box));
+   assert.ok(inside(box.item,box.rail),tag+': the Chats item inside the rail '+JSON.stringify(box));
+   // A 45px badge (99+ in a wide font) still keeps the Chats item inside the rail.
+   const wide=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return{l:b.left,t:b.top,r:b.right,b:b.bottom};},c=document.querySelector('#skin').shadowRoot.querySelector('#nav-chats'),b=c.querySelector('#chats-unread');b.style.minWidth='45px';b.style.boxSizing='border-box';const out={item:r(c),badge:r(b),rail:r(c.closest('nav'))};b.style.minWidth='';b.style.boxSizing='';return out;});
+   assert.ok(inside(wide.item,wide.rail),tag+': with a 45px badge the Chats item inside the rail '+JSON.stringify(wide));
    assert.ok(inside(box.badge,{l:0,t:0,r:box.vw,b:box.vh}),tag+': 99+ inside the viewport '+JSON.stringify(box));
    assert.ok(apart(box.badge,box.icon),tag+': 99+ clear of the icon '+JSON.stringify(box));
    if(shots)await page.screenshot({path:path.join(shots,'chats-badge-'+skin+'-'+vw+'-99.png')});

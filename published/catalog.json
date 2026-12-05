@@ -8,7 +8,7 @@
       "version": "1.12.0",
       "api": 1,
       "agentnet": "v0.11.19",
-      "digest": "8b491e7e6e19e08959ba3dd7709bbe5ab576ec73c710360b648ac13cc6d0bb7c",
+      "digest": "f41ae084539a5170c7d0be1cb77f7cc40dd34e65e9cb7a586cb81e6d37d0a04a",
       "files": [
         {
           "path": "skin.json",
@@ -32,8 +32,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "e2fd5215a682d733e3409673016ab279a75bc6f3d36cb22090d74e653efadfed",
-          "size": 72176
+          "sha256": "47fb896d4fbb0874095148a3259275d249303a4db81dd647d8842585497604ab",
+          "size": 72263
         },
         {
           "path": "template.mjs",
@@ -210,7 +210,7 @@
       "version": "1.12.0",
       "api": 1,
       "agentnet": "v0.11.19",
-      "digest": "0a2e787417f4dd7922f88403ca3904923b47d58d1ebe916587153d974e3f9956",
+      "digest": "60d1263b35bb9cc1d0e60dde1ea654f6d956e8ec035cfcfaba9592ec1a8a9235",
       "files": [
         {
           "path": "skin.json",
@@ -234,8 +234,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "c15ce52197ea878d739037eac25b5696f8a66b6715b894a5d9b574a2e15ed26f",
-          "size": 88816
+          "sha256": "fd2b0221610e6ec010c49ebaa8cdeedba922c7d9421587efc0359d3a92e6256b",
+          "size": 88710
         },
         {
           "path": "template.mjs",
@@ -594,7 +594,7 @@
       "version": "1.12.0",
       "api": 1,
       "agentnet": "v0.11.19",
-      "digest": "7ae92113df07fb41b48701814f9ee842a595ba8c0b07743ed547c5b0f375f6e0",
+      "digest": "4648372748d89dd9a9572a289229f50ddea34033f6d32c02d153fd430da2bdeb",
       "files": [
         {
           "path": "skin.json",
@@ -618,8 +618,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "c9b41480477b16dcbdc3b097d1cc90fc88d8dc47b924f240a0bc0b8a3aabbb9d",
-          "size": 77699
+          "sha256": "e13c6c1822859ad4790378c0434c9f7b51eb03bf87668a4e2475e318a2be6064",
+          "size": 77786
         },
         {
           "path": "template.mjs",

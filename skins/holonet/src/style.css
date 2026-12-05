@@ -1068,10 +1068,10 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
   .holonet-root .conv-head .presence { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .holonet-root.show-conv .command-nav .review-counts { position: absolute; top: 2px; right: 2px; }
 }
-/* Phone at keyboard height, in a conversation: the subtitle steps aside and the
-   audience line keeps one row, so messages stay visible above 44px touch controls. */
+/* Phone at keyboard height, in a conversation: only the composer's padding
+   shrinks, so messages stay visible above 44px touch controls and every line of
+   text (subtitle, typing, audience) keeps showing. */
 @media (max-width: 760px) and (max-height: 600px) {
-  .holonet-root.show-conv .conv-head .presence { display: none; }
-  .holonet-root.show-conv .command-dock .to-line { min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .holonet-root.show-conv .command-dock .to-how { white-space: nowrap; }
+  .holonet-root.show-conv .command-dock { padding-top: 0; }
+  .holonet-root.show-conv .command-dock .compose-box { padding-block: 2px; }
 }

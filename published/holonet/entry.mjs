@@ -6358,12 +6358,15 @@ function start() {
     win.addEventListener("pointermove", (e) => hold.move(e), capture);
     win.addEventListener("pointerup", (e) => hold.up(e), capture);
     win.addEventListener("pointercancel", (e) => hold.cancelled(e), capture);
-    // Focus leaving the held message cancels its hold. Where focus landed is read once the
-    // running script ends: a redraw that removes the focused control (focusout, no relatedTarget)
-    // and refocuses its replacement in the same message has not left it.
+    // Focus leaving the held message cancels its hold. Where focus goes is relatedTarget when the
+    // browser names it (Tab to Copy text: native focus has not landed yet). Without one, it is read
+    // once the running script ends: a redraw that removes the focused control and refocuses its
+    // replacement in the same message has not left it.
     root.addEventListener("focusout", (e) => {
       const from = msgKey(e.target);
-      if (from != null) queueMicrotask(() => { const now = root.getRootNode().activeElement; hold.left(from, now ? msgKey(now) : null); });
+      if (from == null) return;
+      if (e.relatedTarget) hold.left(from, msgKey(e.relatedTarget));
+      else queueMicrotask(() => { const now = root.getRootNode().activeElement; hold.left(from, now ? msgKey(now) : null); });
     }, on);
     root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, capture);
     root.addEventListener("contextmenu", (e) => {

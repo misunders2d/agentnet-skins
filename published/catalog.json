@@ -8,7 +8,7 @@
       "version": "1.12.0",
       "api": 1,
       "agentnet": "v0.11.18",
-      "digest": "f6e84a6f0f8d64b7a0729e7636b2003c0bbb5ae2d3f8a62cfe257b21a889c0e3",
+      "digest": "f832141e7a9c8ebfa685b73d93caccf11c6e3449c30ad8686dc7d8982dc50b78",
       "files": [
         {
           "path": "skin.json",
@@ -17,8 +17,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "f7e7fd5a2ae53631cc3fc18ed14d508b025effd1a209ae8737ea7ce305674dee",
-          "size": 491025
+          "sha256": "7cec77718f2056e251d2274c5734b7fe7cb765d1388a81fe9578c4e61c03a643",
+          "size": 491201
         },
         {
           "path": "composer-followup.mjs",
@@ -32,8 +32,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "deaceb4d89f2ba12f6f079b4ad4c80e9a3f44d690e0af00b6c05b839a0674223",
-          "size": 71974
+          "sha256": "e2fd5215a682d733e3409673016ab279a75bc6f3d36cb22090d74e653efadfed",
+          "size": 72176
         },
         {
           "path": "template.mjs",
@@ -210,7 +210,7 @@
       "version": "1.12.0",
       "api": 1,
       "agentnet": "v0.11.18",
-      "digest": "27b7580b123a79a74f2cd8e663519bc89a7661b590c3cad2bb401d754da45955",
+      "digest": "a79f8bf2e635b3d8ef2d4431cf345c973a062c91729348812a305388e4cc63ab",
       "files": [
         {
           "path": "skin.json",
@@ -219,8 +219,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "e77c4689cda2709838c0b7ba452abcc2c05679594ffdd634a5ba951e14935c76",
-          "size": 465532
+          "sha256": "47037f6b7cfef41a67f6810359cf7c56f1336f703ed1056cd4cab07ce524af70",
+          "size": 465708
         },
         {
           "path": "composer-followup.mjs",
@@ -594,7 +594,7 @@
       "version": "1.12.0",
       "api": 1,
       "agentnet": "v0.11.18",
-      "digest": "f67922bf6dcb330273f419c135b20c43d555caf2fef217566ad0690e9e727edc",
+      "digest": "0a0297f524dd98b51e808d363b76ae7520eb467a1886d77f79ff4ebf0e5fae79",
       "files": [
         {
           "path": "skin.json",
@@ -603,8 +603,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "b1c28e6e4cfd6d974a6b8e3c8d5036ff94dc31c5130d68f80c9b5609b06ca246",
-          "size": 511970
+          "sha256": "003596f96878dd31701f1030d689268c1bf0720d1299866c129be7281020c86f",
+          "size": 512146
         },
         {
           "path": "composer-followup.mjs",
@@ -618,8 +618,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "e6411d273f6ac0f9927b396066003c4fb52862807b7f86cdd0cad1a0e8efb83f",
-          "size": 77497
+          "sha256": "c9b41480477b16dcbdc3b097d1cc90fc88d8dc47b924f240a0bc0b8a3aabbb9d",
+          "size": 77699
         },
         {
           "path": "template.mjs",

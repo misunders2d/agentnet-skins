@@ -74,7 +74,7 @@ test('Hold: focus moving elsewhere, or back into the held message, keeps a valid
  r.g.up(r.ev(300));assert.equal(r.menu.open,true,s+': the release opens it');assert.deepEqual(r.focused,['first'],s+': and focuses it');
  r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.left('m2',null);r.run(250);r.g.up(r.ev(300));assert.equal(r.menu.open,true,s+': before the deadline too');assert.deepEqual(r.focused,['first'],s);
  const src=read(s,'src/entry.mjs');
- assert.match(src,/root\.addEventListener\("focusout", \(e\) => \{\n\s*const from = msgKey\(e\.target\);\n\s*if \(from != null\) queueMicrotask\(\(\) => \{ const now = root\.getRootNode\(\)\.activeElement; hold\.left\(from, now \? msgKey\(now\) : null\); \}\);\n\s*\}, on\);/,s+': the held message\'s focusout reaches the gesture once focus has landed');
+ assert.match(src,/root\.addEventListener\("focusout", \(e\) => \{\n\s*const from = msgKey\(e\.target\);\n\s*if \(from == null\) return;\n\s*if \(e\.relatedTarget\) hold\.left\(from, msgKey\(e\.relatedTarget\)\);\n\s*else queueMicrotask\(\(\) => \{ const now = root\.getRootNode\(\)\.activeElement; hold\.left\(from, now \? msgKey\(now\) : null\); \}\);\n\s*\}, on\);/,s+': the held message\'s focusout uses relatedTarget (Tab, before native focus lands), else reads where focus landed');
  assert.doesNotMatch(src,/addEventListener\("focusin", \(e\) => hold\./,s+': no window-wide focusin cancel');
  assert.match(src,/root\.addEventListener\("focusin", \(e\) => \{ if \(!hold\.keeps\(msgKey\(e\.target\)\)\) closeOthers\(e\.target\); \}, on\);/,s+': the generic closer asks the gesture first');}});
 test('Hold: swallowing the lift\'s compatibility click returns focus to the live open menu',()=>{for(const s of standalone){

@@ -24,7 +24,7 @@ The current candidate targets AgentNet v0.9.7 at [`3374c1c812499100d3cc9b8dedfdd
 
 Build: `node scripts/build.mjs holonet` from repository root. Install/import `dist/holonet/` as described in the [main README](../../README.md).
 
-Targets Host API v1; `"agentnet": "v0.9.3"`, targeting the v0.9.3 candidate pinned in `upstream.json`. No code, images or imports require a sibling skin, CDN or external network service. Holonet always starts with its dark direction for System mode; explicit Light and Dark choices remain available. Unsent drafts are namespaced by manifest identity and workspace; staged files are retired after reconnect rather than replayed.
+Targets Host API v1; `"agentnet": "v0.9.3"`, targeting the v0.9.3 candidate pinned in `upstream.json`. No code, images or imports require a sibling skin, CDN or external network service. System follows the device: light when the device is light, dark otherwise; explicit Light and Dark choices override it. Unsent drafts are namespaced by manifest identity and workspace; staged files are retired after reconnect rather than replayed.
 
 ## v0.8.26 usability corrections
 
@@ -44,3 +44,18 @@ From the owner's review ("can't reach settings", "can't even enter the message m
 - Conversation details holds the chat's Mute (and, for a DM with a person, Project space) too, since a phone hides the header chips.
 - Closing the Project space and opening it again in the same chat shows it again (it stayed empty).
 - On a phone or any touch screen, message actions, list-heading actions, settings tabs and close, topic buttons and Back are at least 44px to tap.
+
+## 2026-12-04 design review corrections
+
+From three independent design reviews, rendered at 390 and 1440px, light and dark.
+
+- **Type floor.** Body text is 16px. Readable secondary text (hints, labels, chips, captions) is at least 14px; 13px is kept only for timestamps and count badges, which use tabular figures. Messages wrap near 68 characters.
+- **Targets.** On a touch screen (coarse pointer) every control is at least 44×44px; with a mouse at least 32px tall; never under 24px. The file picker is a styled button.
+- **Phone message actions.** On a touch screen there is no "⋯" beside each message. Hold a message (200ms, as in Comic) or long-press for the context menu to open its actions, which include Copy text. The actions button is still in the tab order for keyboards and screen readers, and shows when it has focus. An open menu closes on Escape, on a press outside it, or when focus moves (the composer included).
+- **Desktop calm.** With a mouse, routine actions under a message (Reply, Make a topic, Remind me…, Details, the actions menu, add a reaction) appear on hover or keyboard focus.
+- **Contrast.** Input, chip and composer borders use a 3:1 line colour; placeholders use the muted ink. The search box keeps its focus ring.
+- **Names.** Delivery lines name the person or device ("Delivered to Pixel"), not its raw address.
+- **Settings on a phone.** The interface switch wraps instead of overflowing 390px; its buttons are 44px.
+- **Edits.** An edit whose delivery to the agent could not be confirmed says "Couldn’t confirm whether the agent received the edit" (MEL-894).
+- **Light and System.** Light muted and accent text were darkened to pass 4.5:1 on every Holonet surface; the console keeps its backgrounds. System now follows the device (light when the device is light).
+- **Phone navigation.** On a phone's lists the console is a three-column grid with readable 14px labels. In a conversation it folds to one row of 44px icons, with each label kept as its accessible name, and the wordmark steps aside so messages keep room above the keyboard. Decorative captions are hidden on a phone.

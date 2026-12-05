@@ -25,8 +25,8 @@ for(const skin of ['classic','holonet','zoom'])test(skin+' Outbox gets its own n
  const source=fs.readFileSync(path.join(root,'skins',skin,'src/entry.mjs'),'utf8'),declaration=source.match(/function setupOutboxNav\(\) \{[\s\S]*?\n\}/)[0];
  const nodes=new Map();let placed,badges=0;
  const wrap={before(button){placed={before:this,button};nodes.set('nav-outbox',button);}},review={closest(selector){assert.equal(selector,'.review-wrap');return wrap;},before(button){placed={before:this,button};nodes.set('nav-outbox',button);}};
- nodes.set('review-btn',review);const setup=new Function('$','el','updateOutboxBadge',declaration+';return setupOutboxNav;')(id=>nodes.get(id),(tag,props,...children)=>({tag,props,children}),()=>badges++);
- setup();assert.equal(placed.before,wrap,'Outbox belongs beside the Activity wrapper, never inside its navigation slot');assert.equal(placed.button.props.id,'nav-outbox');assert.equal(badges,1);setup();assert.equal(badges,1,'mount setup remains idempotent');
+ nodes.set('review-btn',review);const setup=new Function('$','el','updateOutboxBadge','outboxIcon',declaration+';return setupOutboxNav;')(id=>nodes.get(id),(tag,props,...children)=>({tag,props,children}),()=>badges++,()=>({tag:'svg'}));
+ setup();assert.equal(placed.before,wrap,'Outbox belongs beside the Activity wrapper, never inside its navigation slot');assert.equal(placed.button.props.id,'nav-outbox');assert.equal(placed.button.children[0].tag,'svg','the Outbox item is built with its icon');assert.equal(badges,1);setup();assert.equal(badges,1,'mount setup remains idempotent');
 });
 
 test('standalone global Outbox keeps compact schedules, exact drafts and personal reminders',{skip:!process.env.AGENTNET_CHROMIUM},async t=>{

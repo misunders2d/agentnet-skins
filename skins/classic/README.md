@@ -36,6 +36,19 @@ From the owner's review ("can't reach settings", "can't even enter the message m
 - On a phone or any touch screen, message actions, list-heading actions, settings tabs and close, topic buttons and Back are at least 44px to tap.
 - The blank 56px band under the interface is gone: it was kept free for a host control that now sits above every skin.
 
+## 2026-12-04 design review corrections
+
+From three independent design reviews, rendered at 390 and 1440px, light and dark.
+
+- **Type floor.** Body text is 16px. Readable secondary text (hints, labels, chips, captions) is at least 14px; 13px is kept only for timestamps and count badges, which use tabular figures. Messages wrap near 68 characters.
+- **Targets.** On a touch screen (coarse pointer) every control is at least 44×44px; with a mouse at least 32px tall; never under 24px. The file picker is a styled button.
+- **Phone message actions.** On a touch screen there is no "⋯" beside each message. Hold a message (200ms, as in Comic) or long-press for the context menu to open its actions, which include Copy text. The actions button is still in the tab order for keyboards and screen readers, and shows when it has focus. An open menu closes on Escape, on a press outside it, or when focus moves (the composer included).
+- **Desktop calm.** With a mouse, routine actions under a message (Reply, Make a topic, Remind me…, Details, the actions menu, add a reaction) appear on hover or keyboard focus.
+- **Contrast.** Input, chip and composer borders use a 3:1 line colour; placeholders use the muted ink. The search box keeps its focus ring.
+- **Names.** Delivery lines name the person or device ("Delivered to Pixel"), not its raw address.
+- **Settings on a phone.** The interface switch wraps instead of overflowing 390px; its buttons are 44px.
+- **Edits.** An edit whose delivery to the agent could not be confirmed says "Couldn’t confirm whether the agent received the edit" (MEL-894).
+
 ## Provenance
 
 Moved from [AgentNet](https://github.com/misunders2d/agentnet) at commit `b9c2a6e78be1d34f38f737517a7a5b0fe53a83b6`: the embedded package `internal/ui/static/skins/classic/`, built there from `internal/ui/skins/classic/src/`, the shared modules in `internal/ui/skins/shared/` (topics, person topics, mentions, reaction preferences, link text) and `internal/ui/static/` (pictures, optimistic sends). Apache-2.0, see [LICENSE](../../LICENSE) and [NOTICE](../../NOTICE). `qr.mjs` retains Paul Miller's copyright and `MIT OR Apache-2.0` notice; `link-text.mjs` bundles the marked Markdown lexer with its MIT and Markdown licence text, kept at the end of the file.

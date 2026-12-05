@@ -42,6 +42,20 @@ From the owner's review ("can't reach settings", "can't even enter the message m
 - The blank 56px band under the interface is gone: it was kept free for a host control that now sits above every skin.
 - Write is in the chat's header, in a DM, a group and a device conversation, and the header stays at the top while the history scrolls: with hundreds of messages it is in reach the moment the chat opens and anywhere in it (it used to sit after the last message). Keyboard focus and scrolling into view stop below the header. On a phone, a person's device-conversation button and conversation rows are 44px to tap.
 
+## 2026-12-04 design review corrections
+
+From three independent design reviews, rendered at 390 and 1440px, light and dark.
+
+- **Type floor.** Body text is 16px. Readable secondary text (hints, labels, chips, captions) is at least 14px; 13px is kept only for timestamps and count badges, which use tabular figures. Messages wrap near 68 characters.
+- **Targets.** On a touch screen (coarse pointer) every control is at least 44×44px; with a mouse at least 32px tall; never under 24px. The file picker is a styled button.
+- **Contrast.** Input, chip and composer borders use a 3:1 line colour; placeholders use the muted ink. The search box keeps its focus ring.
+- **Names.** Delivery lines name the person or device ("Delivered to Pixel"), not its raw address.
+- **Settings on a phone.** The interface switch wraps instead of overflowing 390px; its buttons are 44px.
+- **Edits.** An edit whose delivery to the agent could not be confirmed says "Couldn’t confirm whether the agent received the edit" (MEL-894).
+- **Names in Zoom.** The write dialog title and message author line show the person or device name. On a phone the Write button reads "Write", with the full label kept for screen readers.
+- **Disabled rungs** keep full-strength text with a dashed dot instead of fading to 45%.
+- **Phone message actions.** Tap a message to open it. On a touch screen the message view has no "⋯": hold the message (200ms, as in Comic) or long-press for the context menu to open its actions, which include Copy text. The actions button stays in the tab order for keyboards and screen readers and shows when it has focus. Escape, a press outside, or focus moving away closes the menu.
+
 ## Provenance
 
 Moved from [AgentNet](https://github.com/misunders2d/agentnet) at commit `b9c2a6e78be1d34f38f737517a7a5b0fe53a83b6`: the embedded package `internal/ui/static/skins/zoom/`, built there from `internal/ui/skins/zoom/src/`, the shared modules in `internal/ui/skins/shared/` (topics, person topics, mentions, reaction preferences, link text) and `internal/ui/static/` (pictures, optimistic sends). Apache-2.0, see [LICENSE](../../LICENSE) and [NOTICE](../../NOTICE). `qr.mjs` retains Paul Miller's copyright and `MIT OR Apache-2.0` notice; `link-text.mjs` bundles the marked Markdown lexer with its MIT and Markdown licence text, kept at the end of the file.

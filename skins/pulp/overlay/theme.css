@@ -6,7 +6,7 @@
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
-.an-root {
+.an-root, .an-root [data-theme-preview=light] {
   --an-canvas: #F2E6C9;      /* pulp paper */
   --an-surface: #FBF4E2;     /* a fresh slip */
   --an-sunken: #E9DAB6;
@@ -29,6 +29,9 @@
   --an-guest-bg: #D6E8E2;
   --an-ok-ink: #2D5F1E;
   --an-ok-bg: #DCE8C8;
+  --an-on-danger: #FFF7E8;   /* ink on the danger fill */
+  --an-on-agent-fill: #FFF7E8;
+  --an-title-stripe: transparent; /* no highlighter stripe under titles */
   --an-online: #2E7D32;
   --an-danger: #9B1C1C;
   --an-danger-bg: #F4D6CC;
@@ -48,13 +51,14 @@
   --pulp-mark: #E8B53C;      /* the rail's wordmark */
   color-scheme: light;
 }
-.an-root[data-theme=dark] {
+.an-root[data-theme=dark], .an-root [data-theme-preview=dark] {
   --an-canvas: #15110F; --an-surface: #221B17; --an-sunken: #1A1411; --an-ink: #F2E6C9; --an-outline: #8C7861; --an-hairline: #3A2F27;
   --an-text-2: #DCCDB2; --an-muted: #BDAE90; --an-mine: #E3A82B; --an-mine-ink: #1C1814; --an-theirs: #221B17; --an-agent: #2C1D19;
   --an-agent-ink: #FF8A7E; --an-agent-fill: #FF6A5C; --an-act: #FF6A5C; --an-act-ink: #1C0E0B; --an-approval-ink: #F2C46B;
   --an-guest: #57CFC3; --an-guest-ink: #7FE0D6; --an-guest-bg: #12302D; --an-ok-ink: #9ED98A; --an-ok-bg: #1C2E16; --an-online: #6CCB5F;
   --an-danger: #FF8A80; --an-danger-bg: #3A1614; --an-dots: rgb(242 230 201 / 0.04); --an-shadow: #000000;
   --an-on-fill: #1C1814; --an-scrim: #000000; --an-rail: #0B0908; --an-rail-ink: #F2E6C9;
+  --an-on-danger: #1C0E0B; --an-on-agent-fill: #1C0E0B;
   --pulp-print: #FF6A5C; --pulp-gold: #F6C445; --pulp-leather: #4A2F1B; --pulp-leather-ink: #F7EFD9; --pulp-card: #000000; --pulp-card-ink: #F7EFD9;
   --pulp-mark: #FF6A5C;
   color-scheme: dark;
@@ -124,10 +128,10 @@
   [data-part=unread] { background: transparent; color: var(--pulp-print); font: 900 20px/1 "Bitter", Georgia, serif; min-width: 0; padding: 0; }
 
   /* Messages are typed slips; an agent's reply sits on a red offset print. */
-  [data-part=bubble] { font-family: "PT Mono", ui-monospace, "Courier New", monospace; font-size: .95em; }
+  [data-part=bubble] { font-family: "PT Mono", ui-monospace, "Courier New", monospace; font-size: 1rem; line-height: 1.5; }
   [data-part=message][data-from=agent] [data-part=bubble] { box-shadow: 4px 4px 0 0 var(--pulp-print); }
   /* Your own slip is mustard in both themes, so its small print stays dark. */
-  [data-part=message][data-from=me] [data-part=bubble] { box-shadow: -4px 4px 0 0 var(--an-shadow); --an-muted: #4A3D2C; --an-text-2: #3A2F24; --an-ink: #1C1814; }
+  [data-part=message][data-from=me] [data-part=bubble] { box-shadow: -4px 4px 0 0 var(--an-shadow); --an-muted: #4A3D2C; --an-text-2: #3A2F24; --an-ink: #1C1814; --an-ok-ink: #1C4A1E; --an-ok-bg: #DCE8C8; }
   [data-part=conversation-head] h1, [data-part=conversation-head] h2 { font-family: "Bitter", Georgia, serif; font-weight: 900; }
 
   /* Typing: two small feet doing the twist instead of three dots. */
@@ -137,14 +141,19 @@
 /* ---- Pulp's own pieces (overlay slots) --------------------------------------- */
   /* The send stamp. */
   .pulp-stamp {
-    min-width: 52px; height: 44px; padding: 0 12px; display: grid; place-items: center;
-    border: 3px solid var(--pulp-print); color: var(--pulp-print); background: transparent;
-    font: 900 16px/1 "Bitter", Georgia, serif; letter-spacing: .06em; text-transform: uppercase; transform: rotate(-3deg);
+    min-width: 52px; height: 44px; padding: 0; display: grid; place-items: stretch;
+    border: 0; color: var(--pulp-print); background: transparent;
+    font: 900 16px/1 "Bitter", Georgia, serif; letter-spacing: .06em; text-transform: uppercase;
+  }
+  @media (min-width: 64rem) and (pointer: fine) { .pulp-stamp { height: 40px; } }
+  /* The tilt is paint only: the button's hit box stays upright inside its slot. */
+  .pulp-stamp-ink {
+    display: grid; place-items: center; padding: 0 12px; border: 3px solid currentColor; transform: rotate(-3deg); pointer-events: none;
     transition: transform 120ms var(--ease-out-soft);
   }
-  @media (min-width: 64rem) { .pulp-stamp { height: 40px; } }
-  .pulp-stamp:active { transform: rotate(-3deg) translate(1px, 1px) scale(.97); }
-  .pulp-stamp-off { border-color: var(--an-hairline); color: var(--an-muted); }
+  .pulp-stamp:active .pulp-stamp-ink { transform: rotate(-3deg) translate(1px, 1px) scale(.97); }
+  .pulp-stamp-off { color: var(--an-muted); }
+  .pulp-stamp-off .pulp-stamp-ink { border-color: var(--an-hairline); }
 
   /* Two feet (typing, busy send, running requests). */
   .pulp-feet { display: inline-flex; gap: 4px; align-items: flex-end; }
@@ -155,17 +164,17 @@
     margin: 4px 12px 14px; padding: 16px 18px 14px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
     background: var(--pulp-card); color: var(--pulp-card-ink); border: 2px solid var(--an-outline);
   }
-  .pulp-chapter-no { font: 700 12px/1 "PT Sans Narrow", sans-serif; letter-spacing: .3em; text-transform: uppercase; color: #E8B53C; }
+  .pulp-chapter-no { font: 700 14px/1 "PT Sans Narrow", sans-serif; letter-spacing: .3em; text-transform: uppercase; color: #E8B53C; }
   .pulp-chapter-title { font: 900 26px/1.15 "Bitter", Georgia, serif; text-wrap: balance; overflow-wrap: anywhere; }
-  .pulp-chapter-by { font: 13px/1.3 "PT Mono", monospace; color: #CBBE9F; }
+  .pulp-chapter-by { font: 14px/1.3 "PT Mono", monospace; color: #CBBE9F; }
 
   /* The case. */
   .pulp-case { position: relative; width: 100%; margin-top: 14px; border: 3px solid var(--an-outline); background: var(--pulp-leather); color: var(--pulp-leather-ink); box-shadow: 5px 5px 0 0 var(--an-shadow); }
   .pulp-case::before { content: ""; position: absolute; left: 50%; top: -14px; width: 110px; height: 12px; transform: translateX(-50%); border: 3px solid var(--an-outline); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--pulp-leather); }
   .pulp-case-lid { display: flex; align-items: center; gap: 10px; padding: 9px 12px 8px; }
   .pulp-latch { width: 24px; height: 11px; flex: none; background: #C9A34A; border: 2px solid var(--an-outline); }
-  .pulp-case-label { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: 700 12px/1.2 "PT Sans Narrow", sans-serif; letter-spacing: .18em; text-transform: uppercase; color: #E9C77A; text-align: center; }
-  .pulp-case-time { font: 700 13px/1 "PT Sans Narrow", sans-serif; color: #E9C77A; }
+  .pulp-case-label { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: 700 14px/1.2 "PT Sans Narrow", sans-serif; letter-spacing: .18em; text-transform: uppercase; color: #E9C77A; text-align: center; }
+  .pulp-case-time { font: 700 13px/1 "PT Sans Narrow", sans-serif; font-variant-numeric: tabular-nums; color: #E9C77A; }
   .pulp-case-lining { margin: 0 10px 10px; border: 2px solid var(--an-outline); background: var(--an-surface); color: var(--an-ink); }
   /* The gold lining is daylight in both themes: everything inside reads
      with the day palette (text stays at least 4.5:1 on the gold). */

@@ -142,10 +142,29 @@ async function openMessage() {
   return page.locator('.zoom-message');
 }
 
+// hold: a real touch press held for 400 ms (Chromium touch events, as a finger sends them).
+async function hold(target) {
+  await target.scrollIntoViewIfNeeded(); // a finger touches what is on screen, as tap() scrolls first
+  // Only where the message is on top at that point, as touch.cjs hold() and tap() check.
+  const { x, y, hit, top } = await target.evaluate(n => {
+    const root = n.getRootNode(), r = n.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + Math.min(r.height / 2, 20), el = root.elementFromPoint?.(x, y);
+    return { x, y, hit: !!el && (el === n || n.contains(el)), top: el?.outerHTML.slice(0, 300) };
+  });
+  assert(hit, 'Expected the held message on top at the touch point: ' + top);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await page.waitForTimeout(400);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally { await cdp.detach(); }
+}
+
 async function edit(message, touch = false) {
   const activate = button => touch ? button.tap() : button.click();
   const actions = message.getByLabel('Message actions', { exact: true }).first();
-  await activate(actions);
+  // Phones have no visible "⋯": holding the message opens its actions.
+  if (touch) await hold(zoom ? message.locator(':scope > .body').first() : message.locator('.bubble').first());
+  else await activate(actions);
   if (zoom && touch) {
     const selector = '.zoom-layer:last-child .zoom-message > .msg-menu > summary';
     const menu = await page.evaluateHandle(async ({ selector, conv, body }) => {

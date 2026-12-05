@@ -429,6 +429,9 @@ const statusWord = { declined: "Declined", failed: "Failed", timeout: "Timed out
 // address is its title, as a verified detail.
 const runsAgent = (addr) => runsAgentIn(state.overview, addr);
 const whoText = (addr) => whoTextIn(state.overview, addr);
+// namedState: the host's status line ("Delivered to <address>") names the peer
+// instead of showing its routing address in the normal flow.
+const namedState = (text, peer) => typeof text === "string" && peer && text.includes(peer) ? text.split(peer).join(whoText(peer)) : text;
 function who(addr) {
   const w = whoParts(state.overview, addr);
   return el("span", { class: "who", title: addr }, w.name, (w.key || w.device) && el("span", { class: "who-agent" }, " · " + [w.key, w.device].filter(Boolean).join(" · ")));
@@ -900,7 +903,7 @@ function reminderStatus(id) {
 function reminderLine(m) {
  if(!canRemind()||m.event)return null;
  const r=reminderOf(m.id),flight=reminderFlights().get(m.id),box=el('span',{'data-reminder-message':m.id});box.reminderMessage=m;
- if(!r)box.append(el('button',{type:'button',class:'text-btn',disabled:!!flight,onclick:()=>remindDialog(m)},'Remind me…'));
+ if(!r)box.append(el('button',{type:'button',class:'text-btn routine',disabled:!!flight,onclick:()=>remindDialog(m)},'Remind me…'));
  else {
   const act=path=>()=>void remindAct(path,m.id).catch(e=>announce(e.message));
   box.append(el('span',{class:'reminder'+(r.overdue?' overdue':'')},(r.overdue?'Reminder due since ':'Reminder ')+dueText(r.due)+' · ',
@@ -1035,9 +1038,54 @@ function updateChatsBadge() {
  badge.hidden=!count&&!dot;badge.textContent=count?(count>99?'99+':String(count)):'';badge.classList.toggle('an-chats-dot',dot);
  if(count||dot)button.setAttribute('aria-description',count?count+' unread':'Unread in muted chats');else button.removeAttribute('aria-description');
 }
+// outboxIcon: a tray with an up arrow, drawn like the other nav icons (an
+// element, not a data: URL, which the page's content policy refuses).
+function outboxIcon() {
+ const ns='http://www.w3.org/2000/svg',svg=root.ownerDocument.createElementNS(ns,'svg'),path=root.ownerDocument.createElementNS(ns,'path');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+ path.setAttribute('d','M4 13v6h16v-6M4 13h4l1.5 2.5h5L16 13h4M12 3v8M8.5 6.5L12 3l3.5 3.5');svg.append(path);
+ return svg;
+}
+// holdGesture: a touch held 200ms on a message shows its actions (Comic's long-press
+// shape). One press at a time, keyed by message; the live menu is looked up at every
+// step, so a redraw never strands it. Movement past 8px, a cancel, or a release that
+// came before 200ms (a busy page may run the timer first) hides it again, as does focus
+// leaving the held message (focus moving between other places changes nothing). Focus
+// moves into the menu only after a valid release, and
+// only that finger's click is swallowed (focus returns to the menu its mousedown took).
+function holdGesture({ resolve, show, hide, focus, schedule, cancel }) {
+  let press = null, guard = null;
+  const end = () => { if (press) cancel(press.timer); press = null; };
+  const drop = () => { if (guard) cancel(guard.timer); guard = null; };
+  const rollback = () => { const d = press?.shown && resolve(press.key); if (d) hide(d); end(); };
+  return {
+    down(e, key) {
+      end(); drop();
+      if (key == null) return;
+      const p = press = { id: e.pointerId, key, x: e.clientX, y: e.clientY, t: e.timeStamp, shown: false };
+      p.timer = schedule(() => { const d = press === p && resolve(p.key); if (d) { p.shown = true; show(d); } }, 200);
+    },
+    move(e) { if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) rollback(); },
+    cancelled(e) { if (press && e.pointerId === press.id) rollback(); },
+    left(from, to) { if (press && from === press.key && to !== press.key) rollback(); },
+    up(e) {
+      if (!press || e.pointerId !== press.id) return;
+      if (e.timeStamp - press.t < 200) return rollback();
+      const { id, key } = press, d = resolve(key);
+      end();
+      if (d) { show(d); focus(d); guard = { id, key, timer: schedule(() => { guard = null; }, 400) }; }
+    },
+    swallows(e) {
+      if (!guard || !e.detail || e.pointerType !== "touch" || e.pointerId !== guard.id) return false;
+      const d = resolve(guard.key); drop(); if (d?.open) focus(d); return true;
+    },
+    active() { return !!press; },
+    keeps(key) { return !!press || (key != null && guard?.key === key); },
+  };
+}
 function setupOutboxNav() {
  if($('nav-outbox'))return;
- const button=el('button',{type:'button',id:'nav-outbox',class:'nav-item','aria-current':'false',onclick:()=>{keepDraft();if(typeof syncScheduleControls==='function')syncScheduleControls();else if(!scheduleUI)setupSchedule();void scheduleUI?.openOutbox('scheduled');}},el('span',{class:'nav-label'},'Outbox'),el('span',{id:'outbox-due',class:'an-outbox-due',hidden:true}));
+ const button=el('button',{type:'button',id:'nav-outbox',class:'nav-item','aria-current':'false',onclick:()=>{keepDraft();if(typeof syncScheduleControls==='function')syncScheduleControls();else if(!scheduleUI)setupSchedule();void scheduleUI?.openOutbox('scheduled');}},outboxIcon(),el('span',{class:'nav-label'},'Outbox'),el('span',{id:'outbox-due',class:'an-outbox-due',hidden:true}));
  ($('review-btn').closest('.review-wrap')||$('review-btn')).before(button);updateOutboxBadge();
 }
 
@@ -2096,7 +2144,7 @@ function personRow(p, dms) {
       el("span", { class: "conv-top" }, el("span", { class: "conv-name person-name" }, p.label),
         last && el("span", { class: "conv-time" }, when(last.last_at))),
       p.email && el("span", { class: "person-email" }, p.email),
-      el("span", { class: "person-tags" }, el("span", { class: "kind-tag" }, "Person"), p.person && el("span", { class: "kind-tag", title: "Person ID: " + p.person }, "@" + p.person.slice(0, 8))),
+      el("span", { class: "person-tags" }, el("span", { class: "kind-tag", title: p.person ? "Person ID: " + p.person : undefined }, "Person")), // the raw ID stays in the person's details, not the list
       el("span", { class: "conv-bottom" },
         el("span", { class: "conv-last" }, last ? collapsedText(last.last) || "No messages yet" : "No DM yet"),
         p.state === "conflict" && el("span", { class: "conv-flag danger" }, "Frozen"),
@@ -2896,9 +2944,9 @@ function dmMsg(m, t, prev) {
         m.job_detail && !acts.includes("resolve") && m.exec?.state !== "needs_human" && (acts.includes("cancel") && nativeActivity(m.job_detail) || el("p", {class:"hint"}, m.job_detail)),
         el("div", { class: "acts" }, acts.map((a, i) => actionButton(a, m, t, i === 0)))),
       sharedWith.length > 0 && el("p", { class: "shared-note" }, "Shared with " + sharedWith.map((a) => agentName(a).replace(/^Your/, "your")).join(" and ")),
-      el("div", { class: "foot" }, reactionsRow(m, t.id), execLine(m, t), !held && !acts.length && (m.delivery||m.state_text) && el("span", {}, m.dir==="out"&&m.delivery?(deliveryText(m)):m.state_text),
-        !t.frozen && !dmVisitor(t) && !m.excerpt_pid && !m.deleted && el("button", { type: "button", class: "text-btn", onclick: () => { replyTo(m); $("body").focus(); } }, "Reply"),
-        !t.frozen&&!dmVisitor(t)&&!m.topic&&!m.topic_event&&!m.excerpt_pid&&!m.deleted&&el("button",{type:"button",class:"text-btn",onclick:async()=>{try{await api("/api/topic/create",{conv:t.id,peer:"",id:m.lid||m.id});topicSelections[t.id]=m.lid||m.id;await loadDM(false);}catch(e){announce(e.message);}}},"Make a topic"),
+      el("div", { class: "foot" }, reactionsRow(m, t.id), execLine(m, t), !held && !acts.length && (m.delivery||m.state_text) && el("span", {}, m.dir==="out"&&m.delivery?(deliveryText(m)):namedState(m.state_text,t.peer)),
+        !t.frozen && !dmVisitor(t) && !m.excerpt_pid && !m.deleted && el("button", { type: "button", class: "text-btn routine", onclick: () => { replyTo(m); $("body").focus(); } }, "Reply"),
+        !t.frozen&&!dmVisitor(t)&&!m.topic&&!m.topic_event&&!m.excerpt_pid&&!m.deleted&&el("button",{type:"button",class:"text-btn routine",onclick:async()=>{try{await api("/api/topic/create",{conv:t.id,peer:"",id:m.lid||m.id});topicSelections[t.id]=m.lid||m.id;await loadDM(false);}catch(e){announce(e.message);}}},"Make a topic"),
         reminderLine(m),
         storageSendActions(m, t.id),
         dmDetails(m),
@@ -4252,6 +4300,7 @@ function editOutcome(m) {
     steered: "Edit reached the running agent",
     answered: "Agent replied to the edit",
     failed: "Edit could not be applied to the agent’s work",
+    unconfirmed: "Couldn’t confirm whether the agent received the edit",
   }[m.edit_execution];
   return typeof text === "string" ? el("span", { class: "edited", role: "status" }, " · " + text) : null;
 }
@@ -4347,6 +4396,9 @@ function messageMenu(m, conv, bubble) {
   if (canDo(m, "edit")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; editInPlace(m, conv, bubble); } }, "Edit"));
   if (canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
   if (!items.length) return null;
+  // A hold opens this menu on a phone instead of the browser's own, so it offers Copy text, as Comic's sheet does.
+  const text = decodeMentions(shownText(m)).text;
+  if (text) items.unshift(el("button", { type: "button", onclick: async (e) => { e.currentTarget.closest("details").open = false; try { if (currentHost.android?.copyText) await currentHost.android.copyText(text); else await navigator.clipboard.writeText(text); announce("Text copied."); } catch { announce("Could not copy the text."); } } }, "Copy text"));
   return el("details", { class: "msg-menu" }, el("summary", { "aria-label": "Message actions", title: "Message actions" }, "⋯"), el("div", { class: "menu-items" }, items));
 }
 
@@ -4741,7 +4793,7 @@ function renderMsg(m, byId, prev, t) {
     panel = el("div", { class: "working" }, el("span", {}, m.state_text), nativeActivity(m.detail), actionButton("cancel", m, t, false));
   }
 
-  const footText = !needs && !working ? deviceSendText(m) : "";
+  const footText = !needs && !working ? namedState(deviceSendText(m), t?.peer) : "";
   const waiting = m.next && m.next.startsWith("Waiting on") ? m.next : "";
   const parts = [execLine(m, t), waiting && el("span", { class: "waiting" }, waiting), footText && el("span", {}, footText), storageSendActions(m, ""), reminderLine(m), details(m)]
     .filter(Boolean).flatMap((p, i) => i ? [el("span", { class: "sep", "aria-hidden": "true" }, "·"), p] : [p]);
@@ -6281,6 +6333,54 @@ function start() {
   });
   $("nav-chats").addEventListener("click", () => selectSection("chats"));
   $("nav-people").addEventListener("click", () => selectSection("people"));
+  // Phones (owner decision 2026-12-04): no "⋯" beside each message. A 200 ms
+  // touch hold (as in Comic) or the context menu opens the message's actions;
+  // the summary stays in the tab order and shows when it has focus. An open
+  // menu closes on Escape, a press outside it, or focus moving elsewhere.
+  {
+    const on = { signal: abort.signal };
+    const keyOf = (target) => {
+      const msg = target.closest?.(".msg");
+      if (!msg || target.closest("a[href], button, summary, input, textarea, select, .edit-box, .react-pick")) return null;
+      return msg.id && msg.querySelector(":scope .foot > .msg-menu") ? msg.id : null;
+    };
+    // The message may have been redrawn during the hold: find its current menu.
+    const menuAt = (id) => root.querySelector("#" + CSS.escape(id))?.querySelector(":scope .foot > .msg-menu") || null;
+    const menuOf = (target) => { const id = keyOf(target); return id == null ? null : menuAt(id); };
+    const closeOthers = (keep) => { for (const d of root.querySelectorAll(".msg-menu[open]")) if (d !== keep && !d.contains(keep)) d.open = false; };
+    const openMenu = (d) => { closeOthers(d); d.open = true; d.querySelector(".menu-items button")?.focus({ preventScroll: true }); };
+    const msgKey = (t) => t.closest?.(".msg")?.id || null;
+    const hold = holdGesture({ resolve: menuAt, show: (d) => { closeOthers(d); if (!d.open) navigator.vibrate?.(8); d.open = true; }, hide: (d) => { d.open = false; },
+      focus: (d) => d.querySelector(".menu-items button")?.focus({ preventScroll: true }), schedule: setTimeout, cancel: (timer) => { globalThis.clearTimeout(timer); timers.delete(timer); } });
+    root.addEventListener("pointerdown", (e) => { if (!e.isPrimary) return; closeOthers(e.target); hold.down(e, e.pointerType === "touch" ? keyOf(e.target) : null); }, on);
+    // The finger may leave the skin (or a redraw remove what it touched): its end is watched on the window.
+    const win = root.ownerDocument.defaultView, capture = { capture: true, signal: abort.signal };
+    win.addEventListener("pointermove", (e) => hold.move(e), capture);
+    win.addEventListener("pointerup", (e) => hold.up(e), capture);
+    win.addEventListener("pointercancel", (e) => hold.cancelled(e), capture);
+    // Focus leaving the held message cancels its hold. Where focus goes is relatedTarget when the
+    // browser names it (Tab to Copy text: native focus has not landed yet). Without one, it is read
+    // once the running script ends: a redraw that removes the focused control and refocuses its
+    // replacement in the same message has not left it.
+    root.addEventListener("focusout", (e) => {
+      const from = msgKey(e.target);
+      if (from == null) return;
+      if (e.relatedTarget) hold.left(from, msgKey(e.relatedTarget));
+      else queueMicrotask(() => { const now = root.getRootNode().activeElement; hold.left(from, now ? msgKey(now) : null); });
+    }, on);
+    root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, capture);
+    root.addEventListener("contextmenu", (e) => {
+      const d = menuOf(e.target);
+      if (!d || !matchMedia("(pointer: coarse)").matches) return;
+      e.preventDefault(); if (!hold.active() && !d.open) openMenu(d);
+    }, on);
+    root.addEventListener("keydown", (e) => {
+      const d = e.key === "Escape" && e.target.closest?.(".msg-menu[open]");
+      if (d) { e.preventDefault(); d.open = false; d.querySelector("summary").focus(); }
+    }, on);
+    // A finger still down owns its menu; after the lift, focus landing in the held message is not focus moving away.
+    root.addEventListener("focusin", (e) => { if (!hold.keeps(msgKey(e.target))) closeOthers(e.target); }, on);
+  }
   // MEL-824: the active Chats or People item hides/shows the desktop list column
   // (a capture listener on the rail, so it runs before the handlers above).
   const listColumn = listPanel({ grid: root.querySelector(".console-layout"), side: root.querySelector(".side"), toggles: [$("nav-chats"), $("nav-people")], reveals: [$("review-btn")], shows: [$("review")],

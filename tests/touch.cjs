@@ -13,6 +13,40 @@ const check=(ok,msg)=>{if(!ok)result.failures.push(msg);};
 // tap: the control is visible, 44px or more both ways, on top at its centre, then touched.
 // A view may redraw under the finger (a pushed change); the same control is
 // then found again, never a different one.
+// hold: a real touch press held for 400 ms (Chromium touch events, as a finger sends them),
+// scrolled into view first like tap(), and only where the element is on top at that point.
+// The target is keyed by its stable message id, so a redraw before the press finds that same
+// message again (as tap() retries). The press waits for a quiet fixture: no pushed change from the
+// daemon for 6 s (each one refetches and redraws the whole chat) and the message the same node for 1 s.
+// After browser-provider.cjs adds a device, the daemon sends a burst of history changes ("h"), under
+// 3.5 s apart, until it ends; 6 s without one means the burst is over. The clock bounds the wait (180 s).
+// One press only: a redraw that replaces the held message during the press is reported, not retried.
+// during(), when given, runs while the finger is still down after the 200 ms deadline.
+const pushes=[]; // pushed changes (EventSource messages) the page received, with their arrival time
+async function steady(loc,label){
+ const end=Date.now()+180000;
+ while(Date.now()<end){
+  const since=Date.now()-(pushes.at(-1)?.at||0);if(since<6000){await page.waitForTimeout(Math.min(6000-since,end-Date.now()));continue;}
+  const start=Date.now(),kept=await loc.evaluate(n=>new Promise(resolve=>{const scope=n.getRootNode();let done=false;const end=v=>{if(done)return;done=true;observer.disconnect();clearTimeout(timer);resolve(v);};
+   const observer=new MutationObserver(()=>{if(!n.isConnected)end(false);});observer.observe(scope,{childList:true,subtree:true});const timer=setTimeout(()=>end(n.isConnected),1000);}));
+  if(kept&&!pushes.some(p=>p.at>=start))return;
+ }
+ const t=Date.now();throw Error(label+': the chat kept being redrawn or pushed changes kept arriving; last pushes (ms ago): '+JSON.stringify(pushes.slice(-12).map(p=>(t-p.at)+' '+p.event+' '+p.data)));}
+async function hold(loc,label,during){let at;
+ for(let attempt=1;;attempt++){try{await steady(loc,label);await loc.scrollIntoViewIfNeeded();
+ at=await loc.evaluate(n=>{const root=n.getRootNode();if(!root.elementFromPoint)throw Error('detached by a redraw');const r=n.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+Math.min(r.height/2,20),top=root.elementFromPoint(x,y);return {x,y,hit:!!top&&(top===n||n.contains(top)),top:top?.outerHTML.slice(0,300)};});break;}
+  catch(e){if(attempt<3&&/not attached|detached/i.test(e.message)){await page.waitForTimeout(300);continue;}throw e;}} // a redraw before the press: the same message, found again by its id
+ if(!at.hit)throw Error(label+' is covered where it is held: '+at.top);
+ const held=await loc.elementHandle(),cdp=await page.context().newCDPSession(page),pressed=Date.now();
+ try{await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:at.x,y:at.y}]});if(during){await page.waitForTimeout(300);await during();}else await page.waitForTimeout(400);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}finally{await cdp.detach();}
+ check(await held.evaluate(n=>n.isConnected),label+': a redraw replaced the held message during the press (pushed changes meanwhile: '+JSON.stringify(pushes.filter(p=>p.at>=pressed).map(p=>p.event+' '+p.data))+')');await held.dispose();
+ result.taps.push(label+' (hold)');}
+// holdTab: with the trigger of the held message focused and its actions shown under a finger still
+// down, Tab moves to Copy text and the hold stays. One press: its actions must show on that press.
+async function holdTab(target,menu,open,trigger,msg){let s;await trigger.focus();
+ await hold(target,'Message actions, Tab inside',async()=>{const shown=await open.waitFor({timeout:3000}).then(()=>true,()=>false);if(shown){await trigger.focus();await page.keyboard.press('Tab');}
+  s={shown,...await menu.evaluate(d=>{const a=d.getRootNode().activeElement,first=d.querySelector('.menu-items button');return {open:d.open,first:first?.textContent,onFirst:a===first,active:a?a.tagName+'.'+a.className+' '+(a.textContent||'').slice(0,24):null};})};});
+ check(s.shown&&s.open&&s.first==='Copy text'&&s.onFirst,msg+': '+JSON.stringify(s));}
 async function tap(loc,label){
  for(let attempt=1;;attempt++){
   try{
@@ -65,6 +99,7 @@ async function backToChat(){const rungs=z().locator('.ladder .rung');await rungs
  if(history)console.log('Zoom fixture: DM history settled before browser launch (200)');
  browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM||undefined});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
+ {const net=await context.newCDPSession(page);await net.send('Network.enable');net.on('Network.eventSourceMessageReceived',e=>pushes.push({at:Date.now(),event:e.eventName,data:String(e.data).slice(0,80)}));}
  page.on('request',r=>{if(!reloadTracking)return;const pathname=new URL(r.url()).pathname;if(!pathname.startsWith('/api/'))return;const row={path:pathname,method:r.method(),started:Date.now()};reloadRequests.push(row);pendingReload.set(r,row);});
  page.on('response',r=>{const row=pendingReload.get(r.request());if(row)row.status=r.status();});
  const finishReload=(r,failed)=>{const row=pendingReload.get(r);if(row){row.durationMs=Date.now()-row.started;row.failed=failed;pendingReload.delete(r);}};
@@ -102,7 +137,13 @@ async function backToChat(){const rungs=z().locator('.ladder .rung');await rungs
   await tap(z().getByRole('button',{name:'Reply',exact:true}),'Reply');await page.locator('#dialog').getByText(/^Replying to:/).waitFor();await page.locator('#dialog-cancel').tap();await settled();
   await tap(z().locator('.mini-chat .mc.mine button.mc-bubble').last(),'Own message');await z().locator('.zoom-message').waitFor();await settled();
   await tap(z().locator('.zoom-message details.tech > summary'),'Details');
-  const menu=z().locator('.zoom-message .msg-menu > summary');if(await menu.count()){await tap(menu,'Message actions');await z().getByRole('button',{name:'Edit',exact:true}).waitFor();await menu.tap();}
+  /* Phones (owner decision 2026-12-04): no visible "⋯" in the message view; holding the message opens its actions, Escape closes them. */
+  const zmid=await z().locator('.zoom-message').first().getAttribute('data-mid'),held=z().locator('.zoom-message[data-mid="'+zmid+'"]').first();
+  const menu=held.locator(':scope > .msg-menu > summary');if(!await menu.count())throw Error('The Zoom message view has no message actions');check(await menu.evaluate(n=>{const r=n.getBoundingClientRect();return r.width<=1&&r.height<=1;}),'Phone hides the message view "⋯"');
+  /* Tab inside the held message (summary to Copy text) is not focus leaving it: the hold stays while the finger is down. */
+  await holdTab(held.locator(':scope > .body'),held.locator(':scope > .msg-menu'),held.locator(':scope > .msg-menu[open]'),menu,'Zoom: Tab from the held message\'s actions to Copy text keeps the hold, finger still down');
+  await page.keyboard.press('Escape');check(await z().locator('.zoom-message').count()>0,'Zoom: Escape closes only the message actions, not the message view');result.checks.push('Zoom phone message actions: Tab inside the held message keeps the hold');
+  await hold(held.locator(':scope > .body'),'Message actions');await z().getByRole('button',{name:'Edit',exact:true}).waitFor();await page.keyboard.press('Escape');check(!(await held.locator(':scope > .msg-menu').evaluate(d=>d.open)),'Escape closes the message actions');result.checks.push('Zoom phone message actions: hold opens, Escape closes');
   const rungs=z().locator('.ladder .rung');await tap(rungs.nth((await rungs.count())-2),'Ladder: back to the chat');await z().locator('.mini-chat').waitFor();await settled();
   /* Long history (v0.8.26 Android report): Write is in reach the moment a long chat opens and anywhere while its history scrolls, in a DM, never scrolled to; tapped where it is, it writes to that chat (and a Reply still quotes its message). */
   const longChat=async(name,label)=>{const content=z().locator('.zoom-layer:last-child .zoom-content'),write=z().getByRole('button',{name,exact:true});
@@ -168,8 +209,18 @@ async function backToChat(){const rungs=z().locator('.ladder .rung');await rungs
   await tap(theirs.locator('.react-pick > summary'),'Add a reaction');await theirs.locator('.react-grid').waitFor();await theirs.locator('.react-close').tap();
   await tap(theirs.getByRole('button',{name:'Remind me…',exact:true}),'Remind me');await page.locator('#dialog').waitFor();await page.locator('#dialog-cancel').tap();
   await tap(theirs.locator('details.tech > summary'),'Details');check(await theirs.locator('details.tech').evaluate(d=>d.open),'Details opens');
-  const mine=page.locator('#timeline .msg.out').last();
-  await tap(mine.locator('.msg-menu > summary'),'Message actions');await mine.getByRole('button',{name:'Edit',exact:true}).waitFor();await mine.locator('.msg-menu > summary').tap();
+  const mineID=await page.locator('#timeline .msg.out').last().getAttribute('id'),mine=page.locator('#timeline [id="'+mineID+'"]');
+  /* Phones (owner decision 2026-12-04): no visible "⋯" beside a message; holding the message opens its actions, and the summary stays focusable and shows on focus. */
+  const sum=mine.locator('.msg-menu > summary'),sumBox=async()=>sum.evaluate(n=>{const r=n.getBoundingClientRect();return Math.round(r.width)+'x'+Math.round(r.height);});
+  check(await sumBox()==='1x1','Phone hides the message "⋯": '+await sumBox());
+  await hold(mine.locator('.bubble'),'Message actions');await mine.getByRole('button',{name:'Edit',exact:true}).waitFor();check(await mine.locator('.msg-menu').evaluate(d=>d.open),'Holding a message opens its actions');
+  await page.locator('#composer textarea').first().focus();check(!(await mine.locator('.msg-menu').evaluate(d=>d.open)),'The composer taking focus closes the message actions');
+  await sum.focus();await page.keyboard.press('Enter');await mine.getByRole('button',{name:'Edit',exact:true}).waitFor();await page.keyboard.press('Escape');check(!(await mine.locator('.msg-menu').evaluate(d=>d.open))&&await sum.evaluate(n=>n.getRootNode().activeElement===n),'Escape closes the message actions and returns focus to them');result.checks.push('Phone message actions: hold opens, composer focus and Escape close, keyboard reaches them');
+  /* A touch phone keeps 44px controls; at keyboard height (390x480) messages must stay visible, as browser.cjs checks with a mouse. */
+  await page.locator('#composer textarea').first().focus();await page.setViewportSize({width:390,height:480});let tl=0;for(let i=0;i<20&&(tl=await page.locator('#timeline').evaluate(n=>n.clientHeight))<50;i++)await page.waitForTimeout(50);check(tl>=50,'390 touch keyboard: messages stay visible ('+tl+'px)');await page.setViewportSize({width:390,height:844});await page.waitForTimeout(300);
+  /* Tab inside the held message (summary to Copy text) is not focus leaving it: the hold stays while the finger is down. */
+  await holdTab(mine.locator('.bubble'),mine.locator('.msg-menu'),mine.locator('.msg-menu[open]'),sum,'Tab from the held message\'s actions to Copy text keeps the hold, finger still down');
+  await page.keyboard.press('Escape');result.checks.push('Phone message actions: Tab inside the held message keeps the hold');
   await tap(page.locator('.topics-bar').getByRole('button',{name:'New topic'}),'New topic');check(await page.locator('.topics-bar').getByRole('button',{name:'New topic'}).getAttribute('aria-pressed')==='true','New topic shows as chosen');
   await tap(page.locator('.topics-bar').getByRole('button',{name:/^Main/}),'Main');
   // Phone: the header chips are hidden; Conversation details holds Mute and Project space.

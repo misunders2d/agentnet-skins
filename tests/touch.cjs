@@ -116,9 +116,9 @@ async function backToChat(){const rungs=z().locator('.ladder .rung');await rungs
   /* Phones (owner decision 2026-12-04): no visible "⋯" in the message view; holding the message opens its actions, Escape closes them. */
   const menu=z().locator('.zoom-message > .msg-menu > summary');if(!await menu.count())throw Error('The Zoom message view has no message actions');check(await menu.evaluate(n=>{const r=n.getBoundingClientRect();return r.width<=1&&r.height<=1;}),'Phone hides the message view "⋯"');
   /* Tab inside the held message (summary to Copy text) is not focus leaving it: the hold stays while the finger is down. */
-  await menu.focus();await hold(z().locator('.zoom-message > .body').first(),'Message actions, Tab inside',async()=>{await page.keyboard.press('Tab');
+  await menu.focus();await hold(z().locator('.zoom-message > .body').first(),'Message actions, Tab inside',async()=>{const shown=await z().locator('.zoom-message > .msg-menu[open]').waitFor({timeout:3000}).then(()=>true,()=>false);if(shown){await menu.focus();await page.keyboard.press('Tab');}
    const s=await z().locator('.zoom-message > .msg-menu').evaluate(d=>{const a=d.getRootNode().activeElement,first=d.querySelector('.menu-items button');return {open:d.open,first:first?.textContent,onFirst:a===first,active:a?a.tagName+'.'+a.className+' '+(a.textContent||'').slice(0,24):null};});
-   check(s.open&&s.first==='Copy text'&&s.onFirst,'Zoom: Tab from the held message\'s actions to Copy text keeps the hold, finger still down: '+JSON.stringify(s));});
+   check(shown&&s.open&&s.first==='Copy text'&&s.onFirst,'Zoom: Tab from the held message\'s actions to Copy text keeps the hold, finger still down: '+JSON.stringify({shown,...s}));});
   await page.keyboard.press('Escape');check(await z().locator('.zoom-message').count()>0,'Zoom: Escape closes only the message actions, not the message view');result.checks.push('Zoom phone message actions: Tab inside the held message keeps the hold');
   await hold(z().locator('.zoom-message > .body').first(),'Message actions');await z().getByRole('button',{name:'Edit',exact:true}).waitFor();await page.keyboard.press('Escape');check(!(await z().locator('.zoom-message > .msg-menu').evaluate(d=>d.open)),'Escape closes the message actions');result.checks.push('Zoom phone message actions: hold opens, Escape closes');
   const rungs=z().locator('.ladder .rung');await tap(rungs.nth((await rungs.count())-2),'Ladder: back to the chat');await z().locator('.mini-chat').waitFor();await settled();
@@ -196,9 +196,9 @@ async function backToChat(){const rungs=z().locator('.ladder .rung');await rungs
   /* A touch phone keeps 44px controls; at keyboard height (390x480) messages must stay visible, as browser.cjs checks with a mouse. */
   await page.locator('#composer textarea').first().focus();await page.setViewportSize({width:390,height:480});let tl=0;for(let i=0;i<20&&(tl=await page.locator('#timeline').evaluate(n=>n.clientHeight))<50;i++)await page.waitForTimeout(50);check(tl>=50,'390 touch keyboard: messages stay visible ('+tl+'px)');await page.setViewportSize({width:390,height:844});await page.waitForTimeout(300);
   /* Tab inside the held message (summary to Copy text) is not focus leaving it: the hold stays while the finger is down. */
-  await sum.focus();await hold(mine.locator('.bubble'),'Message actions, Tab inside',async()=>{await page.keyboard.press('Tab');
+  await sum.focus();await hold(mine.locator('.bubble'),'Message actions, Tab inside',async()=>{const shown=await mine.locator('.msg-menu[open]').waitFor({timeout:3000}).then(()=>true,()=>false);if(shown){await sum.focus();await page.keyboard.press('Tab');}
    const s=await mine.locator('.msg-menu').evaluate(d=>{const a=d.getRootNode().activeElement,first=d.querySelector('.menu-items button');return {open:d.open,first:first?.textContent,onFirst:a===first,active:a?a.tagName+'.'+a.className+' '+(a.textContent||'').slice(0,24):null};});
-   check(s.open&&s.first==='Copy text'&&s.onFirst,'Tab from the held message\'s actions to Copy text keeps the hold, finger still down: '+JSON.stringify(s));});
+   check(shown&&s.open&&s.first==='Copy text'&&s.onFirst,'Tab from the held message\'s actions to Copy text keeps the hold, finger still down: '+JSON.stringify({shown,...s}));});
   await page.keyboard.press('Escape');result.checks.push('Phone message actions: Tab inside the held message keeps the hold');
   await tap(page.locator('.topics-bar').getByRole('button',{name:'New topic'}),'New topic');check(await page.locator('.topics-bar').getByRole('button',{name:'New topic'}).getAttribute('aria-pressed')==='true','New topic shows as chosen');
   await tap(page.locator('.topics-bar').getByRole('button',{name:/^Main/}),'Main');

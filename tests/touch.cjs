@@ -17,13 +17,16 @@ const check=(ok,msg)=>{if(!ok)result.failures.push(msg);};
 // scrolled into view first like tap(), and only where the element is on top at that point.
 // The target is keyed by its stable message id, so a redraw before the press finds that same
 // message again (as tap() retries). The press waits for a quiet fixture: no pushed change from the
-// daemon for 1.5 s (each one refetches and redraws the chat) and the message the same node for 1 s.
+// daemon for 6 s (each one refetches and redraws the whole chat) and the message the same node for 1 s.
+// After browser-provider.cjs adds a device, the daemon sends a burst of history changes ("h"), under
+// 3.5 s apart, until it ends; 6 s without one means the burst is over. The clock bounds the wait (180 s).
 // One press only: a redraw that replaces the held message during the press is reported, not retried.
 // during(), when given, runs while the finger is still down after the 200 ms deadline.
 const pushes=[]; // pushed changes (EventSource messages) the page received, with their arrival time
 async function steady(loc,label){
- for(let attempt=1;attempt<=20;attempt++){
-  const since=Date.now()-(pushes.at(-1)?.at||0);if(since<1500){await page.waitForTimeout(1500-since);continue;}
+ const end=Date.now()+180000;
+ while(Date.now()<end){
+  const since=Date.now()-(pushes.at(-1)?.at||0);if(since<6000){await page.waitForTimeout(Math.min(6000-since,end-Date.now()));continue;}
   const start=Date.now(),kept=await loc.evaluate(n=>new Promise(resolve=>{const scope=n.getRootNode();let done=false;const end=v=>{if(done)return;done=true;observer.disconnect();clearTimeout(timer);resolve(v);};
    const observer=new MutationObserver(()=>{if(!n.isConnected)end(false);});observer.observe(scope,{childList:true,subtree:true});const timer=setTimeout(()=>end(n.isConnected),1000);}));
   if(kept&&!pushes.some(p=>p.at>=start))return;

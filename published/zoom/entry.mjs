@@ -6436,7 +6436,8 @@ function start() {
     if (e.key === "Enter") { const first = $("conv-list").querySelector(".result"); if (first) first.click(); }
   });
   on(root, "keydown", (e) => {
-    if (!$("dialog").open && !$("settings").open && !root.querySelector(".file-viewer[open]") && $("review").hidden && Zoom.onKey(e)) { e.preventDefault(); return; }
+    // An Escape a message menu already took closes only that menu, not the message view.
+    if (!e.defaultPrevented && !$("dialog").open && !$("settings").open && !root.querySelector(".file-viewer[open]") && $("review").hidden && Zoom.onKey(e)) { e.preventDefault(); return; }
     if (e.key === "Escape" && !$("review").hidden) { toggleReview(false); $("review-btn").focus(); return; }
     if (e.key === "/" && !$("settings").open && !$("dialog").open && !$("routing-settings").open && !e.target.closest("input, textarea, select")) {
       e.preventDefault();

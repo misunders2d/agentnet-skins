@@ -1,13 +1,40 @@
 name: Skin compatibility
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch: # a branch with no PR yet
 permissions:
   contents: read
+concurrency:
+  # A newer push to the same PR or ref cancels the stale run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
+    name: test (${{ matrix.shard }})
     runs-on: ubuntu-24.04 # Playwright 1.58 has no browser for ubuntu-latest (26.04)
     timeout-minutes: 20
+    env:
+      AGENTNET_NOTIFY: "off"
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each job builds its own dist, world and evidence directory.
+        # World shards: classic and zoom run only their own skin; holonet runs
+        # every other skin (holonet, overlays, scaffolds qa-orbit and
+        # qa-overlay, and any skin added later) plus the collection-wide
+        # gallery acceptance. check runs lint, manifests and the node tests once.
+        include:
+          - shard: check
+            check: true
+          - shard: classic
+            only: classic
+          - shard: zoom
+            only: zoom
+          - shard: holonet
+            except: classic,zoom
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,10 +44,26 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: 1.26.8
-          cache: false
+          cache: true
+          # No go.sum here: the pinned AgentNet commit decides the Go inputs.
+          cache-dependency-path: upstream.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm test
+      - name: Export Chromium for the node tests
+        run: |
+          chromium="$(node -p "require('playwright').chromium.executablePath()")"
+          test -x "$chromium"
+          echo "AGENTNET_CHROMIUM=$chromium" >> "$GITHUB_ENV"
+      - run: npm run build
+      - if: matrix.check
+        run: npm run check
+      - if: '!matrix.check'
+        run: node scripts/test.mjs
         env:
-          AGENTNET_NOTIFY: "off"
+          AGENTNET_SKINS_ONLY: ${{ matrix.only }}
+          AGENTNET_SKINS_EXCEPT: ${{ matrix.except }}
       # No upload-artifact: screenshots, logs and fixture data stay private.

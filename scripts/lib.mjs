@@ -188,3 +188,18 @@ export function buildRenamedCopy(id,alias,name,work){
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
  return path.join(root,'dist',alias);
 }
+// CI shards for `node scripts/test.mjs --shard ID`, each on its own runner with
+// its own dist, world and evidence. A dedicated shard runs only that skin;
+// `rest` runs every other skin plus the collection-wide checks (scaffolds,
+// overlay reproducibility, gallery acceptance), so a newly added skin is never
+// left out. Only an explicit argument narrows a run: no argument, everything.
+export const dedicatedShards=['classic','zoom'];
+export function shardSelection(argv,skins){
+ if(!argv.length)return {collection:skins,shared:true,sharded:false};
+ if(argv.length!==2||argv[0]!=='--shard')throw Error('Usage: node scripts/test.mjs [--shard '+[...dedicatedShards,'rest'].join('|')+']');
+ const shard=argv[1];
+ if(shard==='rest')return {collection:skins.filter(id=>!dedicatedShards.includes(id)),shared:true,sharded:true};
+ if(!dedicatedShards.includes(shard))throw Error('Unknown shard: '+shard);
+ if(!skins.includes(shard))throw Error('Dedicated shard names no skin in the collection: '+shard);
+ return {collection:[shard],shared:false,sharded:true};
+}

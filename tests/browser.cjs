@@ -84,6 +84,21 @@ const ui=family==='zoom'?zoom:classic;
     if(new URL(url,location.href).pathname.endsWith('/events'))changeStream=this;
    }
   };
+  // The explicit opening is the /api/dm GET a click starts. Tag it, so a
+  // background read of the same DM (the reload restores the last open DM, and
+  // every change, typing or presence event re-reads it) is never taken for it.
+  let clicked = false;
+  addEventListener('click', () => { clicked = true; setTimeout(() => { clicked = false; }, 0); }, true);
+  const nativeFetch = window.fetch;
+  window.fetch = function(input, init) {
+   if (clicked && new URL(input instanceof Request ? input.url : String(input), location.href).pathname.endsWith('/api/dm')) {
+    clicked = false;
+    const headers = new Headers(init?.headers);
+    headers.set('x-fixture-opening', '1');
+    init = {...init, headers};
+   }
+   return nativeFetch.call(this, input, init);
+  };
  });
  const shot=async(name)=>{const f=path.join(evidence,'screenshots',m.id+'-'+name+'.png');await page.screenshot({path:f});result.screenshots.push(f);};
  const mounted=()=>page.locator(rootClass).waitFor();
@@ -119,8 +134,9 @@ const ui=family==='zoom'?zoom:classic;
    const first=new Promise(r=>firstStart=r),second=new Promise(r=>secondStart=r),done1=new Promise(r=>firstDone=r),done2=new Promise(r=>secondDone=r),hold1=new Promise(r=>releaseFirst=r),hold2=new Promise(r=>releaseSecond=r);
    const hold=async route=>{
     if(new URL(route.request().url()).searchParams.get('id')!==seed.dm_vitalii)return route.continue();
-    const opens = !opening;
-    opening = true;
+    // Only the click's own GET is the opening; earlier background reads pass.
+    const opens = !opening && route.request().headers()['x-fixture-opening']==='1';
+    if (opens) opening = true;
     const response = await route.fetch();
     // Allow incidental refreshes through. The winning response must contain this push's message.
     const hasPush = !opens && !winning && response.ok() && (await response.json()).messages?.some(message=>message.body===sentBody);

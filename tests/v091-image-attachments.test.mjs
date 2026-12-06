@@ -39,7 +39,10 @@ test('standalone image chips stay compact and open exact original files', {skip:
     },skin);
     const chips=page.locator('.files');assert.deepEqual(await chips.locator('.file-name').allTextContents(),['first-phone-original.png','second-phone-original-with-a-long-filename.png','failed.png']);
     assert.equal(await page.locator('.file-preview').count(),0);assert.deepEqual(await page.evaluate(()=>images.reads),[],'no image fetch or decode until Open');
-    const box=await chips.boundingBox();assert(box.height<260&&box.x>=0&&box.x+box.width<=width+1,'compact chips fit the viewport: '+JSON.stringify(box));
+    // Compact: no part of any chip is taller than its own name/size block (a picture
+    // preview would be), whatever the font wraps; and the chips fit the viewport.
+    const box=await chips.boundingBox(),tallest=await chips.evaluate(f=>[...f.querySelectorAll(':scope>.file')].map(c=>{const text=c.querySelector('.file-text').getBoundingClientRect().height;return Math.max(...[...c.children].map(k=>k.getBoundingClientRect().height))-text;}));
+    assert(tallest.every(d=>d<=0.5)&&box.x>=0&&box.x+box.width<=width+1&&box.y>=0&&box.y+box.height<=844,'compact chips fit the viewport: '+JSON.stringify({box,tallerThanText:tallest}));
     for(const [n,name]of ['first-phone-original.png','second-phone-original-with-a-long-filename.png'].entries()){
      const open=page.locator('[data-file-open$=":'+(2+n*3)+'"]');await open.focus();await page.keyboard.press('Enter');const viewer=page.getByRole('dialog',{name,exact:true,includeHidden:true});try{await viewer.waitFor();}catch(e){console.error('IMAGE_MODAL_DISCRIMINATOR',await page.evaluate(()=>({reads:images.reads,urls:window.urls,errors:images.errors,html:imageApp.innerHTML.slice(-5000)})),errors);throw e;}
      const im=viewer.getByRole('img',{name,exact:true});await im.evaluate(i=>i.decode());assert.deepEqual(await im.evaluate(i=>[i.naturalWidth,i.naturalHeight]),[1080,2400]);

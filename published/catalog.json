@@ -7,12 +7,12 @@
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
       "version": "1.12.0",
       "api": 1,
-      "agentnet": "v0.11.19",
-      "digest": "f41ae084539a5170c7d0be1cb77f7cc40dd34e65e9cb7a586cb81e6d37d0a04a",
+      "agentnet": "v0.11.20",
+      "digest": "be0fb5139ef5ad5f6cdac29e53f5ef75101a10d0e8d3e7477aeba8cdfc68fc83",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "342e21cf7a7c8f20c847122d3d0bb5e7f1349ae6b1268be4f6a58ae61c24cdad",
+          "sha256": "2980720686f7197003406bde9afe7926fc9daae5c49a52213dbc8cffca243592",
           "size": 884
         },
         {
@@ -27,7 +27,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "eb0b002924c37d271092c8f2f3f37c1358687dc6ed71625aa87b514c04b1a099",
+          "sha256": "ee623ea81ff8ac6a25058bc626af2c010347ba284821ba735a8ec82c489be697",
           "size": 900
         },
         {
@@ -209,12 +209,12 @@
       "description": "A starship comms console for AgentNet: command navigation across the top, a framed transmission display, a crew panel and a command dock for writing. A brief scanner sweep and split shutters mark what you open, and both stay still when your device asks for less motion. Every chat, topic, agent and setting is still there.",
       "version": "1.12.0",
       "api": 1,
-      "agentnet": "v0.11.19",
-      "digest": "60d1263b35bb9cc1d0e60dde1ea654f6d956e8ec035cfcfaba9592ec1a8a9235",
+      "agentnet": "v0.11.20",
+      "digest": "06f087697bf6e62e921fd9335db0a502c01c140d32386e094a47630382e6852a",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "73cb5dc701484c254c28aac7432a6505b4b032fb6b63d65dc28ff62f1c938ee0",
+          "sha256": "ac574f66520ec3f2f5868948c221368eb64b1e69fbb9f65fe3508213d9b34b1d",
           "size": 846
         },
         {
@@ -229,7 +229,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "40a508c04d03e9ff5289492d53deb50934c616c3a1f584b35686444788b5e187",
+          "sha256": "587247bebf8cae4c308c5beb44b355b43239b98b6b97407ae9f13eaa8794c32b",
           "size": 862
         },
         {
@@ -406,12 +406,12 @@
       "description": "A 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, every topic opens with a chapter card, requests for your OK arrive as a glowing case, and your agents wear costumes. Everything Comic does, in a new look.",
       "version": "1.11.0",
       "api": 1,
-      "agentnet": "v0.11.19",
-      "digest": "b620458313ff5fb8341db959b8cc049e3e302121903667b1f41484fc8d453785",
+      "agentnet": "v0.11.20",
+      "digest": "f4f66e603f14481466286f6623891547c8e39f057fbbf20a09766f22bbb9d3f1",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "154504ab6b333040e63b8ec513dbdeaba774896491b629ad75bffee441c29359",
+          "sha256": "51716bf8c3ef53a7d88812207c5cdb55c036dafc5836f716eec91a9d35eba011",
           "size": 1435
         },
         {
@@ -593,12 +593,12 @@
       "description": "Move through your workspace by zooming in: everyone, then one person, then a conversation, then a single message with everything known about it. Esc steps back out. You write in a focused dialog, and every chat, topic, agent and setting is still there.",
       "version": "1.12.0",
       "api": 1,
-      "agentnet": "v0.11.19",
-      "digest": "4648372748d89dd9a9572a289229f50ddea34033f6d32c02d153fd430da2bdeb",
+      "agentnet": "v0.11.20",
+      "digest": "e3b8518d0843d88f9fb31985803cb429752d5ca159624d52b8f5dd23c0b8a982",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "44a8cedc6ba829a277bdb4c9e91670efcefcc3655ee2276b4c5c4e53d7c1f831",
+          "sha256": "5032951819b46c92ca53f6b4d8847e7d4600391e307be929f74defb96babfd18",
           "size": 878
         },
         {
@@ -613,7 +613,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "072a8857718d63829676a7a477abf880b94dc50c2d31cb47fde1b4186a829a6d",
+          "sha256": "ce5d4ee4ae3ce59c9c7b41639457593ffc474f1849fa317209fb9cad6a6efb2b",
           "size": 894
         },
         {

@@ -17,9 +17,10 @@ for(const s of skins){
   if(script==='motion.cjs'&&!motionFamilies.includes(s.family)){summary[s.id][script]='not applicable (no action-linked motion)';console.log('SKIP '+s.id+' motion.cjs: '+s.family+' has no action-linked motion; not counted as a pass');continue;}
   const env={...process.env,AGENTNET_SKIN_PACKAGE:pkg,AGENTNET_SKIN_FAMILY:s.family,AGENTNET_SCREENSHOTS:screenshots,AGENTNET_CLASSIC_EVIDENCE:evidence};
   const x=spawnSync(process.execPath,[path.join(root,'tests',script),...args],{env,encoding:'utf8'});
-  fs.writeFileSync(path.join(evidence,s.id+'-'+script+'.txt'),x.stdout+'\n'+x.stderr,{mode:0o600});
+  fs.writeFileSync(path.join(evidence,s.id+'-'+script+'.txt'),(x.stdout||'')+'\n'+(x.stderr||''),{mode:0o600});
   const label=pkg===s.package?'PASS':'PASS (as '+path.basename(pkg)+')';
-  if(x.status){console.error(x.stdout,x.stderr);failed=true;summary[s.id][script]='FAIL';}else{console.log(x.stdout.trim());summary[s.id][script]=label;}
+  // A signal or spawn error leaves status null: only exit code 0 passes.
+  if(x.status!==0){console.error(x.stdout||'',x.stderr||'','FAIL '+s.id+' '+script+': status '+x.status+(x.signal?', signal '+x.signal:'')+(x.error?', error '+x.error.message:''));failed=true;summary[s.id][script]='FAIL';}else{console.log(x.stdout.trim());summary[s.id][script]=label;}
  }
 }
 fs.writeFileSync(path.join(evidence,'world-summary.json'),JSON.stringify(summary,null,1),{mode:0o600});

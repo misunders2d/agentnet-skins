@@ -22,19 +22,18 @@ jobs:
       fail-fast: false
       matrix:
         # Each job builds its own dist, world and evidence directory.
-        # World shards: classic and zoom run only their own skin; holonet runs
-        # every other skin (holonet, overlays, scaffolds qa-orbit and
-        # qa-overlay, and any skin added later) plus the collection-wide
-        # gallery acceptance. check runs lint, manifests and the node tests once.
+        # World shards (`node scripts/test.mjs --shard ID`, lib.mjs
+        # shardSelection): classic and zoom run only their own skin; rest runs
+        # every other skin (holonet, overlays, scaffolds and any skin added
+        # later) plus the collection-wide gallery acceptance. check runs lint,
+        # manifests and the node tests once. tests/shard-selection.test.mjs
+        # keeps this list equal to the script's dedicated shards plus rest.
         include:
           - shard: check
             check: true
           - shard: classic
-            only: classic
           - shard: zoom
-            only: zoom
-          - shard: holonet
-            except: classic,zoom
+          - shard: rest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -53,17 +52,9 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Export Chromium for the node tests
-        run: |
-          chromium="$(node -p "require('playwright').chromium.executablePath()")"
-          test -x "$chromium"
-          echo "AGENTNET_CHROMIUM=$chromium" >> "$GITHUB_ENV"
       - run: npm run build
       - if: matrix.check
         run: npm run check
       - if: '!matrix.check'
-        run: node scripts/test.mjs
-        env:
-          AGENTNET_SKINS_ONLY: ${{ matrix.only }}
-          AGENTNET_SKINS_EXCEPT: ${{ matrix.except }}
+        run: node scripts/test.mjs --shard "${{ matrix.shard }}"
       # No upload-artifact: screenshots, logs and fixture data stay private.

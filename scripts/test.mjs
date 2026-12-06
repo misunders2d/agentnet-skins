@@ -1,15 +1,6 @@
-import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import {spawn,spawnSync} from 'node:child_process';import {browserEnvironment} from './browser.mjs';import {root,listSkins,isOverlay,fixtureSkinId,manifestAt,pin as readPin,upstream,run,agentnetBinary,pinnedReservedIds,buildRenamedCopy} from './lib.mjs';
-// CI shards (each on its own runner with its own dist, world and evidence):
-// AGENTNET_SKINS_ONLY=a,b runs these collection skins only; AGENTNET_SKINS_EXCEPT=a,b
-// runs every other skin plus the collection-wide checks (scaffolds, overlay
-// reproducibility, gallery acceptance), so a newly added skin is never left out.
-// Neither set: everything, as before.
-const idList=name=>(process.env[name]||'').split(',').map(s=>s.trim()).filter(Boolean);
-const only=idList('AGENTNET_SKINS_ONLY'),except=idList('AGENTNET_SKINS_EXCEPT');
-if(only.length&&except.length)throw Error('Set AGENTNET_SKINS_ONLY or AGENTNET_SKINS_EXCEPT, not both');
-for(const id of [...only,...except])if(!listSkins().includes(id))throw Error('Unknown skin in shard selection: '+id);
-const collection=listSkins().filter(id=>only.length?only.includes(id):!except.includes(id)),shared=!only.length,sharded=only.length>0||except.length>0;
-if(!collection.length&&!shared)throw Error('Shard selection names no skin');
+import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import {spawn,spawnSync} from 'node:child_process';import {checkedBrowserEnvironment} from './browser.mjs';import {root,listSkins,isOverlay,fixtureSkinId,manifestAt,pin as readPin,upstream,run,agentnetBinary,pinnedReservedIds,buildRenamedCopy,shardSelection} from './lib.mjs';
+// CI shards only (`--shard`, see shardSelection in lib.mjs); no argument runs everything.
+const {collection,shared,sharded}=shardSelection(process.argv.slice(2),listSkins());
 const pin=readPin(),up=upstream(),cache=path.join(root,'.cache');fs.mkdirSync(cache,{recursive:true,mode:0o700});
 const go=process.env.AGENTNET_GO||'go',bin=agentnetBinary();
 const evidence=fs.mkdtempSync(path.join(os.tmpdir(),'agentnet-skins-')),world=path.join(evidence,'world');fs.chmodSync(evidence,0o700);
@@ -46,7 +37,7 @@ const skins=[...collection,...(shared?[scaffoldId,overlayId]:[])].map(id=>{
 });
 const wrapper=path.join(evidence,'agentnet-fixture');
 fs.writeFileSync(wrapper,`#!/bin/sh\nset -eu\ntarget=""\nif [ "$1" = "--home" ] && [ "$3" = "daemon" ]; then target="$2/skins"; fi\nif [ "$1" = "hub" ] && [ "$2" = "serve" ] && [ "$3" = "--data" ]; then target="$4/skins"; fi\nif [ -n "$target" ]; then\n mkdir -p "$target"\n chmod 700 "$target"\n cp -R "${path.join(root,'dist')}/." "$target/"\n rm -f "$target/"*.SHA256SUMS "$target/"*.LICENSES.txt\n chmod -R go-rwx "$target"\nfi\nexec "${bin}" "$@"\n`,{mode:0o700});
-const browserEnv=browserEnvironment();
+const browserEnv=checkedBrowserEnvironment();
 console.log('Pinned upstream: '+pin.version+' '+pin.commit);console.log('Private evidence: '+evidence);
 const summary=Object.fromEntries(skins.map(s=>[s.id,{}]));let failed=false;
 // AgentNet's own generic contract check (internal/ui/testdata/skin_contract_check.cjs)

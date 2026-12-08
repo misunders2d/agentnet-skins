@@ -10,6 +10,9 @@ test('Zoom reveals the current pending send once, without moving other chats or 
  const start=source.indexOf('function startSend('),end=source.indexOf('\nfunction failSend(',start);
  const a=source.indexOf('  refresh() {',source.indexOf('const Zoom =')),b=source.indexOf('\n  // results is',a);
  assert(start>=0&&end>start&&a>=0&&b>a);
+ // startSend quotes through the production reply helpers; run their real source.
+ const markdown=fs.readFileSync(new URL('../skins/zoom/src/message-markdown.mjs',import.meta.url),'utf8'),declaration=name=>{const i=markdown.indexOf(name),j=name.startsWith('const ')?markdown.indexOf(';\n',i)+1:markdown.indexOf('\n}\n',i)+2;assert(i>=0&&j>i,'production declaration: '+name);return markdown.slice(i,j).replace(/^export /,'');};
+ const quoting=['const marker = ','const markerLine = ','export function samePickedQuote(','export function quotedBody('].map(declaration).join('\n');
  const send=source.slice(start,end),refresh=source.slice(a,b).trim().replace(/^refresh\(\)/,'function refresh()').replace(/,$/,'');
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  try{for(const width of [390,1440])for(const mode of ['thread','dm']){
@@ -26,6 +29,7 @@ test('Zoom reveals the current pending send once, without moving other chats or 
  const Zoom={generation:1,navigating:null,level:2,person:${mode==='dm'?"'person'":'null'},dm:'chat',peer:'peer',revealEnd:false,query:'',layer(){const layer=document.createElement('div');layer.className='zoom-layer';const content=document.createElement('div');content.className='zoom-content';for(const value of rows){const p=document.createElement('p');p.className='row';p.textContent=value;content.append(p)}layer.append(content);return layer}};
  ${refresh};Zoom.refresh=refresh;
  const sends={begin(key,m){if(key==='current'&&(!state.dm||m.topic==='one'))rows.push(m.body);Zoom.refresh()}};
+ ${quoting}
  ${send}
  const submit=(key='current',topic='one')=>startSend(key,$('body').value,[],null,null,view,'message',()=>{},'pending',topic);
  window.fixture={reset(count){rows.splice(0,rows.length,...Array.from({length:count},(_,i)=>'Earlier message '+i));Zoom.revealEnd=false;fill($('zoom'),Zoom.layer());const c=$('zoom').querySelector('.zoom-content');c.scrollTop=(c.scrollHeight-c.clientHeight)/2;$('body').value='Pending local message'},submit,refresh:()=>Zoom.refresh()};$('send').onclick=()=>submit();

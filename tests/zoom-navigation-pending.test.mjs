@@ -7,7 +7,7 @@ const env=browserEnvironment(),require=createRequire(import.meta.url),{chromium}
 const source=fs.readFileSync(process.env.AGENTNET_ZOOM_NAVIGATION_SOURCE||new URL('../skins/zoom/src/entry.mjs',import.meta.url),'utf8');
 const method=(a,b)=>{const start=source.indexOf(a,source.indexOf('const Zoom =')),end=source.indexOf(b,start);assert(start>=0&&end>start);return source.slice(start,end).trim().replace(/,$/,'')};
 const go=method('  async go(', '\n  out()').replace(/^async go\(/,'async function go(');
-const content=method('  content(views)', '\n  layer()').replace(/^content\(/,'function content(');
+const content=method('  content(views)', '\n  bindTimeline(').replace(/^content\(/,'function content(');
 const refresh=method('  refresh()', '\n  // results is').replace(/^refresh\(/,'function refresh(');
 test('Zoom replaces the old screen before held chat reads, with bound retry and cancellation',async()=>{
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});

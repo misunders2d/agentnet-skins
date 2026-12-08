@@ -8,6 +8,8 @@ import {pathToFileURL} from 'node:url';
 const root=process.env.AGENTNET_COLLECTION_CANDIDATE||path.resolve(import.meta.dirname,'..');
 for(const skin of ['classic','holonet','zoom']) {
  const source=fs.readFileSync(path.join(root,'skins',skin,'src/entry.mjs'),'utf8');
+ // syncVisibleRead mounts retained file slots through the production helper.
+ const {connectMessageFiles}=await import(pathToFileURL(path.join(root,'skins',skin,'src/choices.mjs')).href);
  const start=source.indexOf('function reportSeen() {'),end=source.indexOf('\n}',start)+2;
  const callback=source.slice(start,end);
  const helper=source.split('\n').find(line=>line.startsWith('const on = (target, kind, handler) =>'));
@@ -22,13 +24,13 @@ for(const skin of ['classic','holonet','zoom']) {
     super.addEventListener(type,event=>{try{handler(event);}catch(error){errors.push(error.message);}},options);
    }
    querySelector(){return null;}
-   querySelectorAll(){return [{id:'m-original-message',dataset:{mid:'original-message'}}];}
+   querySelectorAll(selector){return selector==='[data-message-file-slot]'?[]:[{id:'m-original-message',dataset:{mid:'original-message'}}];}
   }
   const old=new Timeline();let current=old;
   const document={visibilityState:'visible',hasFocus:()=>true,defaultView:{matchMedia:()=>({matches:false}),ResizeObserver:class{observe(){}disconnect(){}}}},host={};
   const state={dm:'original-dm',dmData:{id:'original-dm',messages:[{id:'original-message',dir:'in',kind:'message'}]},overview:{notify:{enabled:true}},seenReported:{}};
   state.readVisit={host,kind:'dm',id:'original-dm',scope:'exact',fresh:state.dmData,entering:false,loading:0,visible:new Set(),entry:new Map(),pending:new Set(),done:new Set(),landed:true,firstUnread:''};
-  const ctx={abort,$:id=>id==='zoom'?{hidden:false}:current,document,state,alive:true,currentHost:host,nativeVisible:true,visibleRead:null,videoFiles:new Map(),topicFresh:{},topicSelections:{},root:{ownerDocument:document,classList:{contains:()=>true},querySelector:()=>null,contains:()=>true},messageScrollRoot:()=>old,messageTopReserve:()=>0,viewReadyForRead:()=>true,dmVisitor:()=>false,refetch(){},api:(route,body)=>{calls.push({route,body:JSON.parse(JSON.stringify(body))});return Promise.resolve({});}};
+  const ctx={abort,connectMessageFiles,$:id=>id==='zoom'?{hidden:false}:current,document,state,alive:true,currentHost:host,nativeVisible:true,visibleRead:null,videoFiles:new Map(),topicFresh:{},topicSelections:{},root:{ownerDocument:document,classList:{contains:()=>true},querySelector:()=>null,contains:()=>true},messageScrollRoot:()=>old,messageTopReserve:()=>0,viewReadyForRead:()=>true,dmVisitor:()=>false,refetch(){},api:(route,body)=>{calls.push({route,body:JSON.parse(JSON.stringify(body))});return Promise.resolve({});}};
   const extract=name=>{const start=source.indexOf(name),lineEnd=source.indexOf('\n',start),end=source.slice(start,lineEnd).trimEnd().endsWith('}')?lineEnd:source.indexOf('\n}',start)+2;assert(start>=0&&end>start);return source.slice(start,end);};
   let extra='';
   if(skin!=='holonet'){

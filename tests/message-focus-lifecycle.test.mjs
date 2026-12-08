@@ -10,7 +10,8 @@ function fixture({deferOpen=true,fetchView=false}={}){
  let release;const gate=new Promise(r=>release=r),effects=[],requests=[],topics={},fresh={};
  const view={id:'original',messages:[{id:'target',kind:'message',dir:'in',topic:'original-topic',unread:true,attention:{rev:13,writer:'original-writer'}}]};
  const state={gen:1,dm:null,overview:{dms:[{id:'original'}]},dmData:fetchView?null:view};
- const ctx={alive:true,currentHost:{id:'original-host'},state,topicSelections:topics,topicFresh:fresh,
+ // startupPending is production's Android cold-start flag; this desktop host is past startup.
+ const ctx={alive:true,currentHost:{id:'original-host'},startupPending:false,state,topicSelections:topics,topicFresh:fresh,
   root:{classList:{contains:name=>name==='show-conv'},querySelector:()=>null},nativeVisible:true,document:{visibilityState:'visible',hasFocus:()=>true},$:()=>({hidden:true}),releaseVideos(){},
   openDM:(conv,view,readEntry,freshEntryView=false)=>{assert.equal(view.id,conv);state.dm=conv;state.dmData=view;const visit=ctx.enterReadVisit('dm',conv,readEntry);ctx.commitReadView(visit,view,'dm',freshEntryView);return deferOpen?gate:Promise.resolve();},
   renderDMBody:()=>{effects.push('render');return ctx.timeline.scrollHeight;},

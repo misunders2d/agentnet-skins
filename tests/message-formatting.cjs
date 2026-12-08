@@ -273,9 +273,11 @@ async function desktop() {
       const retry = preview().getByRole('button', { name: 'Retry', exact: true });
       await retry.waitFor();
       await retry.click();
-      const stored = preview().locator(zoom ? 'button.mc-bubble' : '.body-markdown');
-      await stored.waitFor();
-      messageID = await preview().getAttribute('id');
+      // A queued row may already render Markdown under the submission ID.
+      // Bind the rest of the test to the row that can actually be edited.
+      const stored = preview().filter({ has: zoom ? page.locator('button.mc-bubble')
+        : page.getByRole('button', { name: 'Edit', exact: true, includeHidden: true }) });
+      messageID = await stored.getAttribute('id');
       assert.deepEqual(sendGate.posts[1], sendGate.posts[0]);
       const draft = await openCompose();
       assert.equal(await draft.inputValue(), 'New *unsent* draft');

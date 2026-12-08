@@ -85,3 +85,21 @@ export function placeChoices(root,nodes) {
   for(const child of [...root.children])if(!keep.has(child))child.remove();
   nodes.forEach((node,i)=>{if(root.children[i]!==node)root.insertBefore(node,root.children[i]||null);});
 }
+
+const messageMarkup = new WeakMap();
+
+// Keep unchanged messages connected through background updates. Compare the
+// render before local changes such as opening a menu or editing text.
+export function placeMessageRows(root, nodes, sameView) {
+  const key = row => row.id || row.dataset.mid;
+  const previous = new Map(sameView ? Array.from(root.children, row => [key(row), row]) : []);
+  placeChoices(root, nodes.map(row => {
+    const id = key(row);
+    if (!id) return row;
+    const markup = messageMarkup.get(row) ?? row.outerHTML;
+    const old = previous.get(id);
+    if (old && messageMarkup.get(old) === markup) return old;
+    messageMarkup.set(row, markup);
+    return row;
+  }));
+}

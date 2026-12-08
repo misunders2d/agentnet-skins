@@ -11,6 +11,7 @@ import { reactionChoices, recordReaction, humanReactionOrder } from "./reaction-
 import {collectiveOptions, parseCollective, collectiveHref} from './collective-mentions.mjs';
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
+import { placeChoices, placeMessageRows } from "./choices.mjs";
 import { captureMessageSpoilers, messageMarkdown, restoreMessageSpoilers } from "./message-markdown.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { avatarPicture, openPictureEditor, pastePictures } from "./pictures.mjs";
@@ -6715,8 +6716,9 @@ const Zoom = {
     const surface = $("zoom"), focused = root.getRootNode().activeElement;
     const ownedFocus = !!focused && surface.contains(focused);
     const oldContent = surface.querySelector(".zoom-layer:last-child .zoom-content");
-    const edits = this.level === 3 && oldContent ? captureMessageEdits(oldContent) : [];
-    const spoilers = this.level === 3 && oldContent ? captureMessageSpoilers(oldContent, focused) : null;
+    const sameMessage = this.level === 3 && oldContent?.timelineHost === currentHost && oldContent.firstElementChild?.dataset.mid === this.msg;
+    const edits = sameMessage ? captureMessageEdits(oldContent) : [];
+    const spoilers = sameMessage ? captureMessageSpoilers(oldContent, focused) : null;
     const scroll = oldContent?.scrollTop || 0;
     const atEnd = oldContent && oldContent.scrollHeight - scroll - oldContent.clientHeight < 60;
     const expanded = [...surface.querySelectorAll(".zoom-layer:last-child details[open]")].map(d => d.dataset.person || d.dataset.keep).filter(Boolean);
@@ -6725,10 +6727,22 @@ const Zoom = {
     const typing = focused?.classList.contains("zoom-search");
     const selection = typing ? [focused.selectionStart, focused.selectionEnd] : null;
     retireVisibleRead();
-    fill(surface, this.layer());
+    const layer = this.layer(), next = layer.querySelector(".zoom-content");
+    const sameView = next.timelineKey && oldContent?.timelineHost === currentHost && oldContent.timelineKey === next.timelineKey;
+    const list = sameView && oldContent.querySelector(".mini-chat"), nextList = next.querySelector(".mini-chat");
+    if (sameView && (list && nextList || sameMessage && next.firstElementChild?.dataset.mid === this.msg)) {
+      if (list) {
+        placeMessageRows(list, [...nextList.children], true);
+        placeChoices(list.parentElement, Array.from(nextList.parentElement.children, node => node === nextList ? list : node));
+      } else {
+        placeMessageRows(oldContent, [...next.children], true);
+      }
+      oldContent.previousElementSibling.replaceWith(layer.firstElementChild);
+      watchChatHead(oldContent);
+    } else fill(surface, layer);
     if(entry&&currentDM&&!groupContextWaiting())visit.opening=null;
     const content = surface.querySelector(".zoom-content");
-    const editFocused = edits.length > 0 && restoreMessageEdits(edits, content, focused);
+    const editFocused = edits.length > 0 && restoreMessageEdits(edits.filter(({box}) => !content.contains(box)), content, focused);
     const spoilerFocused = spoilers && restoreMessageSpoilers(content, spoilers);
     for (const d of surface.querySelectorAll("details[data-person], details[data-keep]")) d.open = expanded.includes(d.dataset.person || d.dataset.keep);
     placeUnreadDivider(content,state.readVisit,state.dm?state.dmData:state.data,state.dm?"dm":"thread");
@@ -6739,7 +6753,7 @@ const Zoom = {
       const search = surface.querySelector(".zoom-search");
       search.focus({preventScroll: true});
       search.setSelectionRange(...selection);
-    } else if (ownedFocus && !editFocused && !spoilerFocused) {
+    } else if (ownedFocus && !focused.isConnected && !editFocused && !spoilerFocused) {
       const match = focusMenu ? surface.querySelector('details[data-keep="' + CSS.escape(focusMenu) + '"] > summary')
         : focusText && [...surface.querySelectorAll("button")].find(b => !b.disabled && b.textContent === focusText);
       if (match) match.focus({preventScroll: true}); else focusZoomLayer(surface);
@@ -6774,11 +6788,18 @@ const Zoom = {
     topicUI.show(this.level>=2&&!this.opening);
     prepareMediaRender(state.dm?state.dmData:state.data,state.dm?"dm":"thread");
     const content = el("div", { class: "zoom-content" }, this.content(views));
+    if (this.level >= 2 && !this.opening && !this.query.trim()) {
+      content.timelineHost = currentHost;
+      content.timelineKey = JSON.stringify([this.generation, this.level, state.dm, state.thread, topicSelections[state.dm], this.msg]);
+      const list = content.querySelector(".mini-chat");
+      if (list) placeMessageRows(list, [...list.children], false);
+      else if (content.firstElementChild?.matches(".zoom-message")) placeMessageRows(content, [...content.children], false);
+    }
     watchChatHead(content);
     const search = el("input", { type: "search", class: "zoom-search", placeholder: "Search…",
       "aria-label": "Search people, agents and conversations", autocomplete: "off", spellcheck: "false", value: this.query,
-      oninput: (e) => { retireVisibleRead();retireViewMedia();this.query = e.target.value; fill(content, this.content(views)); watchChatHead(content); revealZoomContent(content);syncVisibleRead(); },
-      onkeydown: (e) => { if (e.key === "Escape" && this.query) { e.stopPropagation(); e.target.value = ""; retireVisibleRead();retireViewMedia();this.query = ""; fill(content, this.content(views)); watchChatHead(content);syncVisibleRead(); } } });
+      oninput: (e) => { const content=e.currentTarget.closest(".zoom-layer").querySelector(".zoom-content");retireVisibleRead();retireViewMedia();this.query = e.target.value; fill(content, this.content(views)); watchChatHead(content); revealZoomContent(content);syncVisibleRead(); },
+      onkeydown: (e) => { if (e.key === "Escape" && this.query) { const content=e.currentTarget.closest(".zoom-layer").querySelector(".zoom-content");e.stopPropagation(); e.target.value = ""; retireVisibleRead();retireViewMedia();this.query = ""; fill(content, this.content(views)); watchChatHead(content);syncVisibleRead(); } } });
     return el("div", { class: "zoom-layer" },
       el("div", { class: "zoom-side" }, search, el("nav", { class: "ladder", "aria-label": "Zoom level" },
         this.names().map((n, i) => i===1&&this.person&&flatTopicScope(state.dmData)?null:el("button", {

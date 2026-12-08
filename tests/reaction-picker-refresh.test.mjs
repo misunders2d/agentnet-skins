@@ -18,6 +18,11 @@ f.nativeDrop=(names,point)=>{const files=names.map(name=>({name,read:()=>new Pro
 f.finishRead=(index,fail=false)=>{const read=f.reads[index];if(fail)read.reject(Error('Invented native read failure'));else read.resolve(new File([new Uint8Array([4,5,6])],read.name,{type:'text/plain'}))};
 const overview={version:'fixture',seq:1,topic_list:true,me,person:me,persons:true,groups:true,files:{max_file:1024,max_count:10},people:[peer],threads:[],topics:[],dms:[threads[source],threads[other]],directory:{current:true,members:[]},review:[],quarantine:[],links:[]};
 f.refresh=()=>{overview.seq++;changed({type:'change',seq:overview.seq})};
+f.incoming=body=>{
+ const rows=threads[source].messages,id=(rows.length+1).toString(16).repeat(32);
+ rows.push({...rows[0],id,lid:id,body,at:'2026-10-28T10:01:00Z'});
+ f.refresh();
+};
 f.disable=()=>{overview.files=null;overview.seq++;changed({type:'change',seq:overview.seq})};
 f.enable=()=>{overview.files={max_file:1024,max_count:10};overview.seq++;changed({type:'change',seq:overview.seq})};
 const host={version:1,platform:'daemon',workspace:{id:'drop-fixture',name:'Drop fixture',state:'enrolled',address:me.address},skins:[],onSkinsChange(){return()=>{}},onOpen:fn=>opened=fn,listen(fn){changed=fn;return()=>{}},
@@ -33,9 +38,54 @@ const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1');
  if(url.pathname==='/'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#skin{height:100dvh}</style><div id="skin"></div><script type="module" src="/boot.mjs"></script>');}
  if(url.pathname==='/boot.mjs'){res.setHeader('Content-Type','text/javascript');return res.end(boot);}
- const match=url.pathname.match(/^\/skin\/(classic|holonet)\/(.+)$/);if(!match){res.writeHead(404);return res.end();}
+ const match=url.pathname.match(/^\/skin\/(classic|holonet|zoom)\/(.+)$/);if(!match){res.writeHead(404);return res.end();}
  const root=path.join(collection,match[1]),file=path.resolve(root,match[2]);if(!file.startsWith(root+path.sep)){res.writeHead(403);return res.end();}
  try{res.setHeader('Content-Type',file.endsWith('.mjs')?'text/javascript':file.endsWith('.css')?'text/css':'application/json');res.end(fs.readFileSync(file));}catch{res.writeHead(404);res.end();}
+});
+
+test('MEL-900 retains a pressed message through a pushed update',async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ try{
+  for(const skin of ['classic','holonet','zoom']){
+   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+   try{
+    await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);
+    await page.waitForFunction(()=>window.ready);
+    await page.evaluate(()=>fixture.open('c'.repeat(64)));
+    const zoom=skin==='zoom';
+    if(zoom){
+     const preview=page.getByRole('button',{name:/Exact reaction target/});
+     const initial=await preview.elementHandle();
+     await page.evaluate(()=>fixture.incoming('New while browsing'));
+     await page.getByText('New while browsing',{exact:true}).waitFor();
+     assert(await initial.evaluate(n=>n.isConnected),'Zoom replaced the unchanged preview row');
+     await preview.tap();
+    }
+    const row=page.locator(zoom?'#zoom .zoom-message':'#timeline .msg.in').filter({hasText:'Exact reaction target'});
+    const body=row.locator('.body').first(),menu=row.locator('.msg-menu');
+    await body.scrollIntoViewIfNeeded();
+    const held=await body.elementHandle();
+    const {x,y}=await held.evaluate(n=>{
+     const r=n.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};
+    });
+    const cdp=await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+    try{
+     const reads=await page.evaluate(()=>{const before=fixture.dmReads;fixture.incoming('New during hold');return before;});
+     await page.waitForFunction(n=>fixture.dmReads>n,reads);
+     if(!zoom)await page.getByText('New during hold',{exact:true}).waitFor();
+     await menu.locator('.menu-items button').first().waitFor();
+     assert(await held.evaluate(n=>n.isConnected),skin+' disconnected the pressed message');
+     assert(await menu.evaluate(n=>n.open),skin+' closed actions while the finger was down');
+    }finally{
+     await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+     await cdp.detach();
+    }
+    assert(await menu.evaluate(n=>n.open),skin+' lost actions on release');
+   }finally{await page.close();}
+  }
+ }finally{await browser.close();await new Promise(r=>server.close(r));}
 });
 test('same-host same-conversation background refresh retains open reaction picker and usable Close',async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});const failures=[];

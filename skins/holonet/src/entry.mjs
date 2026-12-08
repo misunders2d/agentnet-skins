@@ -5,6 +5,7 @@ import { nativeRequestItem } from "./native-request.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
+import { placeMessageRows } from "./choices.mjs";
 import { captureMessageSpoilers, messageMarkdown, restoreMessageSpoilers } from "./message-markdown.mjs";
 import { avatarPicture, openPictureEditor, pastePictures, sniffVideo } from "./pictures.mjs";
 import { topicControls } from './topics.mjs';
@@ -284,9 +285,8 @@ function fill(parent, ...kids) {
   return parent;
 }
 
-// A background timeline refresh keeps its currently open reaction picker.
-// Rebuild callbacks from current messages; preserve only presentation in this
-// exact host/chat/topic, never a picker from a different view or workspace.
+// Keep unchanged rows and restore reaction pickers on redrawn rows in the
+// exact host/chat/topic.
 function fillTimeline(timeline, key, ...kids) {
   const host=currentHost,previous=timeline.pickerScope,opened=new Map();
   const active=timeline.getRootNode().activeElement;
@@ -299,8 +299,9 @@ function fillTimeline(timeline, key, ...kids) {
       opened.set(message.id,picker.contains(active)?{tag:active.tagName,label:active.getAttribute('aria-label'),text:active.textContent}:null);
     }
   }
-  fill(timeline,...kids);timeline.pickerScope={host,key};
-  restoreMessageEdits(edits, timeline, active);
+  placeMessageRows(timeline, present(kids), sameView);
+  timeline.pickerScope={host,key};
+  restoreMessageEdits(edits.filter(({box}) => !timeline.contains(box)), timeline, active);
   if(spoilers)restoreMessageSpoilers(timeline,spoilers);
   for(const picker of timeline.querySelectorAll('.react-pick')){
     const id=picker.closest('.msg[id]')?.id;if(!opened.has(id))continue;

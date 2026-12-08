@@ -59,6 +59,7 @@ f.commitTopic=()=>{
  const m=f.queuedTopic;
  threads[source].topics.push({id:m.topic,title:'Kept topic',state:'active',count:1});
  delete m.queued_send;
+ m.id='9'.repeat(32); // the delivery has a physical ID of its own
  m.state=m.delivery='delivered';
  f.refresh();
 };
@@ -419,10 +420,16 @@ test('a new topic stays selected from local acceptance through commit',async()=>
     const main=page.getByRole('button',{name:/^Main(?: flow)?$/});
     assert.equal(await main.getAttribute('aria-pressed'),'false',skin+' left the queued topic');
     assert.equal(await page.getByRole('button',{name:'Mark done',exact:true}).count(),0);
+    const detail=page.getByRole('button',{name:/First message in a queued topic/});
+    if(skin==='zoom')assert.equal(await detail.count(),0,'the queued placeholder has no stored message details');
     await page.evaluate(()=>fixture.commitTopic());
     const topic=page.getByRole('button',{name:'Kept topic',exact:true,pressed:true});
     await topic.waitFor();
     await page.getByRole('button',{name:'Mark done',exact:true}).waitFor();
+    if(skin==='zoom'){
+     await detail.click();
+     await page.locator('.zoom-message[data-mid="'+'9'.repeat(32)+'"]').waitFor();
+    }
    }finally{await page.close();}
   }
  }finally{await browser.close();await new Promise(r=>server.close(r));}

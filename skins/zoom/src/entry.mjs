@@ -7171,7 +7171,8 @@ const Zoom = {
       selectedModelReports(),
       $("compose-error").textContent && el("p",{class:"error",role:"alert"},$("compose-error").textContent),
       el("ol", { class: "mini-chat" }, withDays(groupedSends(messages), ({m, compact: groupPart}) => {
-        if (m._local) return el("li", {class:"mc mine",id:"m-"+m.id}, el("div", {class:"mc-stack"}, el("div",{class:"mc-bubble"},m.pid && el("span",{class:"mc-who","data-agent-recipient":"",title:m.pid},"To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")),!groupPart && el("span",{class:"mc-text"},collapsedText(shownWithoutMarker(m.body))), el("span",{class:"mc-files"},(m.attachments || m.files || []).map(f=>f.name).join(", "))),el("p",{class:"narr",role:"status"},m.state_text), m._failed && el("button",{type:"button",onclick:m._retry},"Retry")));
+        // Keep a queued send in the preview until it has a stored message ID.
+        if (m._local || m.queued_send && m.queued_send.state !== "needs_review") return el("li", {class:"mc mine",id:"m-"+m.id}, el("div", {class:"mc-stack"}, el("div",{class:"mc-bubble"},m.pid && el("span",{class:"mc-who","data-agent-recipient":"",title:m.pid},"To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")),!groupPart && el("span",{class:"mc-text"},collapsedText(shownWithoutMarker(m.body))), el("span",{class:"mc-files"},(m.attachments || m.files || []).map(f=>f.name).join(", "))),el("p",{class:"narr",role:"status"},m.state_text), m._failed && el("button",{type:"button",onclick:m._retry},"Retry")));
         if (m.event) return el("li", { class: "event-line" }, el("span", {}, m.event), el("time", { datetime: m.sent_at || m.at, title: fullStamp(m.sent_at || m.at) }, sentWhen(m)));
         const mine = m.dir === "out";
         const to = m.target && m.target.agent_id ? namedAgentLabel(m.target.agent_id, m.target.address, undefined, whoseAgent(m.pid && agentOf(m.pid))) : m.to && agentOf(m.pid) ? agentName(agentOf(m.pid)) : "";

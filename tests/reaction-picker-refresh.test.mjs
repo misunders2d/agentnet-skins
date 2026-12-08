@@ -481,7 +481,7 @@ test('MEL-911 cold preview and controls follow the latest outstanding notificati
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  try{
-  for(const skin of ['classic','holonet','zoom']){
+  for(const skin of ['classic','holonet','zoom'])for(const newestFirst of [false,true]){
    const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
    try{
     await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin+'&android=1&cold=1');
@@ -494,12 +494,24 @@ test('MEL-911 cold preview and controls follow the latest outstanding notificati
     await page.waitForFunction(first=>fixture.heldDM[first],first);
     await page.evaluate(({id,newest})=>fixture.openMessage(id,{conv:newest,dir:'in'}),{id,newest});
     await page.waitForFunction(newest=>fixture.heldDM[newest],newest);
-    await page.evaluate(first=>fixture.heldDM[first](),first);
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    const view={preview:await preview.isVisible(),settingsFocusable:await page.locator('#settings-btn').evaluate(button=>{button.focus();return button.getRootNode().activeElement===button;}),acks:await page.evaluate(()=>fixture.acks.length)};
+    const paint=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const settingsFocusable=()=>page.locator('#settings-btn').evaluate(button=>{button.focus();return button.getRootNode().activeElement===button;});
+    if(!newestFirst)await page.evaluate(first=>fixture.heldDM[first](),first);
+    await paint();
+    const view={preview:await preview.isVisible(),settingsFocusable:await settingsFocusable(),acks:await page.evaluate(()=>fixture.acks.length)};
     assert.deepEqual(view,{preview:true,settingsFocusable:false,acks:0},skin+" startup belongs to the latest notification");
     await page.evaluate(newest=>fixture.heldDM[newest](),newest);
-    await page.getByText('Same ID in another chat',{exact:true}).last().waitFor();
+    const latest=page.getByText('Same ID in another chat',{exact:true}).last();
+    await latest.waitFor({state:'attached'});
+    await paint();
+    assert.equal(await page.locator('#settings-btn').evaluate(button=>!!button.closest('[inert]')),false,
+      skin+' latest read must unlock controls even when the first read is still pending');
+    await latest.waitFor();
+    if(newestFirst){
+     await page.evaluate(first=>fixture.heldDM[first](),first);
+     await paint();
+     assert.equal(await latest.isVisible(),true,skin+' a late earlier read must keep the latest chat open');
+    }
    }finally{await page.close();}
   }
  }finally{await browser.close();await new Promise(r=>server.close(r));}

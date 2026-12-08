@@ -1450,9 +1450,12 @@ on(root,'click',async e=>{
   e.preventDefault();
   try{if(!currentHost.openLink)throw new Error('Link opening is not available here.');await currentHost.openLink(value);}catch(error){announce(error.message);}
 });
-let startupPending = currentHost.platform === "android", startupOpen = null;
+let startupPending = currentHost.platform === "android", startupOpen = null, releaseStartupWait = null;
 function openStartupDestination(dest) {
-  return startupOpen = openClicked(dest);
+  // Replacing a notification also releases any startup wait on its older read.
+  releaseStartupWait?.();
+  const superseded = new Promise(resolve => { releaseStartupWait = resolve; });
+  return startupOpen = Promise.race([openClicked(dest), superseded]);
 }
 currentHost.onOpen((target, kind, context) => {
   if(kind==='topic'||kind==='thread')return openLinkTarget(target,kind,context);
@@ -3964,6 +3967,7 @@ async function sendDM(retry) {
       const plans=agents.map((agent,index)=>({id:sendID(),key,text,reply:state.dmReply?.fragment?state.dmReply:null,agent,files:files.map(f=>({...f,staged:index===0?f.staged:"",url:null})),kind,t,topic,mentions,receiverSelection,nativeReceiver,nativeSessions,receiverContext,fanout:true,group,followup:selectedComposerFollowup(agent),host:currentHost,ws:wsNow(),me:state.overview?.me}));
       if (topicFresh[t.id]) {topicSelections[t.id]=topic;topicFresh[t.id]=false;}
       $("body").value="";state.mentions=[];state.mentionText="";state.dmAgent=null;state.typedFor=null;
+      if (state.dmReply?.fragment) setDMReply(null);
       state.files=state.files.filter(f=>!files.includes(f));grow();renderPending();keepDraft();syncComposer();
       await Promise.all(plans.map(plan=>sendDM(plan)));
       files.forEach(f=>f.url && URL.revokeObjectURL(f.url));
@@ -6915,6 +6919,7 @@ function start() {
     let opening;
     do { opening = startupOpen; await opening?.catch(() => {}); } while (opening !== startupOpen);
     startupPending = false;
+    releaseStartupWait = null;
     clearColdLanding();
     for (const child of startupControls) child.inert = false;
   });

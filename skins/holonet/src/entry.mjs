@@ -1410,9 +1410,12 @@ on(root,'click',async e=>{
   e.preventDefault();
   try{if(!currentHost.openLink)throw new Error('Link opening is not available here.');await currentHost.openLink(value);}catch(error){announce(error.message);}
 });
-let startupPending = currentHost.platform === "android", startupOpen = null;
+let startupPending = currentHost.platform === "android", startupOpen = null, releaseStartupWait = null;
 function openStartupDestination(dest) {
-  return startupOpen = openClicked(dest);
+  // Replacing a notification also releases any startup wait on its older read.
+  releaseStartupWait?.();
+  const superseded = new Promise(resolve => { releaseStartupWait = resolve; });
+  return startupOpen = Promise.race([openClicked(dest), superseded]);
 }
 currentHost.onOpen((target, kind, context) => {
   if(kind==='topic'||kind==='thread')return openLinkTarget(target,kind,context);
@@ -6645,6 +6648,7 @@ function start() {
     let opening;
     do { opening = startupOpen; await opening?.catch(() => {}); } while (opening !== startupOpen);
     startupPending = false;
+    releaseStartupWait = null;
     clearColdLanding();
     for (const child of startupControls) child.inert = false;
   });

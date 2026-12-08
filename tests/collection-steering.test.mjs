@@ -281,6 +281,7 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
      const b={...dm.agents[0],pid:'6'.repeat(32),agent_id:'7'.repeat(32)};dm.agents.push(b);
      for(const [id,lid]of[['e','5'],['f','6']])dm.messages.push({...dm.messages[0],id:id.repeat(64),lid:lid.repeat(32),pid:b.pid,kind:'question',body:'Beta '+id,target:{...dm.messages[0].target,agent_id:b.agent_id}});
      fixture.state.dmData=structuredClone(dm);const text='@Alpha @Beta mixed captured correction';fixture.state.mentions=[{start:0,name:'Alpha',ref:{kind:'agent',id:dm.agents[0].pid}},{start:7,name:'Beta',ref:{kind:'agent',id:b.pid}}];fixture.state.mentionText=text;
+     const parent=dm.messages[0];fixture.setDMReply(parent,true,{to:parent.lid,at:0,len:8,text:'Original'});
      const root=document.getElementById('skin').shadowRoot;root.querySelector('#body').value=text;if(root.querySelector('#write-body'))root.querySelector('#write-body').value=text;
      const file=new File(['fanout bytes'],'fanout.txt');fixture.state.files=[{key:'fanout',name:file.name,size:file.size,file}];fixture.renderPending();fixture.syncComposer();window.sharedSnapshot={text,files:fixture.state.files,mentions:fixture.state.mentions};
     });
@@ -291,7 +292,19 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
     await submit();await page.waitForFunction(()=>posts.filter(p=>['/api/request/followup','/api/dm/agent/ask'].includes(p.path)).length===2);
     const fanout=await page.evaluate(()=>posts.filter(p=>['/api/request/followup','/api/dm/agent/ask'].includes(p.path)));
     assert.equal(fanout.find(p=>p.path==='/api/request/followup').body.ref.id,'4'.repeat(32));assert.equal(fanout.find(p=>p.path==='/api/dm/agent/ask').body.pid,'6'.repeat(32));assert.equal(fanout.find(p=>p.path==='/api/dm/agent/ask').body.kind,'question');
+    assert.equal(fanout.find(p=>p.path==='/api/request/followup').body.quote,'d'.repeat(64));
+    assert.equal(fanout.find(p=>p.path==='/api/dm/agent/ask').body.reply_to,'d'.repeat(64));
+    assert(fanout.every(p=>p.body.body.includes('> Original')));
     assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c.path==='stage').map(c=>[c.name,c.bytes])),[['fanout.txt','fanout bytes'],['fanout.txt','fanout bytes']]);
+    await page.evaluate(async()=>{
+     const root=document.getElementById('skin').shadowRoot;
+     root.querySelector('#body').value='A new ordinary message';
+     await fixture.sendDM();
+    });
+    const ordinary=await page.evaluate(()=>posts.find(p=>p.path==='/api/dm/send')?.body);
+    assert.equal(ordinary?.body,'A new ordinary message');
+    assert.equal(ordinary?.quote,'');
+    assert.equal(ordinary?.reply_to,'');
    }
   activeCapture.stage='shared fanout';
    if(skin!=='holonet'){

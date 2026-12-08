@@ -8,7 +8,7 @@
       "version": "1.13.0",
       "api": 1,
       "agentnet": "v0.11.21",
-      "digest": "64de67abc5c624a3f729621ba8f7321cfdef9a9d4d0292fb6503f12b7e57c9be",
+      "digest": "8b47de9cd82b9543bdd53ed9749609568e91894d5cd93cdbe9a1912cf7647056",
       "files": [
         {
           "path": "skin.json",
@@ -17,8 +17,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "031abb765bc4e21fb05671ae25f907b2094e13e88f245b7cb4911e4eb22b131b",
-          "size": 498904
+          "sha256": "abb030881e151916a849a6b60314c97b78cb3542a0730fffd875153c0d5d3e3f",
+          "size": 499229
         },
         {
           "path": "composer-followup.mjs",
@@ -210,7 +210,7 @@
       "version": "1.13.0",
       "api": 1,
       "agentnet": "v0.11.21",
-      "digest": "8985f094d798546754d9deceffd6ea74e20d6af5c320c6ba4a16a7aaacf8a767",
+      "digest": "387536fb50ac8637238e30c26b4e43a7fddc6c77c68253eeaef3d5d306613992",
       "files": [
         {
           "path": "skin.json",
@@ -219,8 +219,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "4908add1b8d140aeb3e49bfdf8b0cb7ada1195a4516676547081070b645f858e",
-          "size": 473299
+          "sha256": "2f0ec54975eff84ecbcc127de8ae1703972a28643f4ec36c304031078bea181c",
+          "size": 473571
         },
         {
           "path": "composer-followup.mjs",
@@ -594,7 +594,7 @@
       "version": "1.13.0",
       "api": 1,
       "agentnet": "v0.11.21",
-      "digest": "82c3a93cf81171d8fe7c08441450862262d47d16b388a806f4a6d5b8896c3aa6",
+      "digest": "cb798727acb114de673d75ae2bd319c1cc7d2444337ab171fc894b7943081909",
       "files": [
         {
           "path": "skin.json",
@@ -603,8 +603,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "df02951e66f9289bf1b5ff1d62902209bb149299c9aef8397eef46ea7b7e51df",
-          "size": 521860
+          "sha256": "db7fef19a718e8901697b0a04118d385477eede4ca07860432417e147a140344",
+          "size": 522185
         },
         {
           "path": "composer-followup.mjs",

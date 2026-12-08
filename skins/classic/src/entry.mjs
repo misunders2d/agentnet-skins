@@ -227,7 +227,7 @@ const workspaceState = currentHost.workspaces?.state?.(currentHost.workspace.id)
 const pending = workspaceState ? (workspaceState[pendingKey] ??= {busy: false}) : {busy: false};
 const pendingChanged = () => { if (alive) syncComposer(); };
 const pendingAccepted = ({key, text, files, reply, answering}) => {
-  if (!alive || state.draftKey !== key) return;
+  if (!alive || state.draftKey !== key || !samePickedQuote(state.dmReply?.fragment,reply?.fragment)) return;
   if ($('body').value === text) { $('body').value = ''; grow(); state.typedFor = null; state.mentions = []; state.mentionText = ''; }
   if (reply && state.dmReply?.id === reply.id && samePickedQuote(state.dmReply.fragment,reply.fragment)) setDMReply(null);
   if (answering && state.answering?.id === answering.id) setAnswering(null);
@@ -1385,14 +1385,14 @@ function showList(why) {
 // openClicked opens the DM a desktop alert named, if this computer holds
 // it; otherwise the list, saying so. The id is only looked up, never used
 // any other way.
-async function openClicked(conv, localView) {
+async function openClicked(conv) {
   if (conv && typeof conv === "object" && conv.refused) { showList(conv.refused); return; }
   if (conv && typeof conv === "object" && conv.workspace) { // named by a notification: shown first, then its conversation
     try { await switchWorkspace(conv.workspace); } catch (e) { showList(e.message); return; }
     conv = conv.target;
   }
   if (conv && typeof conv === "object" && conv.review) { showList(""); toggleReview(true); return; }
-  if (conv && typeof conv === "object" && conv.msg) { await openMessage({ id: conv.msg, conv: conv.conv, dir: conv.dir }, localView); return; }
+  if (conv && typeof conv === "object" && conv.msg) { await openMessage({ id: conv.msg, conv: conv.conv, dir: conv.dir }); return; }
   if (!(state.overview.dms || []).some((d) => d.id === conv)) {
     showList("The conversation of that alert is not on this computer.");
     return;
@@ -1450,7 +1450,6 @@ on(root,'click',async e=>{
   e.preventDefault();
   try{if(!currentHost.openLink)throw new Error('Link opening is not available here.');await currentHost.openLink(value);}catch(error){announce(error.message);}
 });
-let coldLanding;
 currentHost.onOpen((target, kind, context) => {
   if(kind==='topic'||kind==='thread')return openLinkTarget(target,kind,context);
   const dest = kind === 'review' ? {review: true} : kind === 'message' ? {msg: target, ...context} : kind === 'conversation' ? target : null;
@@ -1459,7 +1458,7 @@ currentHost.onOpen((target, kind, context) => {
     if (state.overview) void openClicked(dest);
     else {
       state.clickedAtStart = dest;
-      if (currentHost.platform === "android" && dest.msg) coldLanding = prefetchStartupMessage(dest);
+      if (currentHost.platform === "android" && dest.msg) void prefetchStartupMessage(dest);
     }
   }
   else openNotified(target);
@@ -3454,9 +3453,9 @@ function mentionNodes(text, t = state.dmData) {
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
-function formattedNodes(text, compact = false) {
-  return messageMarkdown(text, { el, compact,
-    mention: raw => compact ? [mentionPlain(raw)] : [el("span",{"data-quote-atom":""},mentionNodes(raw, state.dm ? state.dmData : null))] });
+function formattedNodes(text, compact = false, quote = false) {
+  return messageMarkdown(text, { el, compact, ...(quote ? {quoteDocument:root.ownerDocument,parseCollective}:{}),
+    mention: raw => compact ? [mentionPlain(raw)] : mentionNodes(raw, state.dm ? state.dmData : null) });
 }
 // decodeMentions gives text as it is edited (@Name) and its exact mentions.
 function decodeMentions(text) {
@@ -3887,10 +3886,12 @@ function setDMAgent(a) {
     return href?[{...s,ref:{kind:'collective',id:href.slice('agentnet:collective/'.length)}}]:[];
   });
   if (a) {
-    if(!composerReplyFollowup(state.dmData,a.pid,topicSelections[state.dm]||"",state.overview?.me,state.dmReply?.id))state.dmReply = null;
+    if(!state.dmReply?.fragment&&!composerReplyFollowup(state.dmData,a.pid,topicSelections[state.dm]||"",state.overview?.me,state.dmReply?.id))state.dmReply = null;
     $("replying").hidden = false;
-    $("replying-label").textContent = "Asking";
-    $("replying-text").textContent = a.host ? agentName(a) + " (on " + a.host.address + ")" + (a.can_ask ? "" : ", cannot be asked now") : "an agent no longer in this DM";
+    const fragment=state.dmReply?.fragment;
+    $("replying-label").textContent = fragment ? "Quoting" : "Asking";
+    fill($("replying-text"),fragment ? formattedNodes(fragment.text,true) :
+      a.host ? agentName(a) + " (on " + a.host.address + ")" + (a.can_ask ? "" : ", cannot be asked now") : "an agent no longer in this DM");
     if (previous !== a.pid || kindValue() === "message") setKind("question");
   } else if (!state.dmReply && !state.answering) {
     $("replying").hidden = true;
@@ -3904,7 +3905,7 @@ function startSend(key, text, files, reply, answering, t, kind, retry, id, topic
   sends.begin(key, { id, ...(state.dm ? { lid: id, origin: "ui", send_group: group, send_group_author: state.overview?.me?.fingerprint, pid: addressedPID || "" } : { author: {label: "You", about: ""}, to: t.peer }),
     topic, _topicRoot: topicRoot, dir: "out", from: state.overview?.me?.address || "", body: quotedBody(reply?.fragment,text), kind, at: new Date().toISOString(), reply_to: reply?.id || answering?.id || "", quote: reply?.id || "",
     attachments: files.map(f => ({name:f.name,size:f.size,openable:false})), files: files.map(f => ({name:f.name,size:f.size,openable:false})) }, retry);
-  if (alive && state.draftKey === key) {
+  if (alive && state.draftKey === key && samePickedQuote(state.dmReply?.fragment,reply?.fragment)) {
     if ($("body").value === text) { $("body").value = ""; grow(); state.typedFor = null; state.mentions = []; state.mentionText = ""; }
     if (reply && state.dmReply === reply) setDMReply(null);
     if (answering && state.answering === answering) setAnswering(null);
@@ -4787,7 +4788,7 @@ function messageBody(m) {
   if (confirmedTask(m)) return approvalBody(m, recipient);
   const marked = parseQuote(shownText(m));
   const verified = marked && pickedQuote(m,state.dm ? state.dmData : state.data);
-  return el("div", { class: "body body-markdown" }, recipient, marked && !verified && formattedNodes(marked.quoted), el("div",{"data-quote-root":""},formattedNodes(marked ? marked.rest : shownText(m))), m.edited && el("span", { class: "edited", title: "Revision " + (m.revision || "") }, " · edited"), editOutcome(m));
+  return el("div", { class: "body body-markdown" }, recipient, marked && !verified && formattedNodes(marked.quoted), el("div",{"data-quote-root":""},formattedNodes(marked ? marked.rest : shownText(m),false,true)), m.edited && el("span", { class: "edited", title: "Revision " + (m.revision || "") }, " · edited"), editOutcome(m));
 }
 
 // Only the signed projection's bound confirmation is compact, never matching text.
@@ -5040,7 +5041,6 @@ function resumeMessageFocus(t) {
 }
 // Read the notification's exact stored view in parallel with the catalog.
 function clearColdLanding(){
-  coldLanding = undefined;
   state.clickedAtStart = null;
   root.querySelector('[data-cold-notification]')?.remove();
 }
@@ -5059,8 +5059,7 @@ async function prefetchStartupMessage(dest){
       root.append(el('section',{'data-cold-notification':'',role:'status'},
         el('p',{},body)));
     }
-    return view;
-  } catch { /* the ordinary route can retry once startup completes */ }
+  } catch { /* the ordinary route reads the current view once startup completes */ }
 }
 function clearNotificationStatus(){root.querySelector('[data-notification-landing]')?.remove();}
 function notificationMissing(pending) {
@@ -5091,11 +5090,10 @@ async function openDMMessage(conv, ref, readEntry = true, localView) {
  }catch(e){if(state.messageOpening===pending)notificationMissing(pending);}
  finally{if(state.messageOpening===pending&&!pending.waiting)state.messageOpening=null;}
 }
-async function openMessage(ref, localView) {
+async function openMessage(ref) {
  if(!ref?.id)return;
  if(!state.overview){state.clickedAtStart={msg:ref.id,...ref};return;}
- if(ref.conv)return openDMMessage(ref.conv,ref,true,localView);
- if(localView){const exact=messageTarget(localView.messages||[],ref);if(exact)return openThread(localView.id,exact.id,localView);}
+ if(ref.conv)return openDMMessage(ref.conv,ref);
  if(state.dmData&&messageTarget(state.dmData.messages||[],ref))return openDMMessage(state.dmData.id,ref);
  if(state.data){const message=messageTarget(state.data.messages||[],ref);if(message)return openThread(state.data.id,message.id,state.data);}
  const host=currentHost,gen=state.gen,pending={conv:"",ref,waiting:false};state.messageOpening=pending;
@@ -6875,15 +6873,16 @@ function start() {
       e.preventDefault(); e.returnValue = '';
     }
   });
+  const startupControls = currentHost.platform === 'android' ? [...root.children].filter(child => !child.inert) : [];
+  for (const child of startupControls) child.inert = true;
   const ready = loadOverview().then(async (o) => {
     if (!alive) return;
     showClassic();
     const clicked = state.clickedAtStart;
+    state.clickedAtStart = null;
     if (clicked) {
-      const view = await coldLanding;
-      if (!alive || state.clickedAtStart !== clicked) return;
-      clearColdLanding();
-      await openClicked(clicked,view);
+      try { await openClicked(clicked); }
+      finally { clearColdLanding(); }
       return;
     }
     const saved = wsAPI()?.state(wsNow())[skinKey];
@@ -6904,7 +6903,10 @@ function start() {
       else await openDM(dm.id,undefined,false);
     }
     else if (wide && first) await openThread(first.id,undefined,undefined,false);
-  }).catch(() => { if (alive) $("lost").hidden = false; });
+  }).catch(() => { if (alive) $("lost").hidden = false; }).finally(()=>{
+    clearColdLanding();
+    for (const child of startupControls) child.inert = false;
+  });
   listen();
   return ready;
 }

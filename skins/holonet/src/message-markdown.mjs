@@ -2,13 +2,27 @@ import { hasSpoilerPlaceholder, hiddenText, maskSpoilers, markdownInlineTokens, 
 
 const safeHref = href => portableLink(href) || /^(https?:\/\/|mailto:)/i.test(href);
 const decode = text => markdownText(spoilerFallback(text));
+const quoteSpans = new WeakMap();
 
 // Text and safe elements only. Compact Zoom bubbles are a single button;
 // links and spoilers become interactive only inside the opened message.
-export function messageMarkdown(text, { el, mention, compact = false }) {
+export function messageMarkdown(text, { el, mention, compact = false, quoteDocument, parseCollective = () => false }) {
   if (!text) return [];
   // Most timeline entries are plain messages and need no Markdown token tree.
-  if (!compact && !/[\\`*_~[\]<>!&#\n\r|^:@\t]|www\.|^ {4}|^ {0,3}(?:[-+=]|\d{1,9}[.)]\s)/i.test(text)) return [el("p", {}, text)];
+  if (!compact && !/[\\`*_~[\]<>!&#\n\r|^:@\t]|www\.|^ {4}|^ {0,3}(?:[-+=]|\d{1,9}[.)]\s)/i.test(text)) {
+    const paragraph = el("p", {}, text);
+    if (quoteDocument) quoteSpans.set(paragraph.firstChild, {start:0,end:text.length});
+    return [paragraph];
+  }
+  const tokens = markdownTokens(text, compact ? "mask" : "reveal");
+  const projection = quoteDocument && projectQuote(tokens, parseCollective, true);
+  const markedText = (text, span) => {
+    if (!span || text.length !== span.end - span.start) return text;
+    const node = quoteDocument.createTextNode(text);
+    quoteSpans.set(node,span);
+    return node;
+  };
+  const textOf = (text, token) => markedText(text,projection?.ranges.get(token));
   function spoiler(text) {
     const setOpen = open => {
       control.setAttribute("aria-pressed", String(open));
@@ -35,27 +49,34 @@ export function messageMarkdown(text, { el, mention, compact = false }) {
   function inline(tokens) {
     return tokens.flatMap(t => {
       switch (t.type) {
-        case "text": return t.tokens ? inline(t.tokens) : [decode(t.text)];
+        case "text": return t.tokens ? inline(t.tokens) : [textOf(decode(t.text),t)];
         case "br": return [el("br")];
-        case "html": case "escape": return [spoilerFallback(t.text)];
-        case "codespan": return [el("code", {}, spoilerFallback(t.text))];
+        case "html": case "escape": return [textOf(spoilerFallback(t.text),t)];
+        case "codespan": return [el("code", {}, textOf(spoilerFallback(t.text),t))];
         case "strong": case "em": case "del": case "underline":
           return [el(t.type === "underline" ? "u" : t.type, {}, inline(t.tokens || []))];
         case "spoiler": return [compact ? hiddenText : spoiler(t.text)];
         case "image": case "link": {
           const image = t.type === "image";
-          const children = image || t.autolink ? [spoilerFallback(t.text || t.href)] : inline(t.tokens || []);
+          const children = image || t.autolink ? [textOf(spoilerFallback(t.text || t.href),t)] : inline(t.tokens || []);
           const title = t.title || "";
           if (hasSpoilerPlaceholder(t.href) || hasSpoilerPlaceholder(title) ||
               maskSpoilers(t.href) !== t.href || maskSpoilers(title) !== title) return children;
-          if (!image && !hasSpoilerPlaceholder(t.text) && /^agentnet:(person|guest|agent|collective)\//.test(t.href)) return mention(t.raw);
+          if (!image && !hasSpoilerPlaceholder(t.text) && /^agentnet:(person|guest|agent|collective)\//.test(t.href)) {
+            const rendered = mention(t.raw);
+            const span = projection?.ranges.get(t);
+            if (!span || !t.text.startsWith("@")) return rendered;
+            const atom = el("span", {"data-quote-atom":""},rendered);
+            quoteSpans.set(atom,span);
+            return [atom];
+          }
           if (compact || !safeHref(t.href)) return children;
           const label = hasSpoilerPlaceholder(t.text) ? t.text : shortLinkLabel(t.text, t.href);
           const short = label !== t.text;
           return [el("a", { href: t.href, "data-message-link": "", target: "_blank", rel: "noopener noreferrer",
             title: short ? t.href : t.title, "aria-label": short ? t.href : undefined }, short ? label : children)];
         }
-        default: return t.tokens ? inline(t.tokens) : [spoilerFallback(t.raw || "")];
+        default: return t.tokens ? inline(t.tokens) : [textOf(spoilerFallback(t.raw || ""),t)];
       }
     });
   }
@@ -65,7 +86,8 @@ export function messageMarkdown(text, { el, mention, compact = false }) {
       if (t.type === "space" || t.type === "def") return [];
       if (t.type === "hr") return [el(compact ? "br" : "hr")];
       if (t.type === "code") {
-        const code = el("code", {}, spoilerFallback(t.text));
+        const value = spoilerFallback(t.text), spans = projection?.codeLines.get(t);
+        const code = el("code", {}, spans ? value.split("\n").flatMap((line,i)=>[i?"\n":null,markedText(line,spans[i])]) : value);
         return compact ? [code, el("br")] : [el("pre", {}, code)];
       }
       if (t.type === "list") {
@@ -80,16 +102,16 @@ export function messageMarkdown(text, { el, mention, compact = false }) {
         return [el("div", { class: "markdown-table" },
           el("table", {}, el("thead", {}, row(t.header, "th")), el("tbody", {}, t.rows.map(cells => row(cells, "td")))))];
       }
-      const content = t.type === "html" ? [spoilerFallback(t.text)]
+      const content = t.type === "html" ? [textOf(spoilerFallback(t.text),t)]
         : t.type === "blockquote" ? blocks(t.tokens || [])
-        : t.tokens ? inline(t.tokens) : [decode(t.text || t.raw || "")];
+        : t.tokens ? inline(t.tokens) : [textOf(decode(t.text || t.raw || ""),t)];
       const children = t.type === "heading" ? el("strong", {}, content) : content;
       return compact ? [el("span", {}, children), el("br")]
         : [el(t.type === "blockquote" ? "blockquote" : "p", {}, children)];
     });
   }
 
-  return blocks(markdownTokens(text, compact ? "mask" : "reveal"));
+  return blocks(tokens);
 }
 
 const messageLinkSelector = "a[data-message-link]";
@@ -376,111 +398,128 @@ export function shownWithoutMarker(body) {
   return q ? q.quoted + (q.rest ? "\n\n" + q.rest : "") : String(body || "");
 }
 
-// The quote projection of a message (MEL-905): its shown text as leaves, in
-// the order Markdown.tsx renders them. Every client rebuilds the same leaves
-// from the signed body so offsets mean the same place everywhere. Mentions use the label written in the body, not the name a
-// device shows today; spoilers are one masked leaf, never their words.
-
+// Use the same canonical text and formatting in every skin. Token bounds
+// also identify each real DOM text node, even when two leaves spell the same words.
 const mentionHref = /^agentnet:(person|guest|agent)\/([A-Za-z0-9_-]{1,64})$/;
 
-/** quoteLeaves: the leaves of a message body, without the body's own quote. */
-export function quoteLeaves(body, parseCollective = () => false) {
-  const text = parseQuote(body)?.rest ?? body;
-  const out= [];
-  const brk = () => { if (out.length && out[out.length - 1].kind !== "break") out.push({ text: "\n", kind: "break" }); };
-  const leaf = (t, marks, kind= "text") => { if (t) out.push(marks.length ? { text: t, kind, marks } : { text: t, kind }); };
-  const inline = (tokens, marks) => { for (const t of tokens) span(t, marks); };
-  function span(t, marks) {
+function projectQuote(tokens,parseCollective,recordRanges) {
+  const leaves = [];
+  const ranges = recordRanges ? new Map() : null;
+  const codeLines = recordRanges ? new Map() : null;
+  let offset = 0;
+  const leaf = (text,kind="text",marks=[]) => {
+    if (!text) return;
+    leaves.push(marks.length ? {text,kind,marks} : {text,kind});
+    offset += text.length;
+  };
+  const brk = () => {
+    if (leaves.length && leaves.at(-1).kind !== "break") leaf("\n","break");
+  };
+  const visit = (children,fn) => {
+    for (const token of children) {
+      const start = offset;
+      const end = fn(token) ?? offset;
+      ranges?.set(token,{start,end});
+    }
+  };
+  const inline = (children,marks) => visit(children,t=>span(t,marks));
+  function span(t,marks) {
     switch (t.type) {
-      case "text": if (t.tokens) inline(t.tokens, marks); else leaf(markdownText(spoilerFallback(t.text)), marks); return;
-      case "escape": case "html": leaf(spoilerFallback(t.text), marks); return;
-      case "strong": inline(t.tokens || [], [...marks, "b"]); return;
-      case "em": inline(t.tokens || [], [...marks, "i"]); return;
-      case "del": inline(t.tokens || [], [...marks, "s"]); return;
-      case "underline": inline(t.tokens || [], [...marks, "u"]); return;
-      case "codespan": leaf(spoilerFallback(t.text), [...marks, "code"]); return;
-      case "spoiler": out.push({ text: hiddenText, kind: "spoiler" }); return;
+      case "text": if (t.tokens) inline(t.tokens,marks); else leaf(decode(t.text),"text",marks); return;
+      case "escape": case "html": leaf(spoilerFallback(t.text),"text",marks); return;
+      case "strong": inline(t.tokens || [],[...marks,"b"]); return;
+      case "em": inline(t.tokens || [],[...marks,"i"]); return;
+      case "del": inline(t.tokens || [],[...marks,"s"]); return;
+      case "underline": inline(t.tokens || [],[...marks,"u"]); return;
+      case "codespan": leaf(spoilerFallback(t.text),"text",[...marks,"code"]); return;
+      case "spoiler": leaf(hiddenText,"spoiler"); return;
       case "br": brk(); return;
       case "checkbox": return;
-      case "link": {
-        const l = t;
-        if ((parseCollective(l.href) || mentionHref.test(l.href)) && l.text.startsWith("@")) { leaf(l.text, marks, "mention"); return; }
-        inline(l.tokens || [], marks); return;
-}
-      case "image": leaf(spoilerFallback(t.text || t.href), marks); return;
-      default: leaf(spoilerFallback(t.raw), marks);
-}
-}
+      case "link":
+        if ((parseCollective(t.href) || mentionHref.test(t.href)) && t.text.startsWith("@")) leaf(t.text,"mention",marks);
+        else inline(t.tokens || [],marks);
+        return;
+      case "image": leaf(spoilerFallback(t.text || t.href),"text",marks); return;
+      default: leaf(spoilerFallback(t.raw),"text",marks);
+    }
+  }
   function block(t) {
     switch (t.type) {
       case "space": case "def": case "hr": return;
-      case "paragraph": case "heading": inline(t.tokens || [], []); break;
-      case "text": if (t.tokens) inline(t.tokens, []); else leaf(markdownText(spoilerFallback(t.text)), []); break;
-      case "code": for (const [i, line] of spoilerFallback(t.text).split("\n").entries()) { if (i) brk(); leaf(line, ["code"]); } break;
-      case "blockquote": for (const c of t.tokens || []) block(c); break;
-      case "list": for (const it of t.items) { for (const c of it.tokens) block(c); brk(); } break;
-      case "table": {
-        const tb = t;
-        for (const row of [tb.header, ...tb.rows]) { for (const [i, c] of row.entries()) { if (i) leaf(" ", []); inline(c.tokens, []); } brk(); }
+      case "paragraph": case "heading": inline(t.tokens || [],[]); break;
+      case "text": if (t.tokens) inline(t.tokens,[]); else leaf(decode(t.text)); break;
+      case "code": {
+        const spans = [];
+        for (const [i,line] of spoilerFallback(t.text).split("\n").entries()) {
+          if (i) brk();
+          const start = offset;
+          leaf(line,"text",["code"]);
+          spans.push({start,end:offset});
+        }
+        codeLines?.set(t,spans);
         break;
-}
-      default: if (t.tokens) inline(t.tokens, []); else leaf(spoilerFallback(t.raw), []);
-}
+      }
+      case "blockquote": visit(t.tokens || [],block); break;
+      case "list": for (const it of t.items) { visit(it.tokens,block);brk(); } break;
+      case "table":
+        for (const row of [t.header,...t.rows]) {
+          for (const [i,c] of row.entries()) { if (i) leaf(" ");inline(c.tokens,[]); }
+          brk();
+        }
+        break;
+      default: if (t.tokens) inline(t.tokens,[]); else leaf(spoilerFallback(t.raw));
+    }
+    const end = offset;
     brk();
-}
-  for (const t of markdownTokens(text, "reveal")) block(t);
-  while (out.length && out[out.length - 1].kind === "break") out.pop();
-  return out;
+    return end;
+  }
+  visit(tokens,block);
+  while (leaves.at(-1)?.kind === "break") leaves.pop();
+  return {leaves,ranges,codeLines};
 }
 
-export function selectedQuote(host, body, parseCollective) {
+export function quoteLeaves(body,parseCollective=()=>false) {
+  const text = parseQuote(body)?.rest ?? body;
+  return projectQuote(markdownTokens(text,"reveal"),parseCollective,false).leaves;
+}
+
+export function selectedQuote(host,body,parseCollective) {
   if (!host) return null;
   const root = host.getRootNode();
-  const inside = (a, b) => !!a && !!b && host.contains(a) && host.contains(b);
+  const inside = range => host.contains(range.startContainer) && host.contains(range.endContainer);
   let range;
-  for (const sel of [root.getSelection?.(), host.ownerDocument.defaultView.getSelection()]) {
-    if (!sel || sel.isCollapsed || !sel.rangeCount) continue;
-    const r0 = sel.getRangeAt(0);
-    if (inside(r0.startContainer, r0.endContainer)) { range = r0; break; }
-    const composed = sel.getComposedRanges;
-    if (typeof composed !== "function" || !(root instanceof ShadowRoot)) continue;
-    let r;
-    try { r = composed.call(sel, { shadowRoots: [root] })[0]; } catch { try { r = composed.call(sel, root)[0]; } catch { r = undefined; } }
-    if (!r || r.collapsed || !inside(r.startContainer, r.endContainer)) continue;
+  for (const selection of [root.getSelection?.(),host.ownerDocument.defaultView.getSelection()]) {
+    if (!selection || selection.isCollapsed || !selection.rangeCount) continue;
+    const normal = selection.getRangeAt(0);
+    if (inside(normal)) { range = normal;break; }
+    if (typeof selection.getComposedRanges !== "function" || !(root instanceof ShadowRoot)) continue;
+    let composed;
+    try { composed = selection.getComposedRanges({shadowRoots:[root]})[0]; }
+    catch { try { composed = selection.getComposedRanges(root)[0]; } catch { composed = undefined; } }
+    if (!composed || composed.collapsed || !inside(composed)) continue;
     range = host.ownerDocument.createRange();
-    range.setStart(r.startContainer, r.startOffset); range.setEnd(r.endContainer, r.endOffset);
+    range.setStart(composed.startContainer,composed.startOffset);
+    range.setEnd(composed.endContainer,composed.endOffset);
     break;
-}
+  }
   if (!range) return null;
-  for (const el of host.querySelectorAll(".message-spoiler")) if (range.intersectsNode(el)) return null;
-  const view = quoteLeaves(body, parseCollective);
-  const starts= [];
-  view.reduce((at, l) => { starts.push(at); return at + l.text.length; }, 0);
-  let cursor = 0, start = Infinity, end = -Infinity;
-  const take = (kind, text) => {
-    for (let i = cursor; i < view.length; i++) if (view[i].kind === kind && (text === undefined || view[i].text === text)) { cursor = i + 1; return i; }
-    return -1;
-};
-  const seen = new Set();
-  const walker = host.ownerDocument.createTreeWalker(host, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const el = n.parentElement;
-    if (el?.closest("[data-quote-skip], .message-spoiler")) continue;
-    const atom = el?.closest("[data-quote-atom]");
-    if (atom && host.contains(atom)) {
-      if (seen.has(atom)) continue;
-      seen.add(atom);
-      const i = take("mention");
-      if (i >= 0 && range.intersectsNode(atom)) { start = Math.min(start, starts[i]); end = Math.max(end, starts[i] + view[i].text.length); }
+  for (const spoiler of host.querySelectorAll(".message-spoiler")) if (range.intersectsNode(spoiler)) return null;
+  const walker = host.ownerDocument.createTreeWalker(host,NodeFilter.SHOW_TEXT);
+  let start = Infinity, end = -Infinity;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!range.intersectsNode(node)) continue;
+    const from = node === range.startContainer ? range.startOffset : 0;
+    const to = node === range.endContainer ? range.endOffset : node.data.length;
+    if (from >= to) continue;
+    const atom = node.parentElement?.closest("[data-quote-atom]");
+    const span = quoteSpans.get(atom || node);
+    // A shortened URL label or synthetic glyph has no source range.
+    if (!span) {
+      if (node.data.slice(from,to).trim()) return null;
       continue;
-}
-    const i = take("text", n.data);
-    if (!range.intersectsNode(n)) continue;
-    if (i < 0) { if (n.data.trim()) return null; else continue; }
-    const from = n === range.startContainer ? range.startOffset : 0;
-    const to = n === range.endContainer ? range.endOffset : n.data.length;
-    if (from < to) { start = Math.min(start, starts[i] + from); end = Math.max(end, starts[i] + to); }
-}
-  if (!(start < end)) return null;
-  return sliceQuote(view, start, end);
+    }
+    start = Math.min(start,span.start + (atom ? 0 : from));
+    end = Math.max(end,atom ? span.end : span.start + to);
+  }
+  return start < end ? sliceQuote(quoteLeaves(body,parseCollective),start,end) : null;
 }

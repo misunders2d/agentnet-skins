@@ -63,7 +63,10 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
       if(path==='/api/remind/done'||path==='/api/remind/cancel'){f.overview.reminders=f.overview.reminders.filter(x=>x.message!==body.id);return{note:'Reminder updated'};}
       if(path==='/api/act'||path==='/api/refresh')return{};throw Error('Unexpected write '+path);
      }
-     if(u.pathname==='/api/schedules')return structuredClone(u.searchParams.has('id')?f.records.find(x=>x.id===u.searchParams.get('id')):f.records.filter(r=>u.searchParams.get('all')==='1'||!['sent','cancelled'].includes(r.state)));
+     if(u.pathname==='/api/schedules'){
+      if(f.listUnavailable)throw Error('List unavailable');
+      return structuredClone(u.searchParams.has('id')?f.records.find(x=>x.id===u.searchParams.get('id')):f.records.filter(r=>u.searchParams.get('all')==='1'||!['sent','cancelled'].includes(r.state)));
+     }
      if(u.pathname==='/api/schedule/audience')return{persons:['briar'],pids:[]};
      if(u.pathname==='/api/dm')return structuredClone(f.dm);
      if(u.pathname==='/api/thread')return structuredClone(f.thread);
@@ -132,9 +135,13 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
     assert((await details.innerText()).includes(body.trimEnd()),'full body remains in exact selected details');
     if(detail){
      await details.getByText(detail,{exact:true}).waitFor();
+     await page.evaluate(()=>{f.records[0].detail='A deadline changed the review reason.';fixture.push();});
+     await details.getByText('A deadline changed the review reason.',{exact:true}).waitFor();
+     await page.evaluate(()=>{f.listUnavailable=true;});
      await details.getByRole('button',{name:'Send now',exact:true}).click();
      await row.getByText('The recipient has no verified device.',{exact:true}).waitFor();
      assert.equal(await row.getByText(detail,{exact:true}).count(),0);
+     await page.evaluate(()=>{f.listUnavailable=false;});
      await row.click();
     }
     if(state==='dispatching'){assert.equal(await dialog.getByRole('button',{name:'Edit schedule',exact:true}).count(),0);await dialog.getByRole('button',{name:'Close details',exact:true}).click();}

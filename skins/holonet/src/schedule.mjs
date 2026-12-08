@@ -169,8 +169,15 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
   }
   async function refresh(){
     if(!viewing()||pane!=='list')return;
-    const version=epoch,request=++listRequest,chat=conv;loading=true;paint();
-    try{const result=await host.api('/api/schedules?'+new URLSearchParams({...(!inOutbox?{conv:chat}:{}),all:inOutbox?'0':'1'}));if(viewing(version)&&request===listRequest&&!selected)rows=result||[];}
+    const version=epoch,request=++listRequest,chat=conv;loading=true;if(!selected)paint();
+    try{const result=await host.api('/api/schedules?'+new URLSearchParams({...(!inOutbox?{conv:chat}:{}),all:inOutbox?'0':'1'}));if(viewing(version)&&request===listRequest){
+      if(!selected)rows=result||[];
+      else{
+        const status=content.querySelector('[data-schedule-current]');
+        const latest=(result||[]).find(row=>row.id===selected.id);
+        if(status)status.textContent=latest?(latest.state==='needs_review'?reviewReason(latest):states[latest.state]||'Unavailable'):'This schedule changed. Reopen Scheduled to see its status.';
+      }
+    }}
     catch{if(viewing(version)&&request===listRequest)notice='Scheduled messages could not be loaded. Close and reopen to try again.';}
     finally{if(viewing(version)&&request===listRequest){loading=false;if(!selected)paint();}}
   }
@@ -214,7 +221,13 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
   async function action(run){
     if(!viewing()||busy)return;
     const version=epoch;busy=true;notice='';paint();
-    try{await run();if(viewing(version)){selected=null;review=null;approved=undefined;await refresh();}}
+    try{
+      const returned=await run();
+      if(viewing(version)){
+        if(returned?.id&&returned.state==='needs_review')rows=rows.map(row=>row.id===returned.id&&row.rev<=returned.rev?returned:row);
+        selected=null;review=null;approved=undefined;await refresh();
+      }
+    }
     catch{if(viewing(version)){selected=null;review=null;approved=undefined;await refresh();notice='The action was not confirmed or the revision changed. Review the refreshed list before trying again. No audience was changed automatically.';}}
     finally{busy=false;if(viewing(version))paint();}
   }
@@ -315,7 +328,8 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
       detail.append(para(maskSpoilers(shownWithoutMarker(original.body||''))||'Attachment message'),para(original.topic?topicText(original.topic,original.conv):'Main flow'),para(audienceText(original.audience||{},original.conv)));
       for(const file of original.files||[])detail.append(para(file.name));
       if(original.timezone&&original.timezone!==zone())detail.append(para('Saved timezone: '+original.timezone));
-      if(original.state==='needs_review')detail.append(para(reviewReason(original)));
+      const status=para(row.state==='needs_review'?reviewReason(row):states[row.state]||'Unavailable','status');
+      status.setAttribute('data-schedule-current','');detail.append(status);
       if(mutable(original)){
         if(editing)paintEdit(original,detail);
         else detail.append(button('Edit schedule',()=>{editing=true;editBody=replyText(original.body);editTime=localScheduleTime(new Date(original.due));removeFiles=false;review=null;approved=undefined;paint();},busy),button('Send now',()=>void action(()=>host.api('/api/schedule/send_now',{id:original.id,rev:original.rev})),busy),button('Cancel schedule',()=>void action(()=>host.api('/api/schedule/cancel',{id:original.id,rev:original.rev})),busy));
@@ -372,6 +386,6 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
   // Freeze the open editor and its original revision. Repainting on a host
   // push replaces native inputs/focus and used to discard the entire edit.
   // Save still uses CAS; closing the editor explicitly reloads current state.
-  off=subscribe?.(()=>{if(viewing()&&pane==='list'&&!selected)void refresh();else if(viewing()&&pane!=='create'&&pane!=='list')paint();});changed();
+  off=subscribe?.(()=>{if(viewing()&&pane==='list')void refresh();else if(viewing()&&pane!=='create'&&pane!=='list')paint();});changed();
   return {openCreate,openList,openOutbox,close,update,get blocking(){return block();},destroy(){if(dead)return;close();dead=true;off?.();ledger.dispose();dialog.removeEventListener('cancel',cancel);menu.remove();}};
 }

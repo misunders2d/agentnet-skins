@@ -19,6 +19,7 @@ threads[other].messages[0].body='Same ID in another chat';
 let opened,changed;const f=window.fixture={uploads:[],writes:[],reads:[],discards:[],copies:[],topicPosts:[],acks:[],open:id=>opened(id,'conversation')};
 f.holdOverview=new URL(location).searchParams.has('cold');
 f.openMessage=(id,context)=>opened(id,'message',context);
+f.freezeChat=id=>{threads[id].frozen='This chat is frozen.';};
 f.addHistory=count=>{
  for(const view of Object.values(threads)){
   const template=view.messages[0];
@@ -57,7 +58,11 @@ const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fi
    if(f.holdOverview)await new Promise(resolve=>{f.releaseOverview=resolve;});
    return structuredClone(overview);
   }
-  if(p.startsWith('/api/dm?')){f.dmReads=(f.dmReads||0)+1;return structuredClone(threads[new URL(p,location).searchParams.get('id')]);}
+  if(p.startsWith('/api/dm?')){
+   f.dmReads=(f.dmReads||0)+1;
+   if(f.holdChat)await new Promise(resolve=>{f.releaseChat=resolve;});
+   return structuredClone(threads[new URL(p,location).searchParams.get('id')]);
+  }
   if(p==='/api/dm/send')return new Promise((resolve,reject)=>f.writes.push({body:b,resolve,reject}));
   if(p.startsWith('/api/agents'))return{agents:[]};
   if(p.includes('/groups/invitations'))return[];
@@ -245,12 +250,33 @@ test('MEL-905 quotes the selected occurrence and keeps the signed display parent
    try{
     await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);
     await page.waitForFunction(()=>window.ready);
-    await page.evaluate(()=>{fixture.open('c'.repeat(64));fixture.incoming("Again **here** and **here**, ||here||");});
+    const original="Again **here** and **here**, ||here||\n\nhttps://example.test/"+'folder/'.repeat(12)+"\n\nexample.test/…\n\n~~~text\nSame\nSame\n~~~";
+    await page.evaluate(body=>{fixture.open('c'.repeat(64));fixture.incoming(body);},original);
     const target='2'.repeat(32),row=page.locator(skin==='zoom'?'#zoom .zoom-message':'#m-'+target);
     if(skin==='zoom'){
      await page.locator('#m-'+target+' .mc-bubble').tap();
      await row.waitFor().catch(error=>{throw Error(errors.join('\n')||error.message,{cause:error});});
     }
+    const projections=await row.evaluate(async(row,{skin,original})=>{
+     const {selectedQuote}=await import('/skin/'+skin+'/message-markdown.mjs');
+     const body=row.querySelector('[data-quote-root]');
+     const selection=body.getRootNode().getSelection();
+     const select=node=>{
+      const range=body.ownerDocument.createRange();
+      range.selectNodeContents(node);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return selectedQuote(body,original);
+     };
+     const short=select(body.querySelector('a'));
+     const same=[...body.querySelector('pre code').childNodes].filter(n=>n.textContent==='Same');
+     const first=select(same[0]), second=select(same[1]);
+     selection.removeAllRanges();
+     return {short,first,second};
+    },{skin,original});
+    assert.equal(projections.short,null,'a shortened link cannot select a same-looking paragraph');
+    assert.equal(projections.second.text,'`Same`','each code line keeps its source range');
+    assert.equal(projections.second.at-projections.first.at,5,'the second code occurrence follows one line break');
     await row.locator('.msg-menu summary').focus();
     const second=row.locator('[data-quote-root] strong').nth(1);
     await second.evaluate(node=>{
@@ -352,6 +378,10 @@ test('MEL-911 cold Android notification shows the exact stored message before th
    try{
     await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin+'&android=1&cold=1');
     await page.waitForFunction(()=>window.ready&&fixture.releaseOverview);
+    assert(await page.locator('#settings-btn').evaluate(button=>{
+     button.focus();
+     return button.getRootNode().activeElement!==button;
+    }),'startup controls cannot receive keyboard focus');
     const started=await page.evaluate(({id,conv,history})=>{
      fixture.addHistory(history);
      const start=performance.now();
@@ -368,10 +398,20 @@ test('MEL-911 cold Android notification shows the exact stored message before th
     // notification selects its conversation once the catalog becomes ready.
     await page.evaluate(id=>fixture.openMessage(id,{conv:'d'.repeat(64),dir:'in'}),id);
     await preview.getByText('Same ID in another chat',{exact:true}).waitFor();
-    await page.evaluate(()=>{fixture.holdOverview=false;fixture.releaseOverview();});
+    await page.evaluate(()=>{
+     fixture.freezeChat('d'.repeat(64));
+     fixture.holdChat=true;fixture.holdOverview=false;fixture.releaseOverview();
+    });
+    await page.waitForFunction(()=>fixture.releaseChat);
+    assert(await preview.isVisible(),'the preview remains visible while the fresh authority read is held');
+    assert.equal(await page.evaluate(()=>fixture.acks.length),0);
+    await page.evaluate(()=>{fixture.holdChat=false;fixture.releaseChat();});
     await preview.waitFor({state:'hidden'});
-    await page.getByText('Same ID in another chat',{exact:true}).last().waitFor();
-    assert.equal(await page.evaluate(()=>fixture.dmReads),2,'the startup view is reused');
+    const landing=page.locator(skin==='zoom'?'#zoom .zoom-message':'#m-'+id);
+    await landing.getByText('Same ID in another chat',{exact:true}).waitFor();
+    assert.equal(await landing.getByRole('button',{name:'Reply',exact:true}).count(),0);
+    assert.equal(await landing.locator('.msg-menu button').filter({hasText:'Move to topic…'}).count(),0);
+    assert.equal(await page.evaluate(()=>fixture.dmReads),3,'the interactive chat makes a fresh authority read');
    }finally{await page.close();}
   }
  }finally{await browser.close();await new Promise(r=>server.close(r));}

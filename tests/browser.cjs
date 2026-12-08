@@ -21,6 +21,10 @@ async function mentionAgent(box,agent){
 // every failing check; any collected failure still fails the run.
 const check=(ok,message)=>{if(!ok)result.failures.push(message);};
 const delayedFileGate=()=>{let release,started;const gate=new Promise(r=>release=r),start=new Promise(r=>started=r);return {release,start,route:async route=>{started();await gate;await route.continue();}};};
+const settledFileCopies=message=>message
+ .filter({has:page.locator('.copy-list').getByText('your phone: delivered',{exact:true})})
+ .filter({has:page.locator('.copy-list').getByText('Vitalii’s desk: delivered',{exact:true})})
+ .filter({hasNotText:'Sending…'});
 const pushFileView=async tag=>{
  const body='Arrived while a file opened '+tag+' '+runID;
  await page.evaluate(([conv,body])=>window.agentnet.api('/api/dm/send',{conv,body}),[seed.dm_vitalii,body]);
@@ -35,11 +39,10 @@ const classic={
  searchHit:()=>page.locator('#conv-list').getByText(/Vitalii/).first(),
  async send(text,file){if(file)await page.locator('#file-input').setInputFiles(file);await page.locator('#body').fill(text);await page.locator('#composer').evaluate(f=>f.requestSubmit());},
  sent:text=>page.locator('#timeline').getByText(text,{exact:true}),
- // The stored file message (it lists its copies), not its pending preview,
- // once no copy is still sending: the send's own reload (preview to stored)
- // and a queued copy's delivery redraw this row, so only a settled row
- // isolates the push.
- async fileView(filename){const row=page.locator('#timeline .msg').filter({hasText:filename});await row.filter({has:page.locator('.copy-list')}).filter({hasNotText:'Sending…'}).waitFor().catch(async e=>{throw new Error(e.message.split('\n')[0]+' row text: '+await row.first().textContent({timeout:2000}).catch(()=>'(none)'));});return row;},
+ // Wait for the fixture's two online devices to acknowledge before testing
+ // a push that should leave the file row unchanged. Earlier test browsers are
+ // offline and can settle at relay custody.
+ async fileView(filename){const row=page.locator('#timeline .msg').filter({hasText:filename});await settledFileCopies(row).waitFor().catch(async e=>{throw new Error(e.message.split('\n')[0]+' row text: '+await row.first().textContent({timeout:2000}).catch(()=>'(none)'));});return row;},
  // Each round sends in the main flow; reselecting the pressed Main rerenders that same view.
  main:async()=>{const main=page.locator('.topics-bar').getByRole('button',{name:/^Main(?: flow)?$/});await main.click();await page.locator('.topics-bar').getByRole('button',{name:/^Main(?: flow)?$/,pressed:true}).waitFor();},
  rerender:async tag=>classic.sent(await pushFileView(tag)).waitFor({state:'attached'}),
@@ -66,7 +69,7 @@ const zoom={
  async send(text,file){await writeButton().click();await page.locator('#write-body').fill(text);if(file)await page.locator('#write-files').setInputFiles(file);await page.locator('#dialog-ok').click();await page.locator('#dialog').waitFor({state:'hidden'});},
  sent:text=>z().locator('.mini-chat').getByText(text,{exact:true}),
  async fileView(filename){await settled();await z().locator('button.mc-bubble').filter({hasText:filename}).click(); // the stored message, not its pending preview
- await z().locator('.zoom-message').waitFor();await settled();return z().locator('.zoom-message');},
+ const message=z().locator('.zoom-message');await settledFileCopies(message).waitFor();await settled();return message;},
  // A pushed change (a message arriving in this DM) redraws the open message.
  async rerender(tag){
   const navigation=await z().locator('.zoom-content').evaluateHandle(node=>node.previousElementSibling);

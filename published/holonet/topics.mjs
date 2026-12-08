@@ -4,6 +4,82 @@ import {holdChoices,pagedChoices,placeChoices} from './choices.mjs';
 // Shared skin source, copied into each independent package at build time.
 // Host API v1 only: no provider, storage, transport or global document access.
 export const TOPIC_UI = Object.freeze({barMax:4,pageSize:50,undoDelay:6000});
+
+/** Move exactly one message through the existing topic organization review. */
+export function moveOneTopic({ el, dialog, api, conv, view, message, current, moved, freshID }) {
+ const preview = el("p", {class:"quote"}, maskSpoilers(message.text || message.body || "") || "Message with files");
+ const select = el("select", {"aria-label":"Destination topic"},
+  el("option", {value:"new"}, "A new topic"),
+  conv && el("option", {value:"main"}, "Main flow"));
+ const input = el("input", {"aria-label":"New topic name", maxLength:"120"});
+ const title = el("label", {}, "New topic name", input);
+ const status = el("p", {role:"status", class:"hint"});
+ const topics = new Set();
+ const addTopics = rows => {
+  for (const row of rows) {
+   if (topics.has(row.id)) continue;
+   topics.add(row.id);
+   select.append(el("option", {value:row.id}, row.title || "Untitled topic"));
+  }
+ };
+ const matchesAgent = row => row.id !== view.topic?.id && row.agent_host === view.topic?.agent_host &&
+  row.agent_key === view.topic?.agent_key && (row.agent_id || "") === (view.topic?.agent_id || "");
+ const more = el("button", {type:"button", class:"text-btn", hidden:true}, "Load more topics");
+ let next = "";
+ const load = async () => {
+  more.disabled = true;
+  const query = new URLSearchParams({peer:view.peer, limit:"200", agent_id:view.topic?.agent_id || ""});
+  if (view.topic?.agent_host) query.set("agent_host", view.topic.agent_host);
+  if (view.topic?.agent_key) query.set("agent_key", view.topic.agent_key);
+  if (next) query.set("before", next);
+  try {
+   const page = await api("/api/topics?" + query);
+   if (!current() || !select.isConnected) return;
+   addTopics((page.topics || []).filter(matchesAgent));
+   next = page.next || "";
+   more.hidden = !next;
+   status.textContent = "";
+  } catch (error) {
+   if (!current() || !select.isConnected) return;
+   status.textContent = error.message;
+   more.hidden = false;
+  } finally { more.disabled = false; }
+ };
+ more.addEventListener("click", load);
+ select.addEventListener("change", () => { title.hidden = select.value !== "new"; });
+ if (conv) addTopics((view.topics || []).filter(t => t.state === "active" && t.id !== message.topic));
+ const controls = el("fieldset", {}, el("label", {}, "Destination", select), title, more);
+ dialog({title:"Move to topic", body:[preview, controls, status],
+  focus:select, ok:"Review move", run:async () => {
+   if (!current()) throw Error("This conversation changed. Open the move again.");
+   const destination = select.value;
+   const name = input.value.trim();
+   if (destination === "new" && !name) throw Error("Enter a new topic name.");
+   const label = destination === "new" ? name : select.selectedOptions[0].textContent;
+   controls.disabled = true;
+   status.textContent = "Checking move…";
+   let review;
+   try {
+    review = await api("/api/topic/organization/preview", {
+     conv, ...(!conv ? {peer:view.peer} : {}), ids:[message.id],
+     topic:destination === "new" ? freshID : destination === "main" ? "" : destination,
+     ...(destination === "new" ? {new:true,title:name} : destination === "main" ? {main:true} : {}),
+    });
+   } finally { status.textContent = ""; controls.disabled = false; }
+   if (!current() || !select.isConnected) return;
+   const progress = el("p", {role:"status", class:"hint"});
+   dialog({title:"Review move", body:[el("p", {}, "Move one message to “" + label + "”?"), preview, progress],
+    ok:"Move message", run:async () => {
+     if (!current()) throw Error("This conversation changed. Open the move again.");
+     progress.textContent = "Moving…";
+     try {
+      await api("/api/topic/organization/apply", review);
+     } finally { progress.textContent = ""; }
+     if (current()) moved();
+    }});
+  }});
+ if (!conv) { status.textContent = "Loading topics…"; void load(); }
+}
 const unreadFirst=(a,b)=>Number(b.unread>0)-Number(a.unread>0)||Date.parse(b.last_at||'')-Date.parse(a.last_at||'')||String(b.topic??b.id).localeCompare(String(a.topic??a.id))||String(a.conv||a.peer||'').localeCompare(String(b.conv||b.peer||''));
 export function topicControls(root,{api,choose,chooseRoot,fresh,changed,announce,isFresh=()=>false}) {
  const doc=root.ownerDocument,win=doc.defaultView,bar=doc.createElement('nav');bar.className='topics-bar';bar.setAttribute('aria-label','Topics');

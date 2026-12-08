@@ -1,3 +1,4 @@
+import { replyText, samePickedQuote, withQuoteOf } from './message-markdown.mjs';
                                      
                                                   
 
@@ -37,7 +38,7 @@ export function scheduleDue(local        , now = Date.now()) {
 }
 export function captureSchedule(id        , conv        , body        , draft       , due        , timezone        , audience                     )                  {
   scheduleDue(due);
-  if (!body.trim() && !draft.files?.length) throw Error("Write a message or choose a file first.");
+  if (!replyText(body).trim() && !draft.files?.length) throw Error("Write a message or choose a file first.");
   const approved = Object.freeze({...audience, persons:Object.freeze([...(audience.persons || [])]), pids:Object.freeze([...(audience.pids || [])])})                                  ;
   const files = Object.freeze((draft.files || []).map(f => Object.freeze({...f})))                           ;
   const captured = Object.freeze({...draft, files});
@@ -70,7 +71,7 @@ export function unchangedScheduledFiles(current       , attempt                 
 export function scheduleEdit(row                 , body        , due        , timezone        , removeFiles         , audience                      )                  {
   scheduleDue(due);
   if (!body.trim() && (removeFiles || !row.files?.length)) throw Error("Include a message or keep an attachment.");
-  return {id:row.id,rev:row.rev,conv:row.conv,topic:row.topic,body,reply_to:row.reply_to,quote:row.quote,due,timezone,
+  return {id:row.id,rev:row.rev,conv:row.conv,topic:row.topic,body:withQuoteOf(row.body,body),reply_to:row.reply_to,quote:row.quote,due,timezone,
     ...(removeFiles ? {files:[]} : {}), ...(audience ? {audience} : {})};
 }
 export function scheduleRefused(error         ) {
@@ -84,7 +85,8 @@ export function clearScheduledDraft(current       , attempt                 )   
   if(unchanged===null)return current;
   const keys=new Set(unchanged.map(f=>f.key));
   const next={...current,files:(current.files || []).filter(f=>!keys.has(f.key))};
-  if(current.text===attempt.draft.text){next.text="";if(current.agent===attempt.draft.agent)next.agent=undefined;}
-  if(current.replyTo===attempt.draft.replyTo)next.replyTo=undefined;
+  const sameReply = current.replyTo === attempt.draft.replyTo && samePickedQuote(current.fragment,attempt.draft.fragment);
+  if(sameReply && current.text===attempt.draft.text){next.text="";if(current.agent===attempt.draft.agent)next.agent=undefined;}
+  if(sameReply){next.replyTo=undefined;next.fragment=undefined;}
   return next;
 }

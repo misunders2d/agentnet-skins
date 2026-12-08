@@ -5,20 +5,20 @@
       "id": "classic",
       "name": "Classic",
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "api": 1,
-      "agentnet": "v0.11.20",
-      "digest": "be0fb5139ef5ad5f6cdac29e53f5ef75101a10d0e8d3e7477aeba8cdfc68fc83",
+      "agentnet": "v0.11.21",
+      "digest": "c9ed496587e862cf7e8a0f40bdf13e48c67963f04899d60fd27623d391dd9da4",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "2980720686f7197003406bde9afe7926fc9daae5c49a52213dbc8cffca243592",
+          "sha256": "edd9d9e529f3ae79c368fb316ff3a36633cfb06ec1148a5f248718d1422a3ba0",
           "size": 884
         },
         {
           "path": "entry.mjs",
-          "sha256": "7cec77718f2056e251d2274c5734b7fe7cb765d1388a81fe9578c4e61c03a643",
-          "size": 491201
+          "sha256": "031abb765bc4e21fb05671ae25f907b2094e13e88f245b7cb4911e4eb22b131b",
+          "size": 498904
         },
         {
           "path": "composer-followup.mjs",
@@ -27,13 +27,13 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "ee623ea81ff8ac6a25058bc626af2c010347ba284821ba735a8ec82c489be697",
+          "sha256": "4d5ca57bb3d290b231a9f1109ff2a801c0a728e3a1b5f3c5585a69dc15b8744d",
           "size": 900
         },
         {
           "path": "style.css",
-          "sha256": "47fb896d4fbb0874095148a3259275d249303a4db81dd647d8842585497604ab",
-          "size": 72263
+          "sha256": "5f267118f971dea050656d491d9139042782a27a2e19b6162262b78ea413ffba",
+          "size": 73211
         },
         {
           "path": "template.mjs",
@@ -82,8 +82,8 @@
         },
         {
           "path": "topics.mjs",
-          "sha256": "7135dd66028ced25605a7a1dd2217247c337f9ab11ce737435bc6830f1533989",
-          "size": 17940
+          "sha256": "060742241648999f2c9f4babd8e5f7d715089202800dfb5ec8a4c23641e40b7e",
+          "size": 21779
         },
         {
           "path": "person-topics.mjs",
@@ -117,8 +117,8 @@
         },
         {
           "path": "message-markdown.mjs",
-          "sha256": "2699bfb3d0d799d60216873f75514e21ceb31bb619940618f4f7f367121889d1",
-          "size": 6664
+          "sha256": "65d3c21afa10ac10549c2289d103e275a46313a9e72e3be9ed74329912a76292",
+          "size": 24596
         },
         {
           "path": "reaction-preferences.mjs",
@@ -152,8 +152,8 @@
         },
         {
           "path": "choices.mjs",
-          "sha256": "fbb941bd6937a2d5c63502a269f56973829c615d3ba2579ce3500ec76d61ad15",
-          "size": 4904
+          "sha256": "a5d81e8603ee2329054848f909d991d7606eb2619aa76aa2c0879c50663217a0",
+          "size": 6911
         },
         {
           "path": "unread-review.mjs",
@@ -162,13 +162,13 @@
         },
         {
           "path": "schedule.mjs",
-          "sha256": "719b6ed8fb5a2bcd254d3efb39d1c74c996e5e24113b52d15197d5e085293755",
-          "size": 31328
+          "sha256": "6756877f6ffefdf6620aef49501aae436d5c835b37d2745404d2ba1ee2e58db1",
+          "size": 32469
         },
         {
           "path": "schedule-model.mjs",
-          "sha256": "3d9193faa1923a7471b5eca6f2e053d0b5ebdb37388862fcddae90d8b250f985",
-          "size": 5783
+          "sha256": "d2f860795dfdf8fd221840fc68a6ef26b46435c03b515c397c5a8007d870da07",
+          "size": 6035
         },
         {
           "path": "schedule-saves.mjs",
@@ -207,20 +207,20 @@
       "id": "holonet",
       "name": "Holonet",
       "description": "A starship comms console for AgentNet: command navigation across the top, a framed transmission display, a crew panel and a command dock for writing. A brief scanner sweep and split shutters mark what you open, and both stay still when your device asks for less motion. Every chat, topic, agent and setting is still there.",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "api": 1,
-      "agentnet": "v0.11.20",
-      "digest": "06f087697bf6e62e921fd9335db0a502c01c140d32386e094a47630382e6852a",
+      "agentnet": "v0.11.21",
+      "digest": "08ff0ce86c41004dcbb148926bb5926469866a069febc1d1a03ca500aee0238a",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "ac574f66520ec3f2f5868948c221368eb64b1e69fbb9f65fe3508213d9b34b1d",
+          "sha256": "e8e65b62d93f0b0bc3a175528c8f8a20a93b5ef911c12ab9bd2cb1aa0256e6ca",
           "size": 846
         },
         {
           "path": "entry.mjs",
-          "sha256": "47037f6b7cfef41a67f6810359cf7c56f1336f703ed1056cd4cab07ce524af70",
-          "size": 465708
+          "sha256": "4908add1b8d140aeb3e49bfdf8b0cb7ada1195a4516676547081070b645f858e",
+          "size": 473299
         },
         {
           "path": "composer-followup.mjs",
@@ -229,13 +229,13 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "587247bebf8cae4c308c5beb44b355b43239b98b6b97407ae9f13eaa8794c32b",
+          "sha256": "2a0aaee9c2cc4b57b1a6a6ac62c1f01044954f40540d54e05d43c41b4e83a92e",
           "size": 862
         },
         {
           "path": "style.css",
-          "sha256": "fd2b0221610e6ec010c49ebaa8cdeedba922c7d9421587efc0359d3a92e6256b",
-          "size": 88710
+          "sha256": "2909edfdbce256ffb38dff860c9f21cb8d78ff7f2cedf47226ba7ec2ab04a834",
+          "size": 89658
         },
         {
           "path": "template.mjs",
@@ -289,13 +289,13 @@
         },
         {
           "path": "message-markdown.mjs",
-          "sha256": "2699bfb3d0d799d60216873f75514e21ceb31bb619940618f4f7f367121889d1",
-          "size": 6664
+          "sha256": "65d3c21afa10ac10549c2289d103e275a46313a9e72e3be9ed74329912a76292",
+          "size": 24596
         },
         {
           "path": "topics.mjs",
-          "sha256": "90c0d6671a669f768c2292de5a6a973ff6c189dbb8630c30c8486a954977c8e1",
-          "size": 18165
+          "sha256": "9f91631dec0e1186b80a031d1b65e759ac180ca2978d3123916ea3b811606efa",
+          "size": 22004
         },
         {
           "path": "optimistic.mjs",
@@ -339,8 +339,8 @@
         },
         {
           "path": "choices.mjs",
-          "sha256": "fbb941bd6937a2d5c63502a269f56973829c615d3ba2579ce3500ec76d61ad15",
-          "size": 4904
+          "sha256": "a5d81e8603ee2329054848f909d991d7606eb2619aa76aa2c0879c50663217a0",
+          "size": 6911
         },
         {
           "path": "video-file.mjs",
@@ -354,13 +354,13 @@
         },
         {
           "path": "schedule.mjs",
-          "sha256": "719b6ed8fb5a2bcd254d3efb39d1c74c996e5e24113b52d15197d5e085293755",
-          "size": 31328
+          "sha256": "6756877f6ffefdf6620aef49501aae436d5c835b37d2745404d2ba1ee2e58db1",
+          "size": 32469
         },
         {
           "path": "schedule-model.mjs",
-          "sha256": "3d9193faa1923a7471b5eca6f2e053d0b5ebdb37388862fcddae90d8b250f985",
-          "size": 5783
+          "sha256": "d2f860795dfdf8fd221840fc68a6ef26b46435c03b515c397c5a8007d870da07",
+          "size": 6035
         },
         {
           "path": "schedule-saves.mjs",
@@ -404,25 +404,25 @@
       "id": "pulp",
       "name": "Pulp",
       "description": "A 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, every topic opens with a chapter card, requests for your OK arrive as a glowing case, and your agents wear costumes. Everything Comic does, in a new look.",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "api": 1,
-      "agentnet": "v0.11.20",
-      "digest": "f4f66e603f14481466286f6623891547c8e39f057fbbf20a09766f22bbb9d3f1",
+      "agentnet": "v0.11.21",
+      "digest": "7410fa00577ef84ba1b8e743bdb6f8e0832af608ac8b5290f893e673fc336717",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "51716bf8c3ef53a7d88812207c5cdb55c036dafc5836f716eec91a9d35eba011",
+          "sha256": "1821e7768297d77fdcbd01dbc7c27498d7b3a4b3029aabc9cf51a560404a3925",
           "size": 1435
         },
         {
           "path": "entry.mjs",
-          "sha256": "839818f5e3a53db0c2b5abf9ffa8c5106a4ff582edb6eff7e6233833d4e6fa89",
-          "size": 1621629
+          "sha256": "2031183d0986012d0b07da788053b60536a4fe3babe1aa63d1127893f7e08b5d",
+          "size": 1636242
         },
         {
           "path": "style.css",
-          "sha256": "8aecebc5dac3f9f30eaa669400d083ad6e347d78e5fd3672ad90d06ae5469f6b",
-          "size": 100749
+          "sha256": "4614589ae8178231b9b65fda427848ac55e5bb1f0e76f1f5c0e39bf35f9f4fc5",
+          "size": 100671
         },
         {
           "path": "document.css",
@@ -591,20 +591,20 @@
       "id": "zoom",
       "name": "Zoom",
       "description": "Move through your workspace by zooming in: everyone, then one person, then a conversation, then a single message with everything known about it. Esc steps back out. You write in a focused dialog, and every chat, topic, agent and setting is still there.",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "api": 1,
-      "agentnet": "v0.11.20",
-      "digest": "e3b8518d0843d88f9fb31985803cb429752d5ca159624d52b8f5dd23c0b8a982",
+      "agentnet": "v0.11.21",
+      "digest": "db19573097f4f6196063c6d31cd16b25580e2f3dba417d3b27ba2456c8b054f7",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "5032951819b46c92ca53f6b4d8847e7d4600391e307be929f74defb96babfd18",
+          "sha256": "e3bf81899c91a31ff7fdd3db7d63da633a0890dcf290c21f06aff53e6b3cbbf0",
           "size": 878
         },
         {
           "path": "entry.mjs",
-          "sha256": "689da6a97371075400a9a0a3717d8ce6c6636883579c69b282bb80b74cb6cb69",
-          "size": 512259
+          "sha256": "df02951e66f9289bf1b5ff1d62902209bb149299c9aef8397eef46ea7b7e51df",
+          "size": 521860
         },
         {
           "path": "composer-followup.mjs",
@@ -613,13 +613,13 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "ce5d4ee4ae3ce59c9c7b41639457593ffc474f1849fa317209fb9cad6a6efb2b",
+          "sha256": "ef929353228c57df9a19ef5b229fafe1b5b90d659fcfa599792d0e7349606e6d",
           "size": 894
         },
         {
           "path": "style.css",
-          "sha256": "e13c6c1822859ad4790378c0434c9f7b51eb03bf87668a4e2475e318a2be6064",
-          "size": 77786
+          "sha256": "bb9407ab1a4cc113f5509326aefacaba628bba71da24fd216490f49b4f614cf1",
+          "size": 78734
         },
         {
           "path": "template.mjs",
@@ -668,8 +668,8 @@
         },
         {
           "path": "topics.mjs",
-          "sha256": "7135dd66028ced25605a7a1dd2217247c337f9ab11ce737435bc6830f1533989",
-          "size": 17940
+          "sha256": "060742241648999f2c9f4babd8e5f7d715089202800dfb5ec8a4c23641e40b7e",
+          "size": 21779
         },
         {
           "path": "person-topics.mjs",
@@ -703,8 +703,8 @@
         },
         {
           "path": "message-markdown.mjs",
-          "sha256": "2699bfb3d0d799d60216873f75514e21ceb31bb619940618f4f7f367121889d1",
-          "size": 6664
+          "sha256": "65d3c21afa10ac10549c2289d103e275a46313a9e72e3be9ed74329912a76292",
+          "size": 24596
         },
         {
           "path": "reaction-preferences.mjs",
@@ -738,8 +738,8 @@
         },
         {
           "path": "choices.mjs",
-          "sha256": "fbb941bd6937a2d5c63502a269f56973829c615d3ba2579ce3500ec76d61ad15",
-          "size": 4904
+          "sha256": "a5d81e8603ee2329054848f909d991d7606eb2619aa76aa2c0879c50663217a0",
+          "size": 6911
         },
         {
           "path": "unread-review.mjs",
@@ -748,13 +748,13 @@
         },
         {
           "path": "schedule.mjs",
-          "sha256": "719b6ed8fb5a2bcd254d3efb39d1c74c996e5e24113b52d15197d5e085293755",
-          "size": 31328
+          "sha256": "6756877f6ffefdf6620aef49501aae436d5c835b37d2745404d2ba1ee2e58db1",
+          "size": 32469
         },
         {
           "path": "schedule-model.mjs",
-          "sha256": "3d9193faa1923a7471b5eca6f2e053d0b5ebdb37388862fcddae90d8b250f985",
-          "size": 5783
+          "sha256": "d2f860795dfdf8fd221840fc68a6ef26b46435c03b515c397c5a8007d870da07",
+          "size": 6035
         },
         {
           "path": "schedule-saves.mjs",

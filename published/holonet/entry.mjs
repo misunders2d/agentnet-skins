@@ -5,9 +5,10 @@ import { nativeRequestItem } from "./native-request.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
-import { captureMessageSpoilers, messageMarkdown, restoreMessageSpoilers } from "./message-markdown.mjs";
+import { connectMessageFiles, messageContext, messageFileSlot, placeMessageRows } from "./choices.mjs";
+import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
 import { avatarPicture, openPictureEditor, pastePictures, sniffVideo } from "./pictures.mjs";
-import { topicControls } from './topics.mjs';
+import { moveOneTopic, topicControls } from './topics.mjs';
 import { watchVisibleRows } from './visible-rows.mjs';
 import { nativeActivityDetail } from './native-activity.mjs';
 import { unreadReview } from './unread-review.mjs';
@@ -78,8 +79,11 @@ export async function mount(root, host) {
   root.lang = navigator.language || 'en';
   const stop = createClassic(root, host);
   mounted.set(root, stop);
+  const reveal = () => { if (mounted.get(root) === stop) root.classList.remove('mounting'); };
+  // Let the host route a cold Android notification while the overview loads.
+  if (host.platform === 'android') { void stop.ready.then(reveal); return; }
   await stop.ready;
-  if (mounted.get(root) === stop) root.classList.remove('mounting');
+  reveal();
 }
 export async function unmount(root) { const stop = mounted.get(root); if (stop) { mounted.delete(root); stop(); } }
 function createClassic(root, host) {
@@ -260,9 +264,9 @@ const workspaceState = currentHost.workspaces?.state?.(currentHost.workspace.id)
 const pending = workspaceState ? (workspaceState[pendingKey] ??= {busy: false}) : {busy: false};
 const pendingChanged = () => { if (alive) syncComposer(); };
 const pendingAccepted = ({key, text, files, reply, answering}) => {
-  if (!alive || state.draftKey !== key) return;
+  if (!alive || state.draftKey !== key || !samePickedQuote(state.dmReply?.fragment,reply?.fragment)) return;
   if ($('body').value === text) { $('body').value = ''; grow(); state.typedFor = null; state.mentions = []; state.mentionText = ''; }
-  if (reply && state.dmReply?.id === reply.id) setDMReply(null);
+  if (reply && state.dmReply?.id === reply.id && samePickedQuote(state.dmReply.fragment,reply.fragment)) setDMReply(null);
   if (answering && state.answering?.id === answering.id) setAnswering(null);
   dropFiles(files); keepDraft();
 };
@@ -284,13 +288,13 @@ function fill(parent, ...kids) {
   return parent;
 }
 
-// A background timeline refresh keeps its currently open reaction picker.
-// Rebuild callbacks from current messages; preserve only presentation in this
-// exact host/chat/topic, never a picker from a different view or workspace.
-function fillTimeline(timeline, key, ...kids) {
+// Keep unchanged rows and restore reaction pickers on redrawn rows in the
+// exact host/chat/topic.
+function fillTimeline(timeline, key, view, ...kids) {
   const host=currentHost,previous=timeline.pickerScope,opened=new Map();
   const active=timeline.getRootNode().activeElement;
-  const sameView=previous?.host===host&&previous.key===key;
+  const context=messageContext(view);
+  const sameView=previous?.host===host&&previous.key===key&&previous.context===context;
   const edits=sameView ? captureMessageEdits(timeline) : [];
   const spoilers=sameView ? captureMessageSpoilers(timeline,active) : null;
   if(sameView){
@@ -299,8 +303,10 @@ function fillTimeline(timeline, key, ...kids) {
       opened.set(message.id,picker.contains(active)?{tag:active.tagName,label:active.getAttribute('aria-label'),text:active.textContent}:null);
     }
   }
-  fill(timeline,...kids);timeline.pickerScope={host,key};
-  restoreMessageEdits(edits, timeline, active);
+  placeMessageRows(timeline, present(kids), sameView, view.messages);
+  connectMessageFiles(timeline);
+  timeline.pickerScope={host,key,context};
+  restoreMessageEdits(edits.filter(({box}) => !timeline.contains(box)), timeline, active);
   if(spoilers)restoreMessageSpoilers(timeline,spoilers);
   for(const picker of timeline.querySelectorAll('.react-pick')){
     const id=picker.closest('.msg[id]')?.id;if(!opened.has(id))continue;
@@ -719,7 +725,7 @@ function fileChips(m, files) {
   const from = m.synced_from ? m.synced_from.split("/")[1] : "";
   return el("div", { class: "files" }, files.map((f, i) => {
     const idx = f.index === undefined ? i : f.index;
-    if(waitsForTap(f))return el("span",{class:"file"},el("span",{class:"file-icon","aria-hidden":"true"},fileExt(f.name)),el("span",{class:"file-text"},el("span",{class:"file-name"},f.name),el("span",{class:"file-size"},size(f.size))),fileFetchSlot(m,f,idx));
+    if(waitsForTap(f))return el("span",{class:"file"},el("span",{class:"file-icon","aria-hidden":"true"},fileExt(f.name)),el("span",{class:"file-text"},el("span",{class:"file-name"},f.name),el("span",{class:"file-size"},size(f.size))),messageFileSlot(el, () => fileFetchSlot(m,f,idx)));
     const downloadKey = m.dir + ":" + m.id + ":" + idx;
     const savedDownload = state.downloads[downloadKey];
     const slot = el("span", { class: "file-open" }, savedDownload && el("a", { href:savedDownload.url,download:f.name,class:"text-btn file-download" }, "Download " + f.name));
@@ -738,10 +744,13 @@ function fileChips(m, files) {
     let video=null;
     const local=sentHere?f.openable===true:f.openable!==false&&!['requestable','requested','unavailable'].includes(f.availability);
     if(local&&videoFileName(f.name)){
+      video=messageFileSlot(el, () => {
       let item=videoFiles.get(videoKey);
       if(item&&(item.name!==f.name||item.size!==f.size)){item.controller.destroy();videoFiles.delete(videoKey);item=null;}
       if(!item){const slotRoot=el('span',{class:'inline-video'});item={root:slotRoot,name:f.name,size:f.size};item.controller=mountVideoFile({root:slotRoot,file:f,load:()=>fetchFile(m.id,idx,m.dir,capturedHost),sniffVideo,download:()=>openFile(m.id,idx,f.name,open,slot,m.dir),allowed:()=>alive&&currentHost===capturedHost&&state.readVisit===visit&&nativeVisible&&(root.classList.contains('show-conv')||!narrowView.matches)&&$('review').hidden,onVisibility:capturedHost.android?.onVisibility?fn=>capturedHost.android.onVisibility(fn):undefined});videoFiles.set(videoKey,item);}
-      video=item.root;open.hidden=true;
+      return item.root;
+      });
+      open.hidden=true;
     }
     return el("span", { class: "file" }, el("span", { class: "file-icon", "aria-hidden": "true" }, fileExt(f.name)),
       el("span", { class: "file-text" }, el("span", { class: "file-name" }, f.name),
@@ -1325,6 +1334,7 @@ function reportSeen() {
 // showList shows the conversation list, in every lens (a summary alert,
 // or one whose conversation is not here).
 function showList(why) {
+  clearColdLanding();
   leaveReadVisit();
   closeMentions();
   clearTyping();
@@ -1400,10 +1410,25 @@ on(root,'click',async e=>{
   e.preventDefault();
   try{if(!currentHost.openLink)throw new Error('Link opening is not available here.');await currentHost.openLink(value);}catch(error){announce(error.message);}
 });
+let startupPending = currentHost.platform === "android", startupOpen = null;
+function openStartupDestination(dest) {
+  return startupOpen = openClicked(dest);
+}
 currentHost.onOpen((target, kind, context) => {
   if(kind==='topic'||kind==='thread')return openLinkTarget(target,kind,context);
   const dest = kind === 'review' ? {review: true} : kind === 'message' ? {msg: target, ...context} : kind === 'conversation' ? target : null;
-  if (dest !== null) { if (state.overview) void openClicked(dest); else state.clickedAtStart = dest; }
+  if (dest !== null) {
+    clearColdLanding();
+    if (state.overview) {
+      if (startupPending) {
+        if (dest.msg) root.append(el('section',{'data-cold-notification':'',role:'status'},'Opening message…'));
+        void openStartupDestination(dest).catch(() => {});
+      } else void openClicked(dest);
+    } else {
+      state.clickedAtStart = dest;
+      if (currentHost.platform === "android" && dest.msg) void prefetchStartupMessage(dest);
+    }
+  }
   else openNotified(target);
 }, ['message', 'review', 'topic', 'thread']);
 
@@ -2628,6 +2653,7 @@ function newDMDialog(p) {
 // ---- a DM ---------------------------------------------------------------------------
 
 function beginDM(id, readEntry = true) {
+  clearColdLanding();
   clearNotificationStatus();
   enterReadVisit("dm",id,readEntry);
   const pending=state.messageOpening;
@@ -2853,7 +2879,7 @@ function renderDMBody(scrollToEnd) {
   if(topicSelections[t.id]&&!(t.topics||[]).some(x=>x.id===topicSelections[t.id])&&!sends.merge("dm:"+t.id,t.messages).some(m=>m._local&&m.topic===topicSelections[t.id]))topicSelections[t.id]="";
   topicUI.update({conv:t.id},t.topics,topicSelections[t.id],null,topicMetadata(t));
   pruneVideos(shown);
-  fillTimeline(tl, "dm:"+t.id+":"+(topicSelections[t.id]||""), shown.length ? withDays(shown, (m, prev) => dmMsg(m, t, prev))
+  fillTimeline(tl, "dm:"+t.id+":"+(topicSelections[t.id]||""), t, shown.length ? withDays(shown, (m, prev) => dmMsg(m, t, prev))
     : el("li", { class: "hint empty-list" }, "No messages yet. What you write here goes to " + (humanGroup(t) ? "the current members of " + t.title : t.peer.label) + " only."));
   if (scrollToEnd || atEnd) tl.scrollTop = tl.scrollHeight;else restoreAnchor(tl,anchor);
   updateVisible(base,"dm");
@@ -2882,12 +2908,20 @@ function dmReplyParent(m, t, ref = m.quote) {
 function sentWhen(m) {
   return msgStamp(m.sent_at || m.at);
 }
+function pickedQuote(m,t) {
+ const fragment = parseQuote(shownText(m));
+ if (!t || !fragment || !m.quote) return null;
+ const parent = dmReplyParent(m,t);
+ return parent && !parent.deleted && (fragment.to === parent.id || fragment.to === parent.lid) &&
+   quoteMatches(fragment,quoteLeaves(shownText(parent))) ? fragment : null;
+}
 function messageReference(m,t) {
  const output=["answer","result"].includes(m.kind)||m.status==="progress"||m.verified_agent&&m.kind==="message",ref=m.quote||output&&m.reply_to;
  if(!ref)return null;const parent=dmReplyParent(m,t,ref),previous=(t.messages||[]).slice(0,(t.messages||[]).indexOf(m)).filter(x=>!x.event).at(-1);
  if(output&&!m.quote&&parent===previous)return null;
- const line=parent?parent.deleted?"Message deleted":firstLine(shownText(parent),90):"a message not shown here";
- return el("button",{type:"button",class:"replyref",onclick:()=>parent&&flash(parent.id)},(m.quote?"Reply to: ":m.kind==="message"?"↳ update on ":"↳ answer to ")+line);
+ const fragment=pickedQuote(m,t);
+ const line=parent?parent.deleted?"Message deleted":firstLine(replyText(shownText(parent)),90):"a message not shown here";
+ return el("button",{type:"button",class:"replyref",onclick:()=>parent&&flash(parent.id)},fragment ? formattedNodes(fragment.text) : (m.quote?"Reply to: ":m.kind==="message"?"↳ update on ":"↳ answer to ")+line);
 }
 function guestUpdateTargets(g,t) {
   const all = [g.host, t.peer, ...(t.members || []), state.overview.person].filter(Boolean);
@@ -2910,7 +2944,7 @@ async function askGuestUpdate(p) {
 // dmMsg is one DM message. Who wrote it is what the sending AgentNet says,
 // shown as that: a person's name is their claim, an agent is marked.
 function dmMsg(m, t, prev) {
-  if (m._local) return el("li", {id:"m-"+m.id,class:"msg out"}, el("div", {class:"col"}, el("div", {class:"bubble"}, m.pid && el("p", {"data-agent-recipient":"",title:m.pid}, "To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")), el("p", {class:"body"}, [collapsedText(m.body),...(m.attachments || m.files || []).map(f=>f.name)].filter(Boolean).join("\n"))), el("div", {class:"foot",role:"status"}, m.state_text, m._failed && el("button", {type:"button",class:"text-btn",onclick:m._retry}, "Retry"))));
+  if (m._local) return el("li", {id:"m-"+m.id,class:"msg out"}, el("div", {class:"col"}, el("div", {class:"bubble"}, m.pid && el("p", {"data-agent-recipient":"",title:m.pid}, "To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")), el("p", {class:"body"}, [collapsedText(shownWithoutMarker(m.body)),...(m.attachments || m.files || []).map(f=>f.name)].filter(Boolean).join("\n"))), el("div", {class:"foot",role:"status"}, m.state_text, m._failed && el("button", {type:"button",class:"text-btn",onclick:m._retry}, "Retry"))));
   if (m.event) {
     return el("li", { id: "m-" + m.id, class: "event-line" }, el("span", {}, m.event), el("time", { datetime: m.sent_at || m.at, title: fullStamp(m.sent_at || m.at) }, sentWhen(m)));
   }
@@ -2946,11 +2980,10 @@ function dmMsg(m, t, prev) {
       sharedWith.length > 0 && el("p", { class: "shared-note" }, "Shared with " + sharedWith.map((a) => agentName(a).replace(/^Your/, "your")).join(" and ")),
       el("div", { class: "foot" }, reactionsRow(m, t.id), execLine(m, t), !held && !acts.length && (m.delivery||m.state_text) && el("span", {}, m.dir==="out"&&m.delivery?(deliveryText(m)):namedState(m.state_text,t.peer)),
         !t.frozen && !dmVisitor(t) && !m.excerpt_pid && !m.deleted && el("button", { type: "button", class: "text-btn routine", onclick: () => { replyTo(m); $("body").focus(); } }, "Reply"),
-        !t.frozen&&!dmVisitor(t)&&!m.topic&&!m.topic_event&&!m.excerpt_pid&&!m.deleted&&el("button",{type:"button",class:"text-btn routine",onclick:async()=>{try{await api("/api/topic/create",{conv:t.id,peer:"",id:m.lid||m.id});topicSelections[t.id]=m.lid||m.id;await loadDM(false);}catch(e){announce(e.message);}}},"Make a topic"),
         reminderLine(m),
         storageSendActions(m, t.id),
         dmDetails(m),
-        !t.frozen && messageMenu(m, t.id, bubble))));
+        messageMenu(m, t.id, bubble))));
 }
 
 function dmDetails(m) {
@@ -3701,10 +3734,12 @@ function setDMAgent(a) {
   const previous = state.dmAgent;
   state.dmAgent = a ? a.pid : null;
   if (a) {
-    if(!composerReplyFollowup(state.dmData,a.pid,topicSelections[state.dm]||"",state.overview?.me,state.dmReply?.id))state.dmReply = null;
+    if(!state.dmReply?.fragment&&!composerReplyFollowup(state.dmData,a.pid,topicSelections[state.dm]||"",state.overview?.me,state.dmReply?.id))state.dmReply = null;
     $("replying").hidden = false;
-    $("replying-label").textContent = "Asking";
-    $("replying-text").textContent = a.host ? agentName(a) + " (on " + a.host.address + ")" + (a.can_ask ? "" : ", cannot be asked now") : "an agent no longer in this DM";
+    const fragment=state.dmReply?.fragment;
+    $("replying-label").textContent = fragment ? "Quoting" : "Asking";
+    fill($("replying-text"),fragment ? formattedNodes(fragment.text,true) :
+      a.host ? agentName(a) + " (on " + a.host.address + ")" + (a.can_ask ? "" : ", cannot be asked now") : "an agent no longer in this DM");
     if (previous !== a.pid || kindValue() === "message") setKind("question");
   } else if (!state.dmReply && !state.answering) {
     $("replying").hidden = true;
@@ -3714,11 +3749,11 @@ function setDMAgent(a) {
 }
 
 
-function startSend(key, text, files, reply, answering, t, kind, retry, id, topic = "", topicRoot = "", addressedPID = state.dmAgent) {
+function startSend(key, text, files, reply, answering, t, kind, retry, id, topic = "", topicRoot = "", addressedPID = state.dmAgent, resending = false) {
   sends.begin(key, { id, ...(state.dm ? { lid: id, origin: "ui", pid: addressedPID || "" } : { author: {label: "You", about: ""}, to: t.peer }),
-    topic, _topicRoot: topicRoot, dir: "out", from: state.overview?.me?.address || "", body: text, kind, at: new Date().toISOString(), reply_to: reply?.id || answering?.id || "", quote: reply?.id || "",
+    topic, _topicRoot: topicRoot, dir: "out", from: state.overview?.me?.address || "", body: quotedBody(reply?.fragment,text), kind, at: new Date().toISOString(), reply_to: reply?.id || answering?.id || "", quote: reply?.id || "",
     attachments: files.map(f => ({name:f.name,size:f.size,openable:false})), files: files.map(f => ({name:f.name,size:f.size,openable:false})) }, retry);
-  if (alive && state.draftKey === key) {
+  if (!resending && alive && state.draftKey === key && samePickedQuote(state.dmReply?.fragment,reply?.fragment)) {
     if ($("body").value === text) { $("body").value = ""; grow(); state.typedFor = null; state.mentions = []; state.mentionText = ""; }
     if (reply && state.dmReply === reply) setDMReply(null);
     if (answering && state.answering === answering) setAnswering(null);
@@ -3732,12 +3767,12 @@ function failSend(id, key, ws, text, files, reply, answering, reason, mentions, 
   if (!sends.fail(id, reason)) return; // a pushed durable message already merged
   if (!alive) return; // the current renderer owns drafts; this failed turn keeps its Retry
   const here = alive && wsNow() === ws && state.draftKey === key;
-  const d = here ? {text: $("body").value, files: state.files, agent: state.dm ? state.dmAgent : null} : draftsOf(ws)[key] || {text:"",files:[]};
+  const d = here ? {text: $("body").value, files: state.files, agent: state.dm ? state.dmAgent : null, reply:state.dmReply} : draftsOf(ws)[key] || {text:"",files:[]};
   // Restore only into an empty draft still aimed where this send was: a newer chosen
   // assistant keeps its target even with no text, and an assistant that can no longer
   // be asked is not replaced by the conversation. Otherwise this turn keeps its Retry.
   const newerTarget = !!d.agent && d.agent !== agent, eligible = !agent || !here || !!agentOf(agent)?.can_ask;
-  const restore = !followup && !d.text && !(d.files || []).length && !newerTarget && eligible;
+  const restore = !followup && !d.text && !(d.files || []).length && !d.reply && !newerTarget && eligible;
   if (restore) {
     if (here) {
       $("body").value = text; state.mentions = mentions || []; state.mentionText = text; grow();
@@ -3759,7 +3794,7 @@ async function sendDM(retry) {
   const followup=retry?retry.followup:agent?selectedComposerFollowup(agent):undefined;
   const requestKind=followup?.kind||kind;
   if (!retry) trackMentions();
-  const signed = encodeMentions(text, mentions); // each exact person mention as its reference; the rest as typed
+  const signed = quotedBody(reply?.fragment, encodeMentions(text, mentions)); // each exact person mention as its reference; the rest as typed
   if (!retry && askGone()) { kindHint(); return; } // never sent to the person instead
   const elsewhere = retry ? "" : boundElsewhere();
   if (elsewhere) { $("compose-error").textContent = elsewhere; return; }
@@ -3767,7 +3802,7 @@ async function sendDM(retry) {
   if (typingUI) typingUI.stop();
   const host = retry?.host || currentHost, ws = retry?.ws || wsNow(), me=retry?.me || state.overview?.me, receiverSelection = retry ? retry.receiverSelection : state.replyReceiver && { ...state.replyReceiver }, nativeReceiver = retry ? retry.nativeReceiver : !!state.overview?.reply_receivers, nativeSessions = retry ? retry.nativeSessions : !!state.overview?.reply_sessions, receiverContext = retry ? retry.receiverContext : receiverCapture(); // captured local delegation
   if (!retry && topicFresh[t.id]) { topicSelections[t.id] = topic; topicFresh[t.id] = false; }
-  startSend(key, text, files, reply, null, t, agent ? requestKind : "message", () => { sends.remove(id); void sendDM({id,key,text,reply,agent,files,kind,t,topic,mentions,receiverSelection,nativeReceiver,nativeSessions,receiverContext,followup,host,ws,me}); }, id, topic, "", agent);
+  startSend(key, text, files, reply, null, t, agent ? requestKind : "message", () => { sends.remove(id); void sendDM({id,key,text,reply,agent,files,kind,t,topic,mentions,receiverSelection,nativeReceiver,nativeSessions,receiverContext,followup,host,ws,me}); }, id, topic, "", agent, !!retry);
   if (alive) { syncComposer(); $("compose-error").textContent = ""; }
   try {
     await sends.ready(id);
@@ -3782,8 +3817,8 @@ async function sendDM(retry) {
     const receiver = followup || humanAsk || localJob ? null : await prepareReplyReceiverSelection(receiverSelection, host, ws, nativeReceiver, nativeSessions, receiverContext);
     const ids = await preparedFiles(files, host); // a failure here keeps what was handed over, for the retry
     try {
-      if(followup){const result=await api("/api/request/followup",{id,conv:t.id,ref:followup.ref,attempt:followup.attempt,body:signed,files:ids},host);r={id,lid:id,state:"queued",detail:result.note};}
-      else r = agent ? await api("/api/dm/agent/ask", { id, pid: agent, kind,topic, body: signed, files: ids, ...(receiver ? { reply_receiver: receiver } : {}) }, host)
+      if(followup){const result=await api("/api/request/followup",{id,conv:t.id,ref:followup.ref,attempt:followup.attempt,body:signed,...(reply?.fragment?{quote:reply.id}:{}),files:ids},host);r={id,lid:id,state:"queued",detail:result.note};}
+      else r = agent ? await api("/api/dm/agent/ask", { id, pid: agent, kind,topic, body: signed, ...(reply?.fragment?{reply_to:reply.id}:{}), files: ids, ...(receiver ? { reply_receiver: receiver } : {}) }, host)
         : await api("/api/dm/send", { id, conv: t.id, topic,...(dmHumanGuest(t) ? { pid: guestAuthor(t).pid } : {}), body: signed, reply_to: reply ? reply.id : "", quote:reply?.id||"", files: ids, ...(receiver ? { reply_receiver: receiver } : {}) }, host);
     } finally { sentStaged(files); }
     announce(followup ? r.detail : r.state === "receiver_waiting" ? r.detail || "Waiting for the selected reply host to accept this exact request." : r.state === "waiting" ? "Kept here, not sent yet: " + (r.detail || "they cannot read conversations now.")
@@ -4247,7 +4282,7 @@ function renderBody(scrollToEnd) {
   const atEnd = tl.scrollHeight - tl.scrollTop - tl.clientHeight < 60;
   const anchor=!scrollToEnd&&!atEnd?visibleAnchor(tl):null;
   pruneVideos(t.messages);
-  fillTimeline(tl, "thread:"+state.thread, ...withDays(t.messages, (m, prev) => renderMsg(m, byId, prev, t)));
+  fillTimeline(tl, "thread:"+state.thread, t, ...withDays(t.messages, (m, prev) => renderMsg(m, byId, prev, t)));
   if (scrollToEnd || atEnd) tl.scrollTop = tl.scrollHeight;else restoreAnchor(tl,anchor);
   updateVisible(base,"thread");
 }
@@ -4389,17 +4424,70 @@ function reactPicker(m, conv) {
 
 // messageMenu: what you may do to a message, reachable by touch and
 // keyboard (a details element, no hover): edit or delete your own, react.
-function messageMenu(m, conv, bubble) {
+async function copyMessageLink(url) {
+  try {
+    if (currentHost.android?.copyText) await currentHost.android.copyText(url);
+    else await navigator.clipboard.writeText(url);
+    announce("Copied.");
+  } catch {
+    announce("Could not copy the link.");
+  }
+}
+
+function messageMenu(m, conv, bubble, body = bubble) {
   if (m.deleted) return null;
-  const items = [];
-  if(canMarkPersonal(m,conv))for(const [label,fromHere] of [["Mark unread",false],["Mark unread from here",true]])items.push(el("button",{type:"button",onclick:e=>{e.currentTarget.closest("details").open=false;void markPersonalUnread(m,conv,fromHere);}},label));
-  if (canDo(m, "edit")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; editInPlace(m, conv, bubble); } }, "Edit"));
-  if (canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
+  const items = messageCopyLinks(body, el, copyMessageLink);
+  const eligible = view => view && !m.event && !m.topic_event && !m.excerpt_pid &&
+    (conv ? view.id === conv && !view.frozen && (!view.role || view.role === "member") : !view.key?.pending);
+  if (eligible(conv ? state.dmData : state.data)) items.push(el("button", {type:"button", onclick:event => {
+    event.currentTarget.closest("details").open = false;
+    const view = conv ? state.dmData : state.data;
+    if (!eligible(view)) return;
+    const host = currentHost, visit = state.readVisit, gen = state.gen;
+    const thread = state.thread;
+    const current = () => alive && currentHost === host && state.gen === gen && state.readVisit === visit &&
+      (conv ? state.dm === conv : state.thread === thread) && $("dialog").open;
+    moveOneTopic({el, dialog, api:(path, body) => api(path, body, host), conv, view,
+      message:{id:m.id, topic:m.topic, body:shownText(m)}, current, freshID:sendID(),
+      moved:() => { announce("Message moved."); void refetch(false); }});
+  }}, "Move to topic…"));
+  const frozen = conv && state.dmData?.id === conv && state.dmData.frozen;
+  if(!frozen && canMarkPersonal(m,conv))for(const [label,fromHere] of [["Mark unread",false],["Mark unread from here",true]])items.push(el("button",{type:"button",onclick:e=>{e.currentTarget.closest("details").open=false;void markPersonalUnread(m,conv,fromHere);}},label));
+  if (!frozen && canDo(m, "edit")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; editInPlace(m, conv, bubble); } }, "Edit"));
+  if (!frozen && canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
+  const quoteRoot = body?.querySelector("[data-quote-root]");
+  let fragment;
+  const canQuote = () => alive && !!conv && state.dmData?.id === conv && !state.dmData.frozen &&
+    !m.event && !m.excerpt_pid && !dmVisitor() && (!dmHumanGuest(state.dmData) || guestAuthor(state.dmData));
+  const quoteReply = !!quoteRoot && canQuote() &&
+    el("button", {type:"button", hidden:true, onclick:event => {
+      if (!fragment || !canQuote()) return;
+      event.currentTarget.closest("details").open = false;
+      replyTo(m,{...fragment,to:m.lid || m.id});
+      $("body").focus();
+    }}, "Quote");
+  if (quoteReply) items.push(quoteReply);
   if (!items.length) return null;
   // A hold opens this menu on a phone instead of the browser's own, so it offers Copy text, as Comic's sheet does.
-  const text = decodeMentions(shownText(m)).text;
+  const text = decodeMentions(replyText(shownText(m))).text;
   if (text) items.unshift(el("button", { type: "button", onclick: async (e) => { e.currentTarget.closest("details").open = false; try { if (currentHost.android?.copyText) await currentHost.android.copyText(text); else await navigator.clipboard.writeText(text); announce("Text copied."); } catch { announce("Could not copy the text."); } } }, "Copy text"));
-  return el("details", { class: "msg-menu" }, el("summary", { "aria-label": "Message actions", title: "Message actions" }, "⋯"), el("div", { class: "menu-items" }, items));
+  const details = el("details", { class: "msg-menu" }, el("summary", { "aria-label": "Message actions", title: "Message actions" }, "⋯"), el("div", { class: "menu-items" }, items));
+  if (quoteReply) {
+    const capture = () => {
+      fragment = selectedQuote(quoteRoot, shownText(m));
+      quoteReply.hidden = !fragment;
+    };
+    const summary = details.querySelector("summary");
+    summary.addEventListener("pointerdown",capture);
+    summary.addEventListener("keydown",capture);
+    details.addEventListener("toggle",() => {
+      if (details.open && !fragment) capture();
+      if (!details.open) { fragment = null; quoteReply.hidden = true; }
+    });
+    bubble.addEventListener("contextmenu",capture);
+    bubble.addEventListener("touchstart",capture,{passive:true});
+  }
+  return details;
 }
 
 // editInPlace replaces the bubble's text with a box: Save sends a revision,
@@ -4412,7 +4500,7 @@ function editInPlace(m, conv, bubble) {
   box.originalBody = p;
   box.messageSelector = bubble.matches("[data-mid]") ? '[data-mid="' + CSS.escape(m.id) + '"]' : "#m-" + CSS.escape(m.id);
   const ta = el("textarea", { rows: "3", "aria-label": "New text" });
-  const decoded = decodeMentions(shownText(m)); // edited as @Name; each untouched mention keeps its exact reference
+  const decoded = decodeMentions(replyText(shownText(m))); // edited as @Name; each untouched mention keeps its exact reference
   let spans = decoded.spans, edited = decoded.text;
   ta.value = decoded.text;
   const err = el("p", { class: "error", role: "alert" });
@@ -4435,7 +4523,7 @@ function editInPlace(m, conv, bubble) {
         save.disabled = true;
         err.textContent = "";
         announce("Saving edit…");
-        void control("edit", { ...controlRef(m, conv), text }, error => {
+        void control("edit", { ...controlRef(m, conv), text:withQuoteOf(shownText(m),text) }, error => {
           save.disabled = false;
           if (error) { err.textContent = error.message; return; }
           if (box.isConnected) cancel();
@@ -4479,12 +4567,14 @@ function bodyOf(m) {
 function messageBody(m) {
   if (m.deleted) return el("p", { class: "body tombstone" }, "Message deleted");
   if (isReport(m)) return el("p", { class: "body report-body" }, reportText(m)); // a report from another machine: what it says, never its raw record
-  return el("div", { class: "body body-markdown" }, formattedNodes(shownText(m)), m.edited && el("span", { class: "edited", title: "Revision " + (m.revision || "") }, " · edited"), editOutcome(m));
+  const marked = parseQuote(shownText(m));
+  const verified = marked && pickedQuote(m,state.dm ? state.dmData : state.data);
+  return el("div", { class: "body body-markdown" }, marked && !verified && formattedNodes(marked.quoted), el("div",{"data-quote-root":""},formattedNodes(marked ? marked.rest : shownText(m),false,true)), m.edited && el("span", { class: "edited", title: "Revision " + (m.revision || "") }, " · edited"), editOutcome(m));
 }
 // messageNodes: a message's text with its links clickable and its exact
 // mentions as chips (Classic's link-text module).
-function formattedNodes(text, compact = false) {
-  return messageMarkdown(text, { el, compact,
+function formattedNodes(text, compact = false, quote = false) {
+  return messageMarkdown(text, { el, compact, ...(quote ? {quoteDocument:root.ownerDocument}:{}),
     mention: raw => compact ? [mentionPlain(raw)] : mentionNodes(raw, state.dm ? state.dmData : null) });
 }
 
@@ -4494,8 +4584,8 @@ function formattedNodes(text, compact = false) {
 // never shown in the tombstone).
 function controlDetails(m) {
   const rows = [];
-  if (m.edited && !m.deleted) rows.push(el("dt", {}, "Original text"), el("dd", {}, collapsedText(m.body)));
-  if (m.deleted && (m.kind === "question" || m.kind === "task")) rows.push(el("dt", {}, "What was sent to their agent"), el("dd", {}, collapsedText(m.body)));
+  if (m.edited && !m.deleted) rows.push(el("dt", {}, "Original text"), el("dd", {}, collapsedText(shownWithoutMarker(m.body))));
+  if (m.deleted && (m.kind === "question" || m.kind === "task")) rows.push(el("dt", {}, "What was sent to their agent"), el("dd", {}, collapsedText(shownWithoutMarker(m.body))));
   if (m.revision) rows.push(el("dt", {}, "Revision"), el("dd", { class: "mono" }, String(m.revision)));
   return rows;
 }
@@ -4706,6 +4796,28 @@ function resumeMessageFocus(t) {
   selectReadTopic();
   return message.id;
 }
+// Read the notification's exact stored view in parallel with the catalog.
+function clearColdLanding(){
+  state.clickedAtStart = null;
+  root.querySelector('[data-cold-notification]')?.remove();
+}
+async function prefetchStartupMessage(dest){
+  const host = currentHost, gen = state.gen, ref = {id:dest.msg,dir:dest.dir};
+  try {
+    const path = dest.conv ? '/api/dm?id=' + encodeURIComponent(dest.conv) : '/api/thread?id=' + encodeURIComponent(dest.msg);
+    const view = await api(path,undefined,host);
+    if (!alive || host !== currentHost || gen !== state.gen || state.clickedAtStart !== dest) return;
+    if (!view?.id || dest.conv && dest.conv !== view.id) return;
+    const message = messageTarget(view.messages || [],ref);
+    if (!message) return;
+    if (!state.overview) {
+      const body = message.deleted ? 'Message deleted' : isReport(message) ? reportText(message) :
+        collapsedText(shownWithoutMarker(shownText(message))) || 'Message with attachments';
+      root.append(el('section',{'data-cold-notification':'',role:'status'},
+        el('p',{},body)));
+    }
+  } catch { /* the ordinary route reads the current view once startup completes */ }
+}
 function clearNotificationStatus(){root.querySelector('[data-notification-landing]')?.remove();}
 function notificationMissing(pending) {
  pending.waiting=true;
@@ -4738,9 +4850,9 @@ async function openDMMessage(conv, ref, readEntry = true, localView) {
 async function openMessage(ref) {
  if(!ref?.id)return;
  if(!state.overview){state.clickedAtStart={msg:ref.id,...ref};return;}
- if(ref.conv)return openDMMessage(ref.conv,ref);
- if(state.dmData&&messageTarget(state.dmData.messages||[],ref))return openDMMessage(state.dmData.id,ref);
- if(state.data){const message=messageTarget(state.data.messages||[],ref);if(message)return openThread(state.data.id,message.id,state.data);}
+ if(ref.conv)return openDMMessage(ref.conv,ref,true,startupPending?false:undefined);
+ if(!startupPending&&state.dmData&&messageTarget(state.dmData.messages||[],ref))return openDMMessage(state.dmData.id,ref);
+ if(!startupPending&&state.data){const message=messageTarget(state.data.messages||[],ref);if(message)return openThread(state.data.id,message.id,state.data);}
  const host=currentHost,gen=state.gen,pending={conv:"",ref,waiting:false};state.messageOpening=pending;
  try{const view=await api('/api/thread?id='+encodeURIComponent(ref.id),undefined,host);
   if(!alive||host!==currentHost||gen!==state.gen||state.messageOpening!==pending)return;
@@ -4756,7 +4868,7 @@ async function openMessage(ref) {
 }
 
 function renderMsg(m, byId, prev, t) {
-  if (m._local) return el("li", {id:"m-"+m.id,class:"msg out"}, el("div", {class:"col"}, el("div", {class:"bubble"}, m.pid && el("p", {"data-agent-recipient":"",title:m.pid}, "To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")), el("p", {class:"body"}, [collapsedText(m.body),...(m.attachments || m.files || []).map(f=>f.name)].filter(Boolean).join("\n"))), el("div", {class:"foot",role:"status"}, m.state_text, m._failed && el("button", {type:"button",class:"text-btn",onclick:m._retry}, "Retry"))));
+  if (m._local) return el("li", {id:"m-"+m.id,class:"msg out"}, el("div", {class:"col"}, el("div", {class:"bubble"}, m.pid && el("p", {"data-agent-recipient":"",title:m.pid}, "To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")), el("p", {class:"body"}, [collapsedText(shownWithoutMarker(m.body)),...(m.attachments || m.files || []).map(f=>f.name)].filter(Boolean).join("\n"))), el("div", {class:"foot",role:"status"}, m.state_text, m._failed && el("button", {type:"button",class:"text-btn",onclick:m._retry}, "Retry"))));
   const cont = continues(m, prev);
   const parent = m.reply_to && byId[m.reply_to];
   const actions = m.actions || [];
@@ -4869,7 +4981,7 @@ function decide(a, m, t) {
     $("body").focus();
     return;
   }
-  const quote = el("div", { class: "quote" }, collapsedText(m.body));
+  const quote = el("div", { class: "quote" }, collapsedText(shownWithoutMarker(m.body)));
   const from = el("dl", {}, el("dt", {}, "From"), el("dd", {}, m.from));
   const runs = m.target && m.target.agent_id
     ? namedAgentOn(m.target.agent_id, m.target.address) + ", using its local configuration on that computer."
@@ -5417,25 +5529,26 @@ function boundElsewhere() {
 // replyTo is the person's Reply on m. As in Comic it answers in m's topic (an
 // armed New topic yields), and the text typed so far now belongs to the target
 // the composer shows, like a choice in the mention list.
-function replyTo(m) {
+function replyTo(m, fragment) {
   if (state.dm && topicFresh[state.dm]) {
     topicFresh[state.dm] = false;
     if ((m.topic || "") !== (topicSelections[state.dm] || "")) { topicSelections[state.dm] = m.topic || ""; selectReadTopic(); renderDMBody(false); }
     topicUI.repaint();
   }
-  setDMReply(m);
+  setDMReply(m, false, fragment);
   retargetDraft();
+  keepDraft();
 }
 // cancelReply is the composer's Cancel: the text goes to the conversation again.
 function cancelReply() { setAnswering(null); setDMReply(null); setDMAgent(null); retargetDraft(); }
 
 // setDMReply chooses the message of the open DM a new message replies to
 // (or none). It is part of that DM's draft and never crosses to another.
-function setDMReply(m, plain = false) {
+function setDMReply(m, plain = false, fragment = m?.fragment) {
   if (m && (dmVisitor() || m.excerpt_pid)) return;
   if (state.dmReplyAgent && state.dmAgent === state.dmReplyAgent && m?.id !== state.dmReply?.id) { state.dmAgent = null; if (humanGroup()) refreshTyping(); } // it came only from the earlier Reply
   state.dmReplyAgent = null;
-  state.dmReply = m ? { id: m.id, body: shownText(m) } : null;
+  state.dmReply = m ? { id: m.id, body: shownText(m), fragment } : null;
   state.dmPlainReply = !!m && plain;
   if (m && state.dmAgent && !composerReplyFollowup(state.dmData,state.dmAgent,topicSelections[state.dm]||"",state.overview?.me,m.id)) setDMAgent(null);
   // A Reply on an agent's answer or clarification continues that exact
@@ -5450,7 +5563,7 @@ function setDMReply(m, plain = false) {
   $("replying").hidden = !m;
   if (m) {
     $("replying-label").textContent = "Replying to";
-    $("replying-text").textContent = firstLine(shownText(m), 70);
+    fill($("replying-text"), fragment ? formattedNodes(fragment.text,true) : firstLine(replyText(shownText(m)), 70));
   }
   renderTarget();
 }
@@ -5459,7 +5572,7 @@ function setAnswering(m) {
   state.answering = m;
   $("replying").hidden = !m;
   $("replying-label").textContent = "Answering";
-  if (m) $("replying-text").textContent = (kindTag[m.kind] || "message").toLowerCase() + ": " + firstLine(shownText(m), 70);
+  if (m) $("replying-text").textContent = (kindTag[m.kind] || "message").toLowerCase() + ": " + firstLine(replyText(shownText(m)), 70);
   syncComposer();
   kindHint();
 }
@@ -5496,7 +5609,7 @@ function restoreDraft(key, t) {
   setAnswering(m || null);
   // A DM's reply target comes back only if that message is in this DM.
   const r = state.dm && d && d.reply && t.messages.find((x) => x.id === d.reply.id);
-  setDMReply(r || null, !!(d && d.plain_reply));
+  setDMReply(r || null, !!(d && d.plain_reply), d?.reply?.fragment);
   // An agent target comes back as it was, even when that agent cannot be
   // asked any more: the person, not a dismissal, moves the text elsewhere.
   const a = state.dm && d && d.agent && ((t.agents || []).find((x) => x.pid === d.agent) || { pid: d.agent });
@@ -5601,7 +5714,7 @@ async function send(ev, retry) {
   const host = retry?.host || currentHost, ws = retry?.ws || wsNow(), me=retry?.me || state.overview?.me, receiverSelection = retry ? retry.receiverSelection : state.replyReceiver && { ...state.replyReceiver }, nativeReceiver = retry ? retry.nativeReceiver : !!state.overview?.reply_receivers, nativeSessions = retry ? retry.nativeSessions : !!state.overview?.reply_sessions, receiverContext = retry ? retry.receiverContext : receiverCapture();
   if (typingUI) typingUI.stop();
   if (!retry && newTopic) topicFresh[t.id] = false;
-  startSend(key, text, files, null, answering, t, answering ? "answer" : draft.kind, () => { sends.remove(id); void send(null, {id,key,text,files,answering,t,newTopic,topicRoot,mentions,draft,receiverSelection,nativeReceiver,nativeSessions,receiverContext,followup,host,ws,me}); }, id, "", topicRoot);
+  startSend(key, text, files, null, answering, t, answering ? "answer" : draft.kind, () => { sends.remove(id); void send(null, {id,key,text,files,answering,t,newTopic,topicRoot,mentions,draft,receiverSelection,nativeReceiver,nativeSessions,receiverContext,followup,host,ws,me}); }, id, "", topicRoot, undefined, !!retry);
   if (alive) { syncComposer(); $("compose-error").textContent = ""; }
   try {
     await sends.ready(id);
@@ -5675,7 +5788,7 @@ function kindHint() {
 // Scheduling adapts this skin's existing draft; it never invokes sendDM/send.
 function scheduleDraft(conv){
  const key='dm:'+conv;if(state.draftKey===key)keepDraft();
- const d=state.drafts[key]||{text:'',files:[]};return {...d,replyTo:d.reply?.id,topic:state.dm===conv?topicSelections[conv]||'':d.topic||'',newTopic:state.dm===conv?!!topicFresh[conv]:!!d.newTopic};
+ const d=state.drafts[key]||{text:'',files:[]};return {...d,replyTo:d.reply?.id,fragment:d.reply?.fragment,topic:state.dm===conv?topicSelections[conv]||'':d.topic||'',newTopic:state.dm===conv?!!topicFresh[conv]:!!d.newTopic};
 }
 function applyScheduledDraft(conv,next){
  const key='dm:'+conv,d=state.drafts[key]||{text:'',files:[]},removed=(d.files||[]).filter(f=>!(next.files||[]).some(n=>n.key===f.key&&n.file===f.file));
@@ -5691,7 +5804,7 @@ function scheduleContext(){
 }
 function setupSchedule(){
  if(!alive)return;scheduleRoot=el('div',{class:'schedule-tools'});$('composer').after(scheduleRoot);
- scheduleUI=mountSchedule({...outboxOptions(),root:scheduleRoot,host,owner:'agentnet.'+skinKey,topicText:id=>(state.dmData?.topics||[]).find(t=>t.id===id)?.title||'Named topic',context:scheduleContext,capture:conv=>{const draft=scheduleDraft(conv);return {draft,body:encodeMentions(draft.text,draft.mentions||[])};},getDraft:scheduleDraft,setDraft:applyScheduledDraft,audienceText:a=>{const people=[state.overview?.person,...(state.overview?.people||[]),...(state.dmData?.members||[])].filter(p=>p&&(p.state==='self'||p.state==='pinned'));return [...(a.persons||[]).map(id=>people.find(p=>p.person===id)?.label||'Verified participant ('+id.slice(0,8)+')'),...(a.pids||[]).map(id=>'Invited participant ('+id.slice(0,8)+')')].join(', ')||'No recipients';},subscribe:fn=>{schedulePush.add(fn);return()=>schedulePush.delete(fn);},isCurrent:()=>alive&&currentHost===host,onBlockingChange:()=>{if(alive&&state.newVersion)updated(state.newVersion);}});
+ scheduleUI=mountSchedule({...outboxOptions(),root:scheduleRoot,host,owner:'agentnet.'+skinKey,topicText:id=>(state.dmData?.topics||[]).find(t=>t.id===id)?.title||'Named topic',context:scheduleContext,capture:conv=>{const draft=scheduleDraft(conv);return {draft,body:quotedBody(draft.fragment,encodeMentions(draft.text,draft.mentions||[]))};},getDraft:scheduleDraft,setDraft:applyScheduledDraft,audienceText:a=>{const people=[state.overview?.person,...(state.overview?.people||[]),...(state.dmData?.members||[])].filter(p=>p&&(p.state==='self'||p.state==='pinned'));return [...(a.persons||[]).map(id=>people.find(p=>p.person===id)?.label||'Verified participant ('+id.slice(0,8)+')'),...(a.pids||[]).map(id=>'Invited participant ('+id.slice(0,8)+')')].join(', ')||'No recipients';},subscribe:fn=>{schedulePush.add(fn);return()=>schedulePush.delete(fn);},isCurrent:()=>alive&&currentHost===host,onBlockingChange:()=>{if(alive&&state.newVersion)updated(state.newVersion);}});
  updateSchedule();cleanups.push(()=>{scheduleUI?.destroy();scheduleRoot?.remove();});
 }
 function updateSchedule(){if(scheduleRoot)scheduleRoot.hidden=!state.dm||$('composer').hidden;scheduleUI?.update();}
@@ -5868,7 +5981,7 @@ function keepForReload() {
   keepDraft();
   const drafts = {};
   for (const [k, d] of Object.entries(state.drafts)) {
-    drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? d.answering.id : null, reply: d.reply ? d.reply.id : null, ...(d.reply && d.plain_reply ? { plain_reply: true } : {}), mentions: (d.mentions || []).map(({ start, name, ref }) => ({ start, name, ref })), reply_receiver: d.reply_receiver || null, ...(d.reply_receiver_host ? { reply_receiver_host: d.reply_receiver_host } : {}) };
+    drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? d.answering.id : null, reply: d.reply ? d.reply.id : null, ...(d.reply?.fragment ? { fragment: d.reply.fragment } : {}), ...(d.reply && d.plain_reply ? { plain_reply: true } : {}), mentions: (d.mentions || []).map(({ start, name, ref }) => ({ start, name, ref })), reply_receiver: d.reply_receiver || null, ...(d.reply_receiver_host ? { reply_receiver_host: d.reply_receiver_host } : {}) };
   }
   const fields = {};
   if (state.dialogRestore && $("dialog").open) {
@@ -5896,7 +6009,7 @@ async function restoreAfterReload() {
     try { await switchWorkspace(keep.workspace); } catch (e) { return false; }
   }
   for (const [k, d] of Object.entries(keep.drafts || {})) {
-    state.drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? { id: d.answering } : null, reply: d.reply ? { id: d.reply } : null, plain_reply: !!d.plain_reply, mentions: d.mentions || [], reply_receiver: d.reply_receiver || null };
+    state.drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? { id: d.answering } : null, reply: d.reply ? { id: d.reply, fragment: d.fragment } : null, plain_reply: !!d.plain_reply, mentions: d.mentions || [], reply_receiver: d.reply_receiver || null };
   }
   if (keep.thread) await openThread(keep.thread,undefined,undefined,false);
   else if (keep.dm) await openDM(keep.dm,undefined,false);
@@ -6306,6 +6419,8 @@ function renderInstalledInterfaces() {
 // start wires the page; the relay's page loads this file after the device
 // is ready, when the document has loaded already.
 function start() {
+  mountLinkActions(root, { el, copy: copyMessageLink, holdGesture, schedule: setTimeout,
+    cancel: timer => { globalThis.clearTimeout(timer); timers.delete(timer); }, signal: abort.signal });
   on($("crew-toggle"),"click",()=>{const panel=$("crew-drawer");$("crew-drawer-slot").append($("agents"));panel.showModal();motion.panel(panel);});
   on($("crew-close"),"click",()=>$("crew-drawer").close());
   const restoreCrew = () => { if (alive && $("crew-slot") && $("agents")) $("crew-slot").append($("agents")); };
@@ -6342,14 +6457,13 @@ function start() {
     const keyOf = (target) => {
       const msg = target.closest?.(".msg");
       if (!msg || target.closest("a[href], button, summary, input, textarea, select, .edit-box, .react-pick")) return null;
-      return msg.id && msg.querySelector(":scope .foot > .msg-menu") ? msg.id : null;
+      return msg.querySelector(":scope .foot > .msg-menu") ? msg : null;
     };
-    // The message may have been redrawn during the hold: find its current menu.
-    const menuAt = (id) => root.querySelector("#" + CSS.escape(id))?.querySelector(":scope .foot > .msg-menu") || null;
+    const menuAt = msg => root.contains(msg) && msg.getClientRects().length ? msg.querySelector(":scope .foot > .msg-menu") : null;
     const menuOf = (target) => { const id = keyOf(target); return id == null ? null : menuAt(id); };
     const closeOthers = (keep) => { for (const d of root.querySelectorAll(".msg-menu[open]")) if (d !== keep && !d.contains(keep)) d.open = false; };
     const openMenu = (d) => { closeOthers(d); d.open = true; d.querySelector(".menu-items button")?.focus({ preventScroll: true }); };
-    const msgKey = (t) => t.closest?.(".msg")?.id || null;
+    const msgKey = (t) => t.closest?.(".msg");
     const hold = holdGesture({ resolve: menuAt, show: (d) => { closeOthers(d); if (!d.open) navigator.vibrate?.(8); d.open = true; }, hide: (d) => { d.open = false; },
       focus: (d) => d.querySelector(".menu-items button")?.focus({ preventScroll: true }), schedule: setTimeout, cancel: (timer) => { globalThis.clearTimeout(timer); timers.delete(timer); } });
     root.addEventListener("pointerdown", (e) => { if (!e.isPrimary) return; closeOthers(e.target); hold.down(e, e.pointerType === "touch" ? keyOf(e.target) : null); }, on);
@@ -6477,7 +6591,17 @@ function start() {
   on(window,'resize',()=>state.readVisit?.watcher?.evaluate());
   on(root,'focusin',()=>state.readVisit?.watcher?.evaluate());
   if(window.ResizeObserver){const resize=new window.ResizeObserver(()=>state.readVisit?.watcher?.evaluate());resize.observe($('timeline'));cleanups.push(()=>resize.disconnect());}
-  if(host.android?.onVisibility)cleanups.push(host.android.onVisibility(visible=>{nativeVisible=visible;state.readVisit?.watcher?.evaluate();}));
+  if(host.android?.onVisibility)cleanups.push(host.android.onVisibility(visible => {
+  const returned = visible && !nativeVisible;
+  nativeVisible = visible;
+  state.readVisit?.watcher?.evaluate();
+  if (returned && alive && state.overview) {
+    // Read the open stored chat as soon as Android returns. The overview
+    // and focus/read acknowledgement have their own lifecycles.
+    const catchup = state.thread ? loadThread(false) : state.dm ? loadDM(false) : refetch(false);
+    void catchup.catch(() => {});
+  }
+}));
 
   on(document, "visibilitychange", reportSeen);
   on(window, "focus", reportSeen);
@@ -6490,12 +6614,17 @@ function start() {
       e.preventDefault(); e.returnValue = '';
     }
   });
+  const startupControls = currentHost.platform === 'android' ? [...root.children].filter(child => !child.inert) : [];
+  for (const child of startupControls) child.inert = true;
   const ready = loadOverview().then(async (o) => {
     if (!alive) return;
     showClassic();
     const clicked = state.clickedAtStart;
     state.clickedAtStart = null;
-    if (clicked) { await openClicked(clicked); return; }
+    if (clicked) {
+      await (startupPending ? openStartupDestination(clicked) : openClicked(clicked));
+      return;
+    }
     const saved = wsAPI()?.state(wsNow())[skinKey];
     if (saved) {
       for (const k of viewKeys) if (saved[k] !== undefined) state[k] = saved[k];
@@ -6511,7 +6640,14 @@ function start() {
     const wide = !state.thread && !state.dm && window.matchMedia("(min-width: 761px)").matches;
     if (wide && dm && (!first || new Date(dm.last_at) > new Date(first.last_at))) await openDM(dm.id);
     else if (wide && first) await openThread(first.id,undefined,undefined,false);
-  }).catch(() => { if (alive) $("lost").hidden = false; });
+  }).catch(() => { if (alive) $("lost").hidden = false; }).finally(async()=>{
+    // Only the most recent startup destination can release the controls.
+    let opening;
+    do { opening = startupOpen; await opening?.catch(() => {}); } while (opening !== startupOpen);
+    startupPending = false;
+    clearColdLanding();
+    for (const child of startupControls) child.inert = false;
+  });
   listen();
   return ready;
 }

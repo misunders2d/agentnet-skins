@@ -704,9 +704,12 @@ button.reaction { cursor: pointer; }
 .msg-menu > summary { list-style: none; cursor: pointer; padding: 0 8px; border-radius: 8px; color: var(--muted); font-size: 16px; line-height: 1.2; }
 .msg-menu > summary::-webkit-details-marker { display: none; }
 .msg-menu > summary:focus-visible { outline: 2px solid var(--focus); }
-.menu-items { position: absolute; z-index: 5; right: 0; bottom: 26px; min-width: 140px; display: grid; gap: 2px; padding: 6px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
-.menu-items button { border: 0; background: transparent; text-align: left; padding: 8px 10px; border-radius: 8px; font: inherit; color: var(--text); cursor: pointer; }
+.menu-items { position: absolute; z-index: 5; right: 0; bottom: 26px; min-width: 140px; display: grid; gap: 1px; padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.menu-items button { min-height: 44px; border: 0; background: transparent; text-align: left; padding: 8px 10px; border-radius: 8px; font: inherit; color: var(--text); cursor: pointer; }
 .menu-items button:hover { background: var(--hover); }
+@media (pointer: fine) and (not (any-pointer: coarse)) {
+  .menu-items button { min-height: 36px; padding-block: 4px; }
+}
 .edit-box { display: grid; gap: 6px; min-width: min(420px, 70vw); }
 .edit-box textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--input-line); border-radius: 10px; background: var(--canvas); color: var(--text); font: inherit; resize: vertical; }
 .edit-actions { display: flex; gap: 8px; }
@@ -950,7 +953,7 @@ button.reaction { cursor: pointer; }
 /* Private runtime observations fit the existing picker and chat target. */
 [data-agent-model], .selected-agent-model { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 .body-markdown { white-space:normal; }
-.body-markdown > * + * { margin-top:.6em; }
+.body-markdown > * + *, [data-quote-root] > * + * { margin-top:.6em; }
 .body-markdown ul, .body-markdown ol { padding-left:1.5em; }
 .body-markdown ul { list-style:disc; }
 .body-markdown ol { list-style:decimal; }
@@ -1004,6 +1007,7 @@ button.reaction { cursor: pointer; }
 .an-outbox-chat { grid-area: chat; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .an-outbox-preview { grid-area: preview; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .an-outbox-status { grid-area: status; }
+.an-outbox-reason { grid-column: 1 / -1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .an-outbox-draft { grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr); grid-template-areas: "chat preview" "meta files"; }
 .an-outbox-meta { grid-area: meta; }
 .an-outbox-files { grid-area: files; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1043,6 +1047,16 @@ button.reaction { cursor: pointer; }
     .format-menu {
       position-anchor: --format-field; inset: auto; translate: none;
       position-area: top span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      margin: 4px; justify-self: start;
+    }
+  }
+}
+@media (pointer: fine) {
+  @supports (position-anchor: --message-link) {
+    [data-link-menu-anchor] { anchor-name: --message-link; }
+    .message-link-menu {
+      position-anchor: --message-link; inset: auto; translate: none;
+      position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
       margin: 4px; justify-self: start;
     }
   }
@@ -1132,3 +1146,6 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
 /* Search results stay compact at 16px titles and 14px hints. */
 .result { padding-block: 7px; }
 .result-main { line-height: 1.25; }
+
+.skin-root:has(> [data-cold-notification]) { position: relative; }
+[data-cold-notification] { position: absolute; inset: 0; z-index: 2; visibility: visible; overflow: auto; padding: 24px; background: var(--canvas); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }

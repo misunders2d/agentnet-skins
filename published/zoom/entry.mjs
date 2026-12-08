@@ -11,10 +11,11 @@ import { reactionChoices, recordReaction, humanReactionOrder } from "./reaction-
 import {collectiveOptions, parseCollective, collectiveHref} from './collective-mentions.mjs';
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
-import { captureMessageSpoilers, messageMarkdown, restoreMessageSpoilers } from "./message-markdown.mjs";
+import { connectMessageFiles, messageContext, messageFileSlot, placeChoices, placeMessageRows } from "./choices.mjs";
+import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { avatarPicture, openPictureEditor, pastePictures } from "./pictures.mjs";
-import { topicControls } from './topics.mjs';
+import { moveOneTopic, topicControls } from './topics.mjs';
 import {personRoots,personTopicEntries,mainPreferences} from './person-topics.mjs';
 import { pendingSends, sendID, groupedSends } from "./optimistic.mjs";
 import { markup } from './template.mjs';
@@ -220,9 +221,9 @@ const workspaceState = currentHost.workspaces?.state?.(currentHost.workspace.id)
 const pending = workspaceState ? (workspaceState[pendingKey] ??= {busy: false}) : {busy: false};
 const pendingChanged = () => { if (alive) { syncComposer(); if (state.overview) Zoom.refresh(); } };
 const pendingAccepted = ({key, text, files, reply, answering}) => {
-  if (!alive || state.draftKey !== key) return;
+  if (!alive || state.draftKey !== key || !samePickedQuote(state.dmReply?.fragment,reply?.fragment)) return;
   if ($('body').value === text) { $('body').value = ''; grow(); state.typedFor = null; state.mentions = []; state.mentionText = ''; }
-  if (reply && state.dmReply?.id === reply.id) setDMReply(null);
+  if (reply && state.dmReply?.id === reply.id && samePickedQuote(state.dmReply.fragment,reply.fragment)) setDMReply(null);
   if (answering && state.answering?.id === answering.id) setAnswering(null);
   dropFiles(files); keepDraft();
 };
@@ -329,6 +330,7 @@ function placeReadEntry(read,scroller){
  read.entryScroll=scroller.scrollTop;
 }
 function syncVisibleRead() {
+ connectMessageFiles(messageScrollRoot());
  const read=state.readVisit,t=state.dm?state.dmData:state.data,kind=state.dm?'dm':'thread',scroller=messageScrollRoot();
  if(!read||!t||!scroller||!viewReadyForRead()){retireVisibleRead();return;}
  const canonical=attentionRows(t,kind),ids=new Set(canonical.map(m=>m.id)),nodes=[...scroller.querySelectorAll('[id^="m-"], [data-mid]')].filter(n=>ids.has(n.dataset.mid||n.id.slice(2)));
@@ -361,7 +363,7 @@ function videoFileSlot(m,file,index,openable) {
 }
 function scheduleDraft(conv) {
  const active=state.dm===conv,raw=active?null:state.drafts['dm:'+conv]||{};
- return {text:active?$('body').value:raw.text||'',files:active?state.files:raw.files||[],topic:topicSelections[conv]||undefined,newTopic:!!topicFresh[conv],replyTo:active?state.dmReply?.id:raw.reply?.id,agent:active?state.dmAgent:raw.agent};
+ return {text:active?$('body').value:raw.text||'',files:active?state.files:raw.files||[],topic:topicSelections[conv]||undefined,newTopic:!!topicFresh[conv],replyTo:active?state.dmReply?.id:raw.reply?.id,fragment:active?state.dmReply?.fragment:raw.reply?.fragment,agent:active?state.dmAgent:raw.agent};
 }
 function applyScheduleDraft(conv,next) {
  if(state.dm!==conv){const key='dm:'+conv,old=state.drafts[key]||{};state.drafts[key]={...old,text:next.text,files:next.files,reply:next.replyTo?old.reply:null};return;}
@@ -375,7 +377,7 @@ function syncScheduleControls(parent) {
  if(!state.scheduleReady)return;
  if(!scheduleUI){
   const host=currentHost,epoch=scheduleEpoch; scheduleContainer=el('div',{class:'schedule-controls'});(parent||$('composer')).append(scheduleContainer);
-  scheduleUI=mountSchedule({...outboxOptions(),root:scheduleContainer,host,owner:skinKey,topicText:id=>(state.dmData?.topics||[]).find(t=>t.id===id)?.title||'Named topic',context:()=>{const t=state.dmData,conv=state.readVisit?.kind==='dm'&&state.readVisit.id===state.dm?state.dm:'',d=scheduleDraft(conv);return {supported:state.overview?.schedules===true,conv,ordinary:!!t&&!!conv&&!state.dmAgent&&!selectedAgentPIDs().length&&!state.answering&&kindValue()==='message',frozen:!!t?.frozen,visitor:!!t&&dmVisitor(t),newTopic:!!d.newTopic,missing:!!d.topic&&!(t?.topics||[]).some(x=>x.id===d.topic)||!!d.replyTo&&!(t?.messages||[]).some(x=>x.id===d.replyTo),followup:false,fileReason:state.files.length?overLimit(state.files):''};},capture:conv=>{const draft=scheduleDraft(conv);return {body:encodeMentions(draft.text,validMentions(state.mentions,draft.text)),draft};},getDraft:scheduleDraft,setDraft:applyScheduleDraft,subscribe:fn=>{contentSubscribers.add(fn);return()=>contentSubscribers.delete(fn);},isCurrent:()=>alive&&host===currentHost&&epoch===scheduleEpoch,onBlockingChange:value=>{state.scheduleBlocking=value;}});
+  scheduleUI=mountSchedule({...outboxOptions(),root:scheduleContainer,host,owner:skinKey,topicText:id=>(state.dmData?.topics||[]).find(t=>t.id===id)?.title||'Named topic',context:()=>{const t=state.dmData,conv=state.readVisit?.kind==='dm'&&state.readVisit.id===state.dm?state.dm:'',d=scheduleDraft(conv);return {supported:state.overview?.schedules===true,conv,ordinary:!!t&&!!conv&&!state.dmAgent&&!selectedAgentPIDs().length&&!state.answering&&kindValue()==='message',frozen:!!t?.frozen,visitor:!!t&&dmVisitor(t),newTopic:!!d.newTopic,missing:!!d.topic&&!(t?.topics||[]).some(x=>x.id===d.topic)||!!d.replyTo&&!(t?.messages||[]).some(x=>x.id===d.replyTo),followup:false,fileReason:state.files.length?overLimit(state.files):''};},capture:conv=>{const draft=scheduleDraft(conv);return {body:quotedBody(draft.fragment,encodeMentions(draft.text,validMentions(state.mentions,draft.text))),draft};},getDraft:scheduleDraft,setDraft:applyScheduleDraft,subscribe:fn=>{contentSubscribers.add(fn);return()=>contentSubscribers.delete(fn);},isCurrent:()=>alive&&host===currentHost&&epoch===scheduleEpoch,onBlockingChange:value=>{state.scheduleBlocking=value;}});
  }else if(parent&&!parent.contains(scheduleContainer))parent.append(scheduleContainer);
  scheduleUI.update();
 }
@@ -399,7 +401,17 @@ async function openUnreadRow(row) {
 const unreadRoot=el('section',{class:'unread-review'});$('review').append(unreadRoot);
 const unreadUI=unreadReview(unreadRoot,{api:(path,body)=>api(path,body,host),onChoose:openUnreadRow});
 cleanups.push(()=>{retireVisibleRead();retireViewMedia();retireSchedule();unreadUI.stop();contentSubscribers.clear();});
-if(typeof host.android?.onVisibility==='function')cleanups.push(host.android.onVisibility(visible=>{nativeVisible=visible;visibleRead?.watcher.evaluate();}));
+if(typeof host.android?.onVisibility==='function')cleanups.push(host.android.onVisibility(visible => {
+  const returned = visible && !nativeVisible;
+  nativeVisible = visible;
+  visibleRead?.watcher.evaluate();
+  if (returned && alive && state.overview) {
+    // Read the open stored chat as soon as Android returns. The overview
+    // and focus/read acknowledgement have their own lifecycles.
+    const catchup = state.thread ? loadThread(false) : state.dm ? loadDM(false) : refetch(false);
+    void catchup.catch(() => {});
+  }
+}));
 
 const asDate = (s) => new Date(typeof s === "number" && s < 1e11 ? s * 1000 : s);
 const time = (s) => asDate(s).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -762,8 +774,8 @@ function fileChips(m, files) {
   const from = m.synced_from ? m.synced_from.split("/")[1] : "";
   return el("div", { class: "files" }, files.map((f, i) => {
     const idx = f.index === undefined ? i : f.index;
-    if(waitsForTap(f))return el("span",{class:"file"},el("span",{class:"file-icon","aria-hidden":"true"},fileExt(f.name)),el("span",{class:"file-text"},el("span",{class:"file-name"},f.name),el("span",{class:"file-size"},size(f.size))),fileFetchSlot(m,f,idx));
-    if(videoFileName(f.name)&&(!sentHere||f.openable===true)&&f.openable!==false&&!['requestable','requested','unavailable'].includes(f.availability))return videoFileSlot(m,f,idx,true);
+    if(waitsForTap(f))return el("span",{class:"file"},el("span",{class:"file-icon","aria-hidden":"true"},fileExt(f.name)),el("span",{class:"file-text"},el("span",{class:"file-name"},f.name),el("span",{class:"file-size"},size(f.size))),messageFileSlot(el, () => fileFetchSlot(m,f,idx)));
+    if(videoFileName(f.name)&&(!sentHere||f.openable===true)&&f.openable!==false&&!['requestable','requested','unavailable'].includes(f.availability))return messageFileSlot(el, () => videoFileSlot(m,f,idx,true));
     // An opened file keeps its Download link when the view is drawn again.
     const savedDownload = state.downloads[m.dir + ":" + m.id + ":" + idx];
     const slot = el("span", { class: "file-open" }, savedDownload && el("a", { href: savedDownload.url, download: f.name, class: "text-btn file-download" }, "Download " + f.name));
@@ -1355,6 +1367,7 @@ function reportSeen() {
 // showList shows the conversation list, in every lens (a summary alert,
 // or one whose conversation is not here).
 function showList(why) {
+  clearColdLanding();
   leaveReadVisit();
   state.messageOpening = null;
   closeMentions();
@@ -1432,10 +1445,25 @@ on(root,'click',async e=>{
   e.preventDefault();
   try{if(!currentHost.openLink)throw new Error('Link opening is not available here.');await currentHost.openLink(value);}catch(error){announce(error.message);}
 });
+let startupPending = currentHost.platform === "android", startupOpen = null;
+function openStartupDestination(dest) {
+  return startupOpen = openClicked(dest);
+}
 currentHost.onOpen((target, kind, context) => {
   if(kind==='topic'||kind==='thread')return openLinkTarget(target,kind,context);
   const dest = kind === 'review' ? {review: true} : kind === 'message' ? {msg: target, ...context} : kind === 'conversation' ? target : null;
-  if (dest !== null) { if (state.overview) void openClicked(dest); else state.clickedAtStart = dest; }
+  if (dest !== null) {
+    clearColdLanding();
+    if (state.overview) {
+      if (startupPending) {
+        if (dest.msg) root.append(el('section',{'data-cold-notification':'',role:'status'},'Opening message…'));
+        void openStartupDestination(dest).catch(() => {});
+      } else void openClicked(dest);
+    } else {
+      state.clickedAtStart = dest;
+      if (currentHost.platform === "android" && dest.msg) void prefetchStartupMessage(dest);
+    }
+  }
   else openNotified(target);
 }, ['message', 'review', 'topic', 'thread']);
 
@@ -2662,6 +2690,7 @@ function newDMDialog(p) {
 // ---- a DM ---------------------------------------------------------------------------
 
 function beginDM(id, readEntry = true) {
+  clearColdLanding();
   clearNotificationStatus();
   enterReadVisit("dm",id,readEntry);
   // A pending jump to a message survives only the open it started itself:
@@ -2900,12 +2929,20 @@ function dmReplyParent(m, t, ref = m.quote) {
 function sentWhen(m) {
   return msgStamp(m.sent_at || m.at);
 }
+function pickedQuote(m,t) {
+ const fragment = parseQuote(shownText(m));
+ if (!t || !fragment || !m.quote) return null;
+ const parent = dmReplyParent(m,t);
+ return parent && !parent.deleted && (fragment.to === parent.id || fragment.to === parent.lid) &&
+   quoteMatches(fragment,quoteLeaves(shownText(parent),parseCollective)) ? fragment : null;
+}
 function messageReference(m,t) {
  const output=["answer","result"].includes(m.kind)||m.status==="progress"||m.verified_agent&&m.kind==="message",ref=m.quote||output&&m.reply_to;
  if(!ref)return null;const parent=dmReplyParent(m,t,ref),previous=(t.messages||[]).slice(0,(t.messages||[]).indexOf(m)).filter(x=>!x.event).at(-1);
  if(output&&!m.quote&&parent===previous)return null;
- const line=parent?parent.deleted?"Message deleted":firstLine(shownText(parent),90):"a message not shown here";
- return el("button",{type:"button",class:"replyref",onclick:()=>parent&&Zoom.go(3,{msg:parent.id})},(m.quote?"Reply to: ":m.kind==="message"?"↳ update on ":"↳ answer to ")+line);
+ const fragment=pickedQuote(m,t);
+ const line=parent?parent.deleted?"Message deleted":firstLine(replyText(shownText(parent)),90):"a message not shown here";
+ return el("button",{type:"button",class:"replyref",onclick:()=>parent&&Zoom.go(3,{msg:parent.id})},fragment ? formattedNodes(fragment.text) : (m.quote?"Reply to: ":m.kind==="message"?"↳ update on ":"↳ answer to ")+line);
 }
 function guestUpdateTargets(g,t) {
   const all = [g.host, t.peer, ...(t.members || []), state.overview.person].filter(Boolean);
@@ -3299,8 +3336,8 @@ function mentionNodes(text, t = state.dmData) {
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
-function formattedNodes(text, compact = false) {
-  return messageMarkdown(text, { el, compact,
+function formattedNodes(text, compact = false, quote = false) {
+  return messageMarkdown(text, { el, compact, ...(quote ? {quoteDocument:root.ownerDocument,parseCollective}:{}),
     mention: raw => compact ? [mentionPlain(raw)] : mentionNodes(raw, state.dm ? state.dmData : null) });
 }
 // decodeMentions gives text as it is edited (@Name) and its exact mentions.
@@ -3737,10 +3774,12 @@ function setDMAgent(a) {
     return href?[{...s,ref:{kind:'collective',id:href.slice('agentnet:collective/'.length)}}]:[];
   });
   if (a) {
-    if(!composerReplyFollowup(state.dmData,a.pid,topicSelections[state.dm]||"",state.overview?.me,state.dmReply?.id))state.dmReply = null;
+    if(!state.dmReply?.fragment&&!composerReplyFollowup(state.dmData,a.pid,topicSelections[state.dm]||"",state.overview?.me,state.dmReply?.id))state.dmReply = null;
     $("replying").hidden = false;
-    $("replying-label").textContent = "Asking";
-    $("replying-text").textContent = a.host ? agentName(a) + " (on " + a.host.address + ")" + (a.can_ask ? "" : ", cannot be asked now") : "an agent no longer in this DM";
+    const fragment=state.dmReply?.fragment;
+    $("replying-label").textContent = fragment ? "Quoting" : "Asking";
+    fill($("replying-text"),fragment ? formattedNodes(fragment.text,true) :
+      a.host ? agentName(a) + " (on " + a.host.address + ")" + (a.can_ask ? "" : ", cannot be asked now") : "an agent no longer in this DM");
     if (previous !== a.pid || kindValue() === "message") setKind("question");
   } else if (!state.dmReply && !state.answering) {
     $("replying").hidden = true;
@@ -3749,14 +3788,14 @@ function setDMAgent(a) {
   if (humanGroup() && previous !== state.dmAgent) refreshTyping();
 }
 
-function startSend(key, text, files, reply, answering, t, kind, retry, id, topic = "", topicRoot = "", addressedPID = state.dmAgent, group = "") {
+function startSend(key, text, files, reply, answering, t, kind, retry, id, topic = "", topicRoot = "", addressedPID = state.dmAgent, group = "", resending = false) {
   // Reveal this local send in the current conversation, before its write.
   // A retry for another conversation/topic must not move the current reader.
   if (alive && state.draftKey === key && Zoom.level === 2 && (!state.dm || (topicSelections[state.dm] || "") === topic)) Zoom.revealEnd = true;
   sends.begin(key, { id, ...(state.dm ? { lid: id, origin: "ui", send_group: group, send_group_author: state.overview?.me?.fingerprint, pid: addressedPID || "" } : { author: {label: "You", about: ""}, to: t.peer }),
-    topic, _topicRoot: topicRoot, dir: "out", from: state.overview?.me?.address || "", body: text, kind, at: new Date().toISOString(), reply_to: reply?.id || answering?.id || "", quote: reply?.id || "",
+    topic, _topicRoot: topicRoot, dir: "out", from: state.overview?.me?.address || "", body: quotedBody(reply?.fragment,text), kind, at: new Date().toISOString(), reply_to: reply?.id || answering?.id || "", quote: reply?.id || "",
     attachments: files.map(f => ({name:f.name,size:f.size,openable:false})), files: files.map(f => ({name:f.name,size:f.size,openable:false})) }, retry);
-  if (alive && state.draftKey === key) {
+  if (!resending && alive && state.draftKey === key && samePickedQuote(state.dmReply?.fragment,reply?.fragment)) {
     if ($("body").value === text) { $("body").value = ""; grow(); state.typedFor = null; state.mentions = []; state.mentionText = ""; }
     if (reply && state.dmReply === reply) setDMReply(null);
     if (answering && state.answering === answering) setAnswering(null);
@@ -3770,12 +3809,12 @@ function failSend(id, key, ws, text, files, reply, answering, reason, mentions, 
   if (!sends.fail(id, reason)) return; // a pushed durable message already merged
   if (!alive) return; // the current renderer owns drafts; this failed turn keeps its Retry
   const here = alive && wsNow() === ws && state.draftKey === key;
-  const d = here ? {text: $("body").value, files: state.files, agent: state.dm ? state.dmAgent : null} : draftsOf(ws)[key] || {text:"",files:[]};
+  const d = here ? {text: $("body").value, files: state.files, agent: state.dm ? state.dmAgent : null, reply:state.dmReply} : draftsOf(ws)[key] || {text:"",files:[]};
   // Restore only into an empty draft still aimed where this send was: a newer chosen
   // assistant keeps its target even with no text, and an assistant that can no longer
   // be asked is not replaced by the conversation. Otherwise this turn keeps its Retry.
   const newerTarget = !!d.agent && d.agent !== agent, eligible = !agent || !here || !!agentOf(agent)?.can_ask;
-  const restore = !followup && !d.text && !(d.files || []).length && !newerTarget && eligible;
+  const restore = !followup && !d.text && !(d.files || []).length && !d.reply && !newerTarget && eligible;
   if (restore) {
     if (here) {
       $("body").value = text; state.mentions = mentions || []; state.mentionText = text; grow();
@@ -3805,7 +3844,7 @@ async function sendDM(retry) {
       const key=state.draftKey, topic=topicFresh[t.id]?sendID():topicSelections[t.id] || "", kind=kindValue()==="task"?"task":"question";
       const receiverSelection=state.replyReceiver && {...state.replyReceiver}, nativeReceiver=!!state.overview?.reply_receivers, nativeSessions=!!state.overview?.reply_sessions, receiverContext=receiverCapture();
       const group=sendID();
-      const plans=agents.map((agent,index)=>({id:sendID(),key,text,reply:null,agent,files:files.map(f=>({...f,staged:index===0?f.staged:"",url:null})),kind,t,topic,mentions,receiverSelection,nativeReceiver,nativeSessions,receiverContext,fanout:true,group,followup:selectedComposerFollowup(agent),host:currentHost,ws:wsNow(),me:state.overview?.me}));
+      const plans=agents.map((agent,index)=>({id:sendID(),key,text,reply:state.dmReply?.fragment?state.dmReply:null,agent,files:files.map(f=>({...f,staged:index===0?f.staged:"",url:null})),kind,t,topic,mentions,receiverSelection,nativeReceiver,nativeSessions,receiverContext,fanout:true,group,followup:selectedComposerFollowup(agent),host:currentHost,ws:wsNow(),me:state.overview?.me}));
       if (topicFresh[t.id]) {topicSelections[t.id]=topic;topicFresh[t.id]=false;}
       $("body").value="";state.mentions=[];state.mentionText="";state.dmAgent=null;state.typedFor=null;
       state.files=state.files.filter(f=>!files.includes(f));grow();renderPending();keepDraft();syncComposer();
@@ -3822,7 +3861,7 @@ async function sendDM(retry) {
   const followup=retry?retry.followup:agent?selectedComposerFollowup(agent):undefined;
   const requestKind=followup?.kind||kind;
   if (!retry) trackMentions();
-  const signed = encodeMentions(text, mentions); // each exact person mention as its reference; the rest as typed
+  const signed = quotedBody(reply?.fragment, encodeMentions(text, mentions)); // each exact person mention as its reference; the rest as typed
   if (!retry && askGone()) { kindHint(); return; } // never sent to the person instead
   const elsewhere = retry ? "" : boundElsewhere();
   if (elsewhere) { $("compose-error").textContent = elsewhere; return; }
@@ -3830,7 +3869,7 @@ async function sendDM(retry) {
   if (typingUI) typingUI.stop();
   const host = retry?.host || currentHost, ws = retry?.ws || wsNow(), me=retry?.me || state.overview?.me, receiverSelection = retry ? retry.receiverSelection : state.replyReceiver && { ...state.replyReceiver }, nativeReceiver = retry ? retry.nativeReceiver : !!state.overview?.reply_receivers, nativeSessions = retry ? retry.nativeSessions : !!state.overview?.reply_sessions, receiverContext = retry ? retry.receiverContext : receiverCapture(); // captured local delegation
   if (!retry && topicFresh[t.id]) { topicSelections[t.id] = topic; topicFresh[t.id] = false; }
-  startSend(key, text, files, reply, null, t, agent ? requestKind : "message", () => { sends.remove(id); void sendDM({id,key,text,reply,agent,files,kind,t,topic,mentions,receiverSelection,nativeReceiver,nativeSessions,receiverContext,fanout:retry?.fanout,group,followup,host,ws,me}); }, id, topic, "", agent, group);
+  startSend(key, text, files, reply, null, t, agent ? requestKind : "message", () => { sends.remove(id); void sendDM({id,key,text,reply,agent,files,kind,t,topic,mentions,receiverSelection,nativeReceiver,nativeSessions,receiverContext,fanout:retry?.fanout,group,followup,host,ws,me}); }, id, topic, "", agent, group, !!retry);
   if (alive) { syncComposer(); $("compose-error").textContent = ""; }
   try {
     await sends.ready(id);
@@ -3845,8 +3884,8 @@ async function sendDM(retry) {
     const receiver = followup || humanAsk || localJob ? null : await prepareReplyReceiverSelection(receiverSelection, host, ws, nativeReceiver, nativeSessions, receiverContext);
     const ids = await preparedFiles(files, host); // a failure here keeps what was handed over, for the retry
     try {
-      if(followup){const result=await api("/api/request/followup",{id,conv:t.id,ref:followup.ref,attempt:followup.attempt,body:signed,files:ids},host);r={id,lid:id,state:"queued",detail:result.note};}
-      else r = agent ? await api("/api/dm/agent/ask", { id, send_group: group, pid: agent, kind,topic, body: signed, files: ids, ...(receiver ? { reply_receiver: receiver } : {}) }, host)
+      if(followup){const result=await api("/api/request/followup",{id,conv:t.id,ref:followup.ref,attempt:followup.attempt,body:signed,...(reply?.fragment?{quote:reply.id}:{}),files:ids},host);r={id,lid:id,state:"queued",detail:result.note};}
+      else r = agent ? await api("/api/dm/agent/ask", { id, send_group: group, pid: agent, kind,topic, body: signed, ...(reply?.fragment?{reply_to:reply.id}:{}), files: ids, ...(receiver ? { reply_receiver: receiver } : {}) }, host)
         : await api("/api/dm/send", { id, conv: t.id, topic,...(dmHumanGuest(t) ? { pid: guestAuthor(t).pid } : {}), body: signed, reply_to: reply ? reply.id : "", quote:reply?.id||"", files: ids, ...(receiver ? { reply_receiver: receiver } : {}) }, host);
     } finally { sentStaged(files); }
     announce(followup ? r.detail : r.state === "receiver_waiting" ? r.detail || "Waiting for the selected reply host to accept this exact request." : r.state === "waiting" ? "Kept here, not sent yet: " + (r.detail || "they cannot read conversations now.")
@@ -4369,18 +4408,72 @@ function reactPicker(m, conv) {
 
 // messageMenu: what you may do to a message, reachable by touch and
 // keyboard (a details element, no hover): edit or delete your own, react.
-function messageMenu(m, conv, bubble) {
+async function copyMessageLink(url) {
+  try {
+    if (currentHost.android?.copyText) await currentHost.android.copyText(url);
+    else await navigator.clipboard.writeText(url);
+    announce("Copied.");
+  } catch {
+    announce("Could not copy the link.");
+  }
+}
+
+function messageMenu(m, conv, bubble, body = bubble) {
   if (m.deleted) return null;
-  const items = [];
+  const items = messageCopyLinks(body, el, copyMessageLink);
+  const eligible = view => view && !m.event && !m.topic_event && !m.excerpt_pid &&
+    (conv ? view.id === conv && !view.frozen && (!view.role || view.role === "member") : !view.key?.pending);
+  if (eligible(conv ? state.dmData : state.data)) items.push(el("button", {type:"button", onclick:event => {
+    event.currentTarget.closest("details").open = false;
+    const view = conv ? state.dmData : state.data;
+    if (!eligible(view)) return;
+    const host = currentHost, visit = state.readVisit, gen = state.gen;
+    const thread = state.thread;
+    const current = () => alive && currentHost === host && state.gen === gen && state.readVisit === visit &&
+      (conv ? state.dm === conv : state.thread === thread) && $("dialog").open;
+    moveOneTopic({el, dialog, api:(path, body) => api(path, body, host), conv, view,
+      message:{id:m.id, topic:m.topic, body:shownText(m)}, current, freshID:sendID(),
+      moved:() => { announce("Message moved."); void refetch(false); }});
+  }}, "Move to topic…"));
   if(canMarkPersonal(m,conv))for(const [label,fromHere] of [["Mark unread",false],["Mark unread from here",true]])items.push(el("button",{type:"button",onclick:e=>{e.currentTarget.closest("details").open=false;void markPersonalUnread(m,conv,fromHere);}},label));
   if (canDo(m, "edit")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; editInPlace(m, conv, bubble); } }, "Edit"));
   if (canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
-  if(conv&&!m.topic&&!m.topic_event&&state.dmData&&!state.dmData.frozen&&!dmVisitor(state.dmData)&&!m.excerpt_pid)items.push(el("button",{type:"button",onclick:async()=>{try{await api("/api/topic/create",{conv,peer:"",id:m.lid||m.id});topicSelections[conv]=m.lid||m.id;await loadDM(false);await Zoom.go(2,{});}catch(e){announce(e.message);}}},"Make a topic"));
+  const quoteRoot = body?.querySelector("[data-quote-root]");
+  let fragment;
+  const canQuote = () => alive && !!conv && state.dmData?.id === conv && !state.dmData.frozen &&
+    !m.event && !m.excerpt_pid && !dmVisitor() && (!dmHumanGuest(state.dmData) || guestAuthor(state.dmData));
+  const quoteReply = !!quoteRoot && canQuote() &&
+    el("button", {type:"button", hidden:true, onclick:async event => {
+      if (!fragment || !canQuote()) return;
+      const picked = {...fragment,to:m.lid || m.id};
+      event.currentTarget.closest("details").open = false;
+      await Zoom.go(2,{});
+      if (!canQuote()) return;
+      replyTo(m,picked);
+      dmWriteDialog(state.dmData);
+    }}, "Quote");
+  if (quoteReply) items.push(quoteReply);
   if (!items.length) return null;
   // A hold opens this menu on a phone instead of the browser's own, so it offers Copy text, as Comic's sheet does.
-  const text = decodeMentions(shownText(m)).text;
+  const text = decodeMentions(replyText(shownText(m))).text;
   if (text) items.unshift(el("button", { type: "button", onclick: async (e) => { e.currentTarget.closest("details").open = false; try { if (currentHost.android?.copyText) await currentHost.android.copyText(text); else await navigator.clipboard.writeText(text); announce("Text copied."); } catch { announce("Could not copy the text."); } } }, "Copy text"));
-  return el("details", { class: "msg-menu", "data-keep": "message-actions:" + (conv || state.thread) + ":" + m.id }, el("summary", { "aria-label": "Message actions", title: "Message actions" }, "⋯"), el("div", { class: "menu-items" }, items));
+  const details = el("details", { class: "msg-menu", "data-keep": "message-actions:" + (conv || state.thread) + ":" + m.id }, el("summary", { "aria-label": "Message actions", title: "Message actions" }, "⋯"), el("div", { class: "menu-items" }, items));
+  if (quoteReply) {
+    const capture = () => {
+      fragment = selectedQuote(quoteRoot, shownText(m),parseCollective);
+      quoteReply.hidden = !fragment;
+    };
+    const summary = details.querySelector("summary");
+    summary.addEventListener("pointerdown",capture);
+    summary.addEventListener("keydown",capture);
+    details.addEventListener("toggle",() => {
+      if (details.open && !fragment) capture();
+      if (!details.open) { fragment = null; quoteReply.hidden = true; }
+    });
+    bubble.addEventListener("contextmenu",capture);
+    bubble.addEventListener("touchstart",capture,{passive:true});
+  }
+  return details;
 }
 
 // editInPlace replaces the bubble's text with a box: Save sends a revision,
@@ -4393,7 +4486,7 @@ function editInPlace(m, conv, bubble) {
   box.originalBody = p;
   box.messageSelector = bubble.matches("[data-mid]") ? '[data-mid="' + CSS.escape(m.id) + '"]' : "#m-" + CSS.escape(m.id);
   const ta = el("textarea", { rows: "3", "aria-label": "New text" });
-  const decoded = decodeMentions(shownText(m)); // edited as @Name; each untouched mention keeps its exact reference
+  const decoded = decodeMentions(replyText(shownText(m))); // edited as @Name; each untouched mention keeps its exact reference
   let spans = decoded.spans, edited = decoded.text;
   ta.value = decoded.text;
   const err = el("p", { class: "error", role: "alert" });
@@ -4416,7 +4509,7 @@ function editInPlace(m, conv, bubble) {
         save.disabled = true;
         err.textContent = "";
         announce("Saving edit…");
-        void control("edit", { ...controlRef(m, conv), text }, error => {
+        void control("edit", { ...controlRef(m, conv), text:withQuoteOf(shownText(m),text) }, error => {
           save.disabled = false;
           if (error) { err.textContent = error.message; return; }
           if (box.isConnected) cancel();
@@ -4463,7 +4556,9 @@ function messageBody(m) {
   const target = (m.kind === "question" || m.kind === "task") && m.pid ? agentOf(m.pid) : null;
   const recipient = (m.kind === "question" || m.kind === "task") && m.pid && el("span", {class:"addressed-agent", "data-agent-recipient":"", title:m.pid}, "To @" + (target ? agentName(target) : "agent") + "\n");
   if (confirmedTask(m)) return approvalBody(m, recipient);
-  return el("div", { class: "body body-markdown" }, recipient, formattedNodes(shownText(m)), m.edited && el("span", { class: "edited", title: "Revision " + (m.revision || "") }, " · edited"), editOutcome(m));
+  const marked = parseQuote(shownText(m));
+  const verified = marked && pickedQuote(m,state.dm ? state.dmData : state.data);
+  return el("div", { class: "body body-markdown" }, recipient, marked && !verified && formattedNodes(marked.quoted), el("div",{"data-quote-root":""},formattedNodes(marked ? marked.rest : shownText(m),false,true)), m.edited && el("span", { class: "edited", title: "Revision " + (m.revision || "") }, " · edited"), editOutcome(m));
 }
 
 // Only the signed projection's bound confirmation is compact, never matching text.
@@ -4477,7 +4572,7 @@ function approvalBody(m, recipient = null) {
     el("p", {"data-proposal-provenance":""}, (m.proposal.edited ? (m.dir === "out" ? "You edited and sent this task" : "Edited and sent this task") : (m.dir === "out" ? "You approved this task" : "Approved this task")) + " · suggested by " + (target ? agentName(target) : "the agent")),
     original && el("button", {type:"button",class:"text-btn",onclick:()=>flash(original.id)}, "View proposal"),
     el("details", {"data-approved-task-text":""}, el("summary", {}, "Approved task text"),
-      el("p", {}, collapsedText(m.body)),
+      el("p", {}, collapsedText(shownWithoutMarker(m.body))),
       m.edited && el("p", {}, "Edited message: ", collapsedText(shownText(m)))));
 }
 
@@ -4486,8 +4581,8 @@ function approvalBody(m, recipient = null) {
 // never shown in the tombstone).
 function controlDetails(m) {
   const rows = [];
-  if (m.edited && !m.deleted) rows.push(el("dt", {}, "Original text"), el("dd", {}, collapsedText(m.body)));
-  if (m.deleted && (m.kind === "question" || m.kind === "task")) rows.push(el("dt", {}, "What was sent to their agent"), el("dd", {}, collapsedText(m.body)));
+  if (m.edited && !m.deleted) rows.push(el("dt", {}, "Original text"), el("dd", {}, collapsedText(shownWithoutMarker(m.body))));
+  if (m.deleted && (m.kind === "question" || m.kind === "task")) rows.push(el("dt", {}, "What was sent to their agent"), el("dd", {}, collapsedText(shownWithoutMarker(m.body))));
   if (m.revision) rows.push(el("dt", {}, "Revision"), el("dd", { class: "mono" }, String(m.revision)));
   return rows;
 }
@@ -4714,6 +4809,28 @@ function resumeMessageFocus(t) {
   selectReadTopic();
   return pending.chat ? "" : message.id;
 }
+// Read the notification's exact stored view in parallel with the catalog.
+function clearColdLanding(){
+  state.clickedAtStart = null;
+  root.querySelector('[data-cold-notification]')?.remove();
+}
+async function prefetchStartupMessage(dest){
+  const host = currentHost, gen = state.gen, ref = {id:dest.msg,dir:dest.dir};
+  try {
+    const path = dest.conv ? '/api/dm?id=' + encodeURIComponent(dest.conv) : '/api/thread?id=' + encodeURIComponent(dest.msg);
+    const view = await api(path,undefined,host);
+    if (!alive || host !== currentHost || gen !== state.gen || state.clickedAtStart !== dest) return;
+    if (!view?.id || dest.conv && dest.conv !== view.id) return;
+    const message = messageTarget(view.messages || [],ref);
+    if (!message) return;
+    if (!state.overview) {
+      const body = message.deleted ? 'Message deleted' : isReport(message) ? reportText(message) :
+        collapsedText(shownWithoutMarker(shownText(message))) || 'Message with attachments';
+      root.append(el('section',{'data-cold-notification':'',role:'status'},
+        el('p',{},body)));
+    }
+  } catch { /* the ordinary route reads the current view once startup completes */ }
+}
 function clearNotificationStatus(){root.querySelector('[data-notification-landing]')?.remove();}
 function notificationMissing(pending) {
  pending.waiting=true;
@@ -4746,9 +4863,9 @@ async function openDMMessage(conv, ref, chat = false, readEntry = true, localVie
 async function openMessage(ref, chat = false) {
  if(!ref?.id)return;
  if(!state.overview){state.clickedAtStart={msg:ref.id,...ref};return;}
- if(ref.conv)return openDMMessage(ref.conv,ref, chat);
- if(state.dmData&&messageTarget(state.dmData.messages||[],ref))return openDMMessage(state.dmData.id,ref, chat);
- if(state.data){const message=messageTarget(state.data.messages||[],ref);if(message)return openThread(state.data.id,message.id,state.data);}
+ if(ref.conv)return openDMMessage(ref.conv,ref,chat,true,startupPending?false:undefined);
+ if(!startupPending&&state.dmData&&messageTarget(state.dmData.messages||[],ref))return openDMMessage(state.dmData.id,ref,chat);
+ if(!startupPending&&state.data){const message=messageTarget(state.data.messages||[],ref);if(message)return openThread(state.data.id,message.id,state.data);}
  const host=currentHost,gen=state.gen,pending={conv:"",ref,waiting:false,chat};state.messageOpening=pending;
  try{const view=await api('/api/thread?id='+encodeURIComponent(ref.id),undefined,host);
   if(!alive||host!==currentHost||gen!==state.gen||state.messageOpening!==pending)return;
@@ -4838,7 +4955,7 @@ function decide(a, m, t) {
   }
   if (a === "do_it") return act({ do: a, id: m.id }).then(() => refetch(false)).catch(e => announce(e.message));
   if (a === "reply") return writeDialog(t, m);
-  const quote = el("div", { class: "quote" }, collapsedText(m.body));
+  const quote = el("div", { class: "quote" }, collapsedText(shownWithoutMarker(m.body)));
   const from = el("dl", {}, el("dt", {}, "From"), el("dd", {}, m.from));
   const runs = m.target && m.target.agent_id
     ? namedAgentOn(m.target.agent_id, m.target.address) + ", using its local configuration on that computer."
@@ -5392,25 +5509,26 @@ function boundElsewhere() {
 // replyTo is the person's Reply on m. As in Comic it answers in m's topic (an
 // armed New topic yields), and the text typed so far now belongs to the target
 // the composer shows, like a choice in the mention list.
-function replyTo(m) {
+function replyTo(m, fragment) {
   if (state.dm && topicFresh[state.dm]) {
     topicFresh[state.dm] = false;
     if ((m.topic || "") !== (topicSelections[state.dm] || "")) { topicSelections[state.dm] = m.topic || ""; selectReadTopic(); renderDMBody(false); }
     topicUI.repaint();
   }
-  setDMReply(m);
+  setDMReply(m, false, fragment);
   retargetDraft();
+  keepDraft();
 }
 // cancelReply is the composer's Cancel: the text goes to the conversation again.
 function cancelReply() { setAnswering(null); setDMReply(null); setDMAgent(null); retargetDraft(); }
 
 // setDMReply chooses the message of the open DM a new message replies to
 // (or none). It is part of that DM's draft and never crosses to another.
-function setDMReply(m, plain = false) {
+function setDMReply(m, plain = false, fragment = m?.fragment) {
   if (m && (dmVisitor() || m.excerpt_pid)) return;
   if (state.dmReplyAgent && state.dmAgent === state.dmReplyAgent && m?.id !== state.dmReply?.id) { state.dmAgent = null; if (humanGroup()) refreshTyping(); } // it came only from the earlier Reply
   state.dmReplyAgent = null;
-  state.dmReply = m ? { id: m.id, body: shownText(m) } : null;
+  state.dmReply = m ? { id: m.id, body: shownText(m), fragment } : null;
   state.dmPlainReply = !!m && plain;
   if (m && state.dmAgent && !composerReplyFollowup(state.dmData,state.dmAgent,topicSelections[state.dm]||"",state.overview?.me,m.id)) setDMAgent(null);
   // A Reply on an agent's answer or clarification continues that exact
@@ -5425,7 +5543,7 @@ function setDMReply(m, plain = false) {
   $("replying").hidden = !m;
   if (m) {
     $("replying-label").textContent = "Replying to";
-    $("replying-text").textContent = firstLine(shownText(m), 70);
+    fill($("replying-text"), fragment ? formattedNodes(fragment.text,true) : firstLine(replyText(shownText(m)), 70));
   }
   renderTarget();
 }
@@ -5434,7 +5552,7 @@ function setAnswering(m) {
   state.answering = m;
   $("replying").hidden = !m;
   $("replying-label").textContent = "Answering";
-  if (m) $("replying-text").textContent = (kindTag[m.kind] || "message").toLowerCase() + ": " + firstLine(shownText(m), 70);
+  if (m) $("replying-text").textContent = (kindTag[m.kind] || "message").toLowerCase() + ": " + firstLine(replyText(shownText(m)), 70);
   syncComposer();
   kindHint();
 }
@@ -5471,7 +5589,7 @@ function restoreDraft(key, t) {
   setAnswering(m || null);
   // A DM's reply target comes back only if that message is in this DM.
   const r = state.dm && d && d.reply && t.messages.find((x) => x.id === d.reply.id);
-  setDMReply(r || null, !!(d && d.plain_reply));
+  setDMReply(r || null, !!(d && d.plain_reply), d?.reply?.fragment);
   // An agent target comes back as it was, even when that agent cannot be
   // asked any more: the person, not a dismissal, moves the text elsewhere.
   // Reload snapshots retain exact mention refs even when the old single-
@@ -5580,7 +5698,7 @@ async function send(ev, retry) {
   const host = retry?.host || currentHost, ws = retry?.ws || wsNow(), me=retry?.me || state.overview?.me, receiverSelection = retry ? retry.receiverSelection : state.replyReceiver && { ...state.replyReceiver }, nativeReceiver = retry ? retry.nativeReceiver : !!state.overview?.reply_receivers, nativeSessions = retry ? retry.nativeSessions : !!state.overview?.reply_sessions, receiverContext = retry ? retry.receiverContext : receiverCapture();
   if (typingUI) typingUI.stop();
   if (!retry && newTopic) topicFresh[t.id] = false;
-  startSend(key, text, files, null, answering, t, answering ? "answer" : draft.kind, () => { sends.remove(id); void send(null, {id,key,text,files,answering,t,newTopic,topicRoot,mentions,draft,receiverSelection,nativeReceiver,nativeSessions,receiverContext,followup,host,ws,me}); }, id, "", topicRoot);
+  startSend(key, text, files, null, answering, t, answering ? "answer" : draft.kind, () => { sends.remove(id); void send(null, {id,key,text,files,answering,t,newTopic,topicRoot,mentions,draft,receiverSelection,nativeReceiver,nativeSessions,receiverContext,followup,host,ws,me}); }, id, "", topicRoot, undefined, "", !!retry);
   if (alive) { syncComposer(); $("compose-error").textContent = ""; }
   try {
     await sends.ready(id);
@@ -5823,7 +5941,7 @@ function keepForReload() {
   keepDraft();
   const drafts = {};
   for (const [k, d] of Object.entries(state.drafts)) {
-    drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? d.answering.id : null, reply: d.reply ? d.reply.id : null, ...(d.reply && d.plain_reply ? { plain_reply: true } : {}), mentions: (d.mentions || []).map(({ start, name, ref }) => ({ start, name, ref })), reply_receiver: d.reply_receiver || null, ...(d.reply_receiver_host ? { reply_receiver_host: d.reply_receiver_host } : {}) };
+    drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? d.answering.id : null, reply: d.reply ? d.reply.id : null, ...(d.reply?.fragment ? { fragment: d.reply.fragment } : {}), ...(d.reply && d.plain_reply ? { plain_reply: true } : {}), mentions: (d.mentions || []).map(({ start, name, ref }) => ({ start, name, ref })), reply_receiver: d.reply_receiver || null, ...(d.reply_receiver_host ? { reply_receiver_host: d.reply_receiver_host } : {}) };
   }
   const fields = {};
   if (state.dialogRestore && $("dialog").open) {
@@ -5851,7 +5969,7 @@ async function restoreAfterReload() {
     try { await switchWorkspace(keep.workspace); } catch (e) { return false; }
   }
   for (const [k, d] of Object.entries(keep.drafts || {})) {
-    state.drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? { id: d.answering } : null, reply: d.reply ? { id: d.reply } : null, plain_reply: !!d.plain_reply, mentions: d.mentions || [], reply_receiver: d.reply_receiver || null };
+    state.drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? { id: d.answering } : null, reply: d.reply ? { id: d.reply, fragment: d.fragment } : null, plain_reply: !!d.plain_reply, mentions: d.mentions || [], reply_receiver: d.reply_receiver || null };
   }
   if (keep.thread) await openThread(keep.thread,undefined,undefined,false);
   else if (keep.dm) await openDM(keep.dm,undefined,false);
@@ -6332,6 +6450,8 @@ function conversationDetails() {
     dialog({ title: peer, body: [state.dmData ? deviceDisclosure(t.peer) : el("p", { class: "mono" }, state.data.key?.pinned || "Key not checked yet"), members, guests, past, actions, el("div",{class:"detail-actions"},linkButtons()), chatControls.length > 0 && el("div", { class: "detail-actions" }, chatControls), routing, remove], ok: "Close", run: async () => {} });
 }
 function start() {
+  mountLinkActions(root, { el, copy: copyMessageLink, holdGesture, schedule: setTimeout,
+    cancel: timer => { globalThis.clearTimeout(timer); timers.delete(timer); }, signal: abort.signal });
   $("conversation-details").addEventListener("click", conversationDetails);
   $("nav-chats").addEventListener("click", () => selectSection("chats"));
   $("nav-people").addEventListener("click", () => selectSection("people"));
@@ -6374,14 +6494,13 @@ function start() {
     const keyOf = (target) => {
       const msg = target.closest?.(".zoom-message");
       if (!msg || target.closest("a[href], button, summary, input, textarea, select, .edit-box, .react-pick")) return null;
-      return msg.querySelector(":scope > .msg-menu") ? msg.dataset.mid : null;
+      return msg.querySelector(":scope > .msg-menu") ? msg : null;
     };
-    // The message may have been redrawn during the hold: find its current menu.
-    const menuAt = (mid) => [...root.querySelectorAll('.zoom-message[data-mid="' + CSS.escape(mid) + '"]')].at(-1)?.querySelector(":scope > .msg-menu") || null;
+    const menuAt = msg => root.contains(msg) && msg.getClientRects().length ? msg.querySelector(":scope > .msg-menu") : null;
     const menuOf = (target) => { const mid = keyOf(target); return mid == null ? null : menuAt(mid); };
     const closeOthers = (keep) => { for (const d of root.querySelectorAll(".msg-menu[open]")) if (d !== keep && !d.contains(keep)) d.open = false; };
     const openMenu = (d) => { closeOthers(d); d.open = true; d.querySelector(".menu-items button")?.focus({ preventScroll: true }); };
-    const msgKey = (t) => t.closest?.(".zoom-message")?.dataset.mid;
+    const msgKey = (t) => t.closest?.(".zoom-message");
     const hold = holdGesture({ resolve: menuAt, show: (d) => { closeOthers(d); if (!d.open) navigator.vibrate?.(8); d.open = true; }, hide: (d) => { d.open = false; },
       focus: (d) => d.querySelector(".menu-items button")?.focus({ preventScroll: true }), schedule: setTimeout, cancel: (timer) => { globalThis.clearTimeout(timer); timers.delete(timer); } });
     root.addEventListener("pointerdown", (e) => { if (!e.isPrimary) return; closeOthers(e.target); hold.down(e, e.pointerType === "touch" ? keyOf(e.target) : null); }, on);
@@ -6483,12 +6602,17 @@ function start() {
       e.preventDefault(); e.returnValue = '';
     }
   });
+  const startupControls = currentHost.platform === 'android' ? [...root.children].filter(child => !child.inert) : [];
+  for (const child of startupControls) child.inert = true;
   loadOverview().then(async (o) => {
     if (!alive) return;
     showZoom();
     const clicked = state.clickedAtStart;
     state.clickedAtStart = null;
-    if (clicked) { await openClicked(clicked); return; }
+    if (clicked) {
+      await (startupPending ? openStartupDestination(clicked) : openClicked(clicked));
+      return;
+    }
     const saved = wsAPI()?.state(wsNow())[skinKey];
     if (saved) {
       for (const k of viewKeys) if (saved[k] !== undefined) state[k] = saved[k];
@@ -6498,7 +6622,14 @@ function start() {
     }
     if (await restoreAfterReload()) return; // back after an update, with what was unsent
     Zoom.refresh();
-  }).catch(() => { if (alive) $("lost").hidden = false; }).then(()=>{if(alive){state.scheduleReady=true;setupOutboxNav();syncScheduleControls();}});
+  }).catch(() => { if (alive) $("lost").hidden = false; }).finally(async()=>{
+    // Only the most recent startup destination can release the controls.
+    let opening;
+    do { opening = startupOpen; await opening?.catch(() => {}); } while (opening !== startupOpen);
+    startupPending = false;
+    clearColdLanding();
+    for (const child of startupControls) child.inert = false;
+  }).then(()=>{if(alive){state.scheduleReady=true;setupOutboxNav();syncScheduleControls();}});
   listen();
 }
 function revealZoomContent(content) {
@@ -6586,7 +6717,7 @@ function dmWriteDialog(d) {
   const mentions = el("div", {id:"write-mentions",hidden:true});
   const targets = el("div", {id:"write-agent-target"});
   const canFiles = filesAllowed();
-  const quote = state.dmReply && el("div", { class: "quote" }, "Replying to: " + firstLine(state.dmReply.body, 80) + " ",
+  const quote = state.dmReply && el("div", { class: "quote" }, "Replying to: ", state.dmReply.fragment ? formattedNodes(state.dmReply.fragment.text,true) : firstLine(replyText(state.dmReply.body),80), " ",
     el("button", { type: "button", class: "text-btn", "aria-label": "Do not reply to that message", onclick: () => { setDMReply(null); quote.remove(); retargetDraft(); } }, "×"));
   dialog({
     title: (topicFresh[d.id] ? "New topic with " : "Write to ") + (humanGroup(d) ? d.title : d.peer.label),
@@ -6715,8 +6846,9 @@ const Zoom = {
     const surface = $("zoom"), focused = root.getRootNode().activeElement;
     const ownedFocus = !!focused && surface.contains(focused);
     const oldContent = surface.querySelector(".zoom-layer:last-child .zoom-content");
-    const edits = this.level === 3 && oldContent ? captureMessageEdits(oldContent) : [];
-    const spoilers = this.level === 3 && oldContent ? captureMessageSpoilers(oldContent, focused) : null;
+    const sameMessage = this.level === 3 && oldContent?.timelineHost === currentHost && oldContent.firstElementChild?.dataset.mid === this.msg;
+    const edits = sameMessage ? captureMessageEdits(oldContent) : [];
+    const spoilers = sameMessage ? captureMessageSpoilers(oldContent, focused) : null;
     const scroll = oldContent?.scrollTop || 0;
     const atEnd = oldContent && oldContent.scrollHeight - scroll - oldContent.clientHeight < 60;
     const expanded = [...surface.querySelectorAll(".zoom-layer:last-child details[open]")].map(d => d.dataset.person || d.dataset.keep).filter(Boolean);
@@ -6725,10 +6857,23 @@ const Zoom = {
     const typing = focused?.classList.contains("zoom-search");
     const selection = typing ? [focused.selectionStart, focused.selectionEnd] : null;
     retireVisibleRead();
-    fill(surface, this.layer());
+    const layer = this.layer(), next = layer.querySelector(".zoom-content");
+    const sameView = next.timelineKey && oldContent?.timelineHost === currentHost && oldContent.timelineKey === next.timelineKey;
+    const messages = (state.dm ? state.dmData : state.data)?.messages;
+    const list = sameView && oldContent.querySelector(".mini-chat"), nextList = next.querySelector(".mini-chat");
+    if (sameView && (list && nextList || sameMessage && next.firstElementChild?.dataset.mid === this.msg)) {
+      if (list) {
+        placeMessageRows(list, [...nextList.children], true, messages);
+        placeChoices(list.parentElement, Array.from(nextList.parentElement.children, node => node === nextList ? list : node));
+      } else {
+        placeMessageRows(oldContent, [...next.children], true, messages);
+      }
+      oldContent.previousElementSibling.replaceWith(layer.firstElementChild);
+      watchChatHead(oldContent);
+    } else fill(surface, layer);
     if(entry&&currentDM&&!groupContextWaiting())visit.opening=null;
     const content = surface.querySelector(".zoom-content");
-    const editFocused = edits.length > 0 && restoreMessageEdits(edits, content, focused);
+    const editFocused = edits.length > 0 && restoreMessageEdits(edits.filter(({box}) => !content.contains(box)), content, focused);
     const spoilerFocused = spoilers && restoreMessageSpoilers(content, spoilers);
     for (const d of surface.querySelectorAll("details[data-person], details[data-keep]")) d.open = expanded.includes(d.dataset.person || d.dataset.keep);
     placeUnreadDivider(content,state.readVisit,state.dm?state.dmData:state.data,state.dm?"dm":"thread");
@@ -6739,7 +6884,7 @@ const Zoom = {
       const search = surface.querySelector(".zoom-search");
       search.focus({preventScroll: true});
       search.setSelectionRange(...selection);
-    } else if (ownedFocus && !editFocused && !spoilerFocused) {
+    } else if (ownedFocus && !focused.isConnected && !editFocused && !spoilerFocused) {
       const match = focusMenu ? surface.querySelector('details[data-keep="' + CSS.escape(focusMenu) + '"] > summary')
         : focusText && [...surface.querySelectorAll("button")].find(b => !b.disabled && b.textContent === focusText);
       if (match) match.focus({preventScroll: true}); else focusZoomLayer(surface);
@@ -6767,6 +6912,20 @@ const Zoom = {
     return this.query.trim() ? this.results() : views[this.level]();
   },
 
+  bindTimeline(content) {
+    const view = state.dm ? state.dmData : state.data;
+    content.timelineHost = currentHost;
+    content.timelineKey = !this.opening && !this.query.trim() && this.level >= 2
+      ? JSON.stringify([this.generation, this.level, state.dm, state.thread, topicSelections[state.dm], this.msg, messageContext(view)])
+      : null;
+    if (!content.timelineKey) return;
+    const list = content.querySelector(".mini-chat");
+    if (list) placeMessageRows(list, [...list.children], false, view?.messages);
+    else if (content.firstElementChild?.matches(".zoom-message")) {
+      placeMessageRows(content, [...content.children], false, view?.messages);
+    }
+  },
+
   layer() {
     placeDrivePanel(false);
     const views = (this.person || groupContextWaiting()) ? [() => this.everyone(), () => this.personLevel(), () => this.dmLevel(), () => this.dmMessage()]
@@ -6774,11 +6933,12 @@ const Zoom = {
     topicUI.show(this.level>=2&&!this.opening);
     prepareMediaRender(state.dm?state.dmData:state.data,state.dm?"dm":"thread");
     const content = el("div", { class: "zoom-content" }, this.content(views));
+    this.bindTimeline(content);
     watchChatHead(content);
     const search = el("input", { type: "search", class: "zoom-search", placeholder: "Search…",
       "aria-label": "Search people, agents and conversations", autocomplete: "off", spellcheck: "false", value: this.query,
-      oninput: (e) => { retireVisibleRead();retireViewMedia();this.query = e.target.value; fill(content, this.content(views)); watchChatHead(content); revealZoomContent(content);syncVisibleRead(); },
-      onkeydown: (e) => { if (e.key === "Escape" && this.query) { e.stopPropagation(); e.target.value = ""; retireVisibleRead();retireViewMedia();this.query = ""; fill(content, this.content(views)); watchChatHead(content);syncVisibleRead(); } } });
+      oninput: (e) => { const content=e.currentTarget.closest(".zoom-layer").querySelector(".zoom-content");retireVisibleRead();retireViewMedia();this.query = e.target.value; fill(content, this.content(views)); this.bindTimeline(content); watchChatHead(content); revealZoomContent(content);syncVisibleRead(); },
+      onkeydown: (e) => { if (e.key === "Escape" && this.query) { const content=e.currentTarget.closest(".zoom-layer").querySelector(".zoom-content");e.stopPropagation(); e.target.value = ""; retireVisibleRead();retireViewMedia();this.query = ""; fill(content, this.content(views)); this.bindTimeline(content); watchChatHead(content);syncVisibleRead(); } } });
     return el("div", { class: "zoom-layer" },
       el("div", { class: "zoom-side" }, search, el("nav", { class: "ladder", "aria-label": "Zoom level" },
         this.names().map((n, i) => i===1&&this.person&&flatTopicScope(state.dmData)?null:el("button", {
@@ -7001,7 +7161,7 @@ const Zoom = {
       selectedModelReports(),
       $("compose-error").textContent && el("p",{class:"error",role:"alert"},$("compose-error").textContent),
       el("ol", { class: "mini-chat" }, withDays(groupedSends(messages), ({m, compact: groupPart}) => {
-        if (m._local) return el("li", {class:"mc mine",id:"m-"+m.id}, el("div", {class:"mc-stack"}, el("div",{class:"mc-bubble"},m.pid && el("span",{class:"mc-who","data-agent-recipient":"",title:m.pid},"To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")),!groupPart && el("span",{class:"mc-text"},collapsedText(m.body)), el("span",{class:"mc-files"},(m.attachments || m.files || []).map(f=>f.name).join(", "))),el("p",{class:"narr",role:"status"},m.state_text), m._failed && el("button",{type:"button",onclick:m._retry},"Retry")));
+        if (m._local) return el("li", {class:"mc mine",id:"m-"+m.id}, el("div", {class:"mc-stack"}, el("div",{class:"mc-bubble"},m.pid && el("span",{class:"mc-who","data-agent-recipient":"",title:m.pid},"To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")),!groupPart && el("span",{class:"mc-text"},collapsedText(shownWithoutMarker(m.body))), el("span",{class:"mc-files"},(m.attachments || m.files || []).map(f=>f.name).join(", "))),el("p",{class:"narr",role:"status"},m.state_text), m._failed && el("button",{type:"button",onclick:m._retry},"Retry")));
         if (m.event) return el("li", { class: "event-line" }, el("span", {}, m.event), el("time", { datetime: m.sent_at || m.at, title: fullStamp(m.sent_at || m.at) }, sentWhen(m)));
         const mine = m.dir === "out";
         const to = m.target && m.target.agent_id ? namedAgentLabel(m.target.agent_id, m.target.address, undefined, whoseAgent(m.pid && agentOf(m.pid))) : m.to && agentOf(m.pid) ? agentName(agentOf(m.pid)) : "";
@@ -7033,15 +7193,16 @@ const Zoom = {
     det.open = true;
     const me = state.overview && state.overview.person ? state.overview.person.label : "You";
     const bubble = el("article", { class: "zoom-message", tabindex: "-1", "data-mid":m.id });
+    const body = bodyOf(m);
     return fill(bubble,
       el("div", { class: "meta" }, avatar(m.dir === "out" ? me : humanGroup(d) ? dmAuthor(m,d) : d.peer.label || m.from, "sm"), el("span", { class: "who" }, dmAuthor(m, d)),
         kindTag[m.kind] && el("span", { class: "tag" }, kindTag[m.kind]), el("time", { datetime: m.sent_at || m.at, title: fullStamp(m.sent_at || m.at) }, sentWhen(m))),
       messageReference(m,state.dmData?.messages.includes(m)?state.dmData:state.data),
       agentDetailFor(m, d) && ((m.actions || []).includes("resolve") || m.exec?.state === "needs_human") && agentNeedsYouTurn(m, d),
-      bodyOf(m),
+      body,
       !m.deleted && reminderLine(m),
       !m.deleted && fileChips(m, m.attachments),
-      reactionsRow(m, d.id), messageMenu(m, d.id, bubble),
+      reactionsRow(m, d.id), messageMenu(m, d.id, bubble, body),
       !m.deleted && !m.event && !m.excerpt_pid && !dmVisitor(d) && !(dmHumanGuest(d) && !guestAuthor(d)) && !d.frozen &&
         el("div", { class: "acts" }, el("button", { type: "button", class: "act", onclick: async () => { await this.go(2, {}); if (state.dm !== d.id) return; replyTo(m); dmWriteDialog(state.dmData); } }, "Reply")),
       working(m) && nativeActivity(m.job_detail),
@@ -7079,7 +7240,7 @@ const Zoom = {
       ownModelReport(t.peer,state.deviceAgentID||""),
       $("compose-error").textContent && el("p",{class:"error",role:"alert"},$("compose-error").textContent),
       el("ol", { class: "mini-chat" }, withDays(t.messages, (m) => {
-        if (m._local) return el("li", {class:"mc mine",id:"m-"+m.id}, el("div", {class:"mc-stack"}, el("div",{class:"mc-bubble"},el("span",{class:"mc-text"},[collapsedText(m.body),...(m.attachments || m.files || []).map(f=>f.name)].filter(Boolean).join("\n"))),el("p",{class:"narr",role:"status"},m.state_text), m._failed && el("button",{type:"button",onclick:m._retry},"Retry")));
+        if (m._local) return el("li", {class:"mc mine",id:"m-"+m.id}, el("div", {class:"mc-stack"}, el("div",{class:"mc-bubble"},el("span",{class:"mc-text"},[collapsedText(shownWithoutMarker(m.body)),...(m.attachments || m.files || []).map(f=>f.name)].filter(Boolean).join("\n"))),el("p",{class:"narr",role:"status"},m.state_text), m._failed && el("button",{type:"button",onclick:m._retry},"Retry")));
         const mine = m.dir === "out";
         const compact = !m.deleted && confirmedTask(m);
         const bubble = el(compact ? "div" : "button", { ...(compact ? {} : {type:"button"}), class: compact ? "mc-bubble compact-approval-bubble" : "mc-bubble" },
@@ -7109,14 +7270,15 @@ const Zoom = {
     const d = details(m);
     d.open = true;
     const bubble = el("article", { class: "zoom-message", tabindex: "-1", "data-mid":m.id });
+    const body = bodyOf(m);
     return fill(bubble,
       el("div", { class: "meta" }, avatar(m.dir === "out" ? state.overview.me.address : m.from, "sm"), el("span", { class: "who" }, authorName(m)),
         kindTag[m.kind] && el("span", { class: "tag" }, kindTag[m.kind]), el("time", { datetime: m.sent_at || m.at, title: fullStamp(m.sent_at || m.at) }, sentWhen(m))),
       messageReference(m,state.dmData?.messages.includes(m)?state.dmData:state.data),
-      bodyOf(m),
+      body,
       !m.deleted && reminderLine(m),
       !m.deleted && m.files && m.files.length && el("p", { class: "hint" }, "Files: " + m.files.map((f) => f.name + " (" + size(f.size) + ")").join(", ")),
-      reactionsRow(m, ""), messageMenu(m, "", bubble),
+      reactionsRow(m, ""), messageMenu(m, "", bubble, body),
       m.summary && el("div", { class: "note" }, el("p", { class: "note-label" }, "Summary written on this computer by your responder"), el("p", { class: "body" }, collapsedText(m.summary))),
       execLine(m, t),
       working(m) && nativeActivity(m.detail),

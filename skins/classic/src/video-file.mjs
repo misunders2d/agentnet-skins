@@ -108,7 +108,7 @@ export function mountVideoFile({root, file, load, sniffVideo, download, allowed 
     document.removeEventListener('visibilitychange', hidden);
     window.removeEventListener('pagehide', pagehide); window.removeEventListener('pageshow', pageshow);
     try { offVisibility?.(); } catch {}
-    card.remove();
+    card.remove(); root.setAttribute?.('data-message-file-retired', '');
   };
   return {deactivate, destroy};
 }

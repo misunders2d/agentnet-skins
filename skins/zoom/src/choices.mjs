@@ -109,7 +109,7 @@ export function placeMessageRows(root, nodes, sameView, messages) {
     const render = messageMarkup.get(row) ?? { html: row.outerHTML, source: JSON.stringify(message) };
     const old = previous.get(id);
     const saved = old && messageMarkup.get(old);
-    if (saved?.html === render.html && saved.source === render.source) return old;
+    if (saved?.html === render.html && saved.source === render.source && reviveFiles(old, row)) return old;
     messageMarkup.set(row, render);
     return row;
   });
@@ -123,8 +123,20 @@ export function placeMessageRows(root, nodes, sameView, messages) {
 // row must leave the connected video player and file fetch state in place.
 export function messageFileSlot(el, mount) {
   const slot = el("span", { "data-message-file-slot": "" });
-  slot.mount = () => slot.replaceWith(mount());
+  slot.mount = () => { const node = mount(); node.setAttribute("data-message-file", ""); slot.replaceWith(node); };
   return slot;
+}
+
+// A retained row keeps its live media. Media retired while the row stayed
+// (Review or Outbox released the player) takes the candidate's slot in the
+// same place, so connectMessageFiles mounts it again inside the kept row.
+// Rows render identical markup, so slots and mounted media pair in order.
+function reviveFiles(old, row) {
+  if (!old.querySelector("[data-message-file-retired]")) return true;
+  const mounted = old.querySelectorAll("[data-message-file]"), slots = row.querySelectorAll("[data-message-file-slot]");
+  if (slots.length !== mounted.length) return false;
+  mounted.forEach((node, i) => { if (node.hasAttribute("data-message-file-retired")) node.replaceWith(slots[i]); });
+  return true;
 }
 
 export function connectMessageFiles(view) {

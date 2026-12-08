@@ -35,9 +35,10 @@ const classic={
  searchHit:()=>page.locator('#conv-list').getByText(/Vitalii/).first(),
  async send(text,file){if(file)await page.locator('#file-input').setInputFiles(file);await page.locator('#body').fill(text);await page.locator('#composer').evaluate(f=>f.requestSubmit());},
  sent:text=>page.locator('#timeline').getByText(text,{exact:true}),
- // The stored file message, once it has left Sending…: a delivery change is its
- // own update and redraws the row, so only a settled row isolates the push.
- async fileView(filename){const row=page.locator('#timeline .msg').filter({hasText:filename});await row.waitFor();await row.locator('.foot > span',{hasText:/^Sending…$/}).waitFor({state:'detached'});return row;},
+ // The stored file message with every copy delivered, not its pending preview:
+ // the send's own reload (preview to stored) and delivery changes are updates
+ // of this message and redraw its row, so only a settled row isolates the push.
+ async fileView(filename){const row=page.locator('#timeline .msg').filter({hasText:filename});await row.filter({has:page.locator('.copy-list')}).filter({hasNotText:/Sending…|on your server/}).waitFor();return row;},
  // Each round sends in the main flow; reselecting the pressed Main rerenders that same view.
  main:async()=>{const main=page.locator('.topics-bar').getByRole('button',{name:/^Main(?: flow)?$/});await main.click();await page.locator('.topics-bar').getByRole('button',{name:/^Main(?: flow)?$/,pressed:true}).waitFor();},
  rerender:async tag=>classic.sent(await pushFileView(tag)).waitFor({state:'attached'}),

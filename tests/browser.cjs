@@ -21,6 +21,11 @@ async function mentionAgent(box,agent){
 // every failing check; any collected failure still fails the run.
 const check=(ok,message)=>{if(!ok)result.failures.push(message);};
 const delayedFileGate=()=>{let release,started;const gate=new Promise(r=>release=r),start=new Promise(r=>started=r);return {release,start,route:async route=>{started();await gate;await route.continue();}};};
+const pushFileView=async tag=>{
+ const body='Arrived while a file opened '+tag+' '+runID;
+ await page.evaluate(([conv,body])=>window.agentnet.api('/api/dm/send',{conv,body}),[seed.dm_vitalii,body]);
+ return body;
+};
 // Classic family (Holonet, Classic and their scaffolds): conversation list, timeline and composer.
 const classic={
  async list(){if(await page.locator('#back').isVisible())await page.locator('#back').click();await page.locator('#nav-chats').click();if(await page.locator('.side[data-hidden]').count())await page.locator('#nav-chats').click();await page.locator('#conv-list').getByText('Vitalii',{exact:true}).first().waitFor();},
@@ -33,7 +38,7 @@ const classic={
  async fileView(filename){return page.locator('#timeline .msg').filter({hasText:filename});},
  // Each round sends in the main flow; reselecting the pressed Main rerenders that same view.
  main:async()=>{const main=page.locator('.topics-bar').getByRole('button',{name:/^Main(?: flow)?$/});await main.click();await page.locator('.topics-bar').getByRole('button',{name:/^Main(?: flow)?$/,pressed:true}).waitFor();},
- rerender:()=>page.locator('.topics-bar').getByRole('button',{name:/^Main(?: flow)?$/,pressed:true}).click(),
+ rerender:async tag=>classic.sent(await pushFileView(tag)).waitFor({state:'attached'}),
  async keyboard(shot){await page.locator('#body').fill('Keyboard draft');await page.locator('#body').focus();await page.setViewportSize({width:390,height:480});const send=await page.locator('#send').evaluate(n=>{const b=n.getBoundingClientRect();return {height:b.height,bottom:b.bottom,viewport:innerHeight};});check(send.height>=44&&send.bottom<=send.viewport+1,'390 keyboard: composer/tap target below keyboard viewport or under 44px '+JSON.stringify(send));check(await page.locator('#timeline').evaluate(n=>n.clientHeight>=50),'390 keyboard: decorative frame must leave visible messages at keyboard height');check(await page.locator('#body').evaluate(n=>parseFloat(getComputedStyle(n).fontSize)>=14),'390 keyboard: composer remains readable');await shot();await page.setViewportSize({width:390,height:844});await page.locator('#body').fill('');},
  async topic(text){await page.getByRole('button',{name:'New topic',exact:true}).click();await this.send(text);await this.sent(text).waitFor();},
  notified:target=>page.locator('#m-'+target.id),
@@ -59,7 +64,11 @@ const zoom={
  async fileView(filename){await settled();await z().locator('button.mc-bubble').filter({hasText:filename}).click(); // the stored message, not its pending preview
  await z().locator('.zoom-message').waitFor();await settled();return z().locator('.zoom-message');},
  // A pushed change (a message arriving in this DM) redraws the open message.
- rerender:tag=>page.evaluate(([conv,body])=>window.agentnet.api('/api/dm/send',{conv,body}),[seed.dm_vitalii,'Arrived while a file opened '+tag+' '+runID]),
+ async rerender(tag){
+  const navigation=await z().locator('.zoom-content').evaluateHandle(node=>node.previousElementSibling);
+  try{await pushFileView(tag);await page.waitForFunction(node=>!node.isConnected,navigation);}
+  finally{await navigation.dispose();}
+ },
  async keyboard(shot){await this.thread();await writeButton().click();await page.locator('#write-body').fill('Keyboard draft');await page.locator('#write-body').focus();await page.setViewportSize({width:390,height:480});const send=await page.locator('#dialog-ok').evaluate(n=>{const b=n.getBoundingClientRect();return {height:b.height,bottom:b.bottom,viewport:innerHeight};});check(send.height>=44&&send.bottom<=send.viewport+1,'390 keyboard: write dialog Send below keyboard viewport or under 44px '+JSON.stringify(send));check(await page.locator('#write-body').evaluate(n=>parseFloat(getComputedStyle(n).fontSize)>=14),'390 keyboard: composer remains readable');await shot();await page.locator('#write-body').fill('');await page.locator('#dialog-cancel').click();/* the closing dialog settles the layout first */let layer=0;for(let i=0;i<20&&(layer=await z().locator('.zoom-layer').evaluate(n=>n.clientHeight))<50;i++)await page.waitForTimeout(50);check(layer>=50,'390 keyboard: frame must leave visible messages at keyboard height ('+layer+'px)');await page.setViewportSize({width:390,height:844});},
  // Zoom's New topic opens the write dialog for the new flow.
  async topic(text){await this.thread();await page.getByRole('button',{name:'New topic',exact:true}).click();await page.locator('#write-body').fill(text);await page.locator('#dialog-ok').click();await page.locator('#dialog').waitFor({state:'hidden'});await this.sent(text).waitFor();},
@@ -265,7 +274,9 @@ const ui=family==='zoom'?zoom:classic;
   const filename=m.id+'-'+tag+'-'+runID+'.txt',bytes='Synthetic attachment '+tag;await ui.send('File '+tag+' '+runID,{name:filename,mimeType:'text/plain',buffer:Buffer.from(bytes)});
   // Open's result must survive a view rerender while host.file is still delayed.
   const message=await ui.fileView(filename),delay=delayedFileGate();await page.route('**/api/files/**',delay.route);await message.getByRole('button',{name:'Open',exact:true}).click();await delay.start;
-  await message.evaluate(n=>{window.__fileView=n;});await ui.rerender(tag);check(await page.waitForFunction(()=>!window.__fileView.isConnected,null,{timeout:10000}).then(()=>true,()=>false),tag+' the test did not rerender the file view');delay.release();
+  const fileView=await message.elementHandle();
+  try{await ui.rerender(tag);check(await fileView.evaluate(node=>node.isConnected),tag+' the pushed refresh replaced the file view');}
+  finally{await fileView.dispose();delay.release();}
   const link=message.getByRole('link',{name:'Download '+filename,exact:true});
   try{await link.waitFor();const [file]=await Promise.all([page.waitForEvent('download'),link.click()]),save=path.join(evidence,filename);await file.saveAs(save);assert.equal(fs.readFileSync(save,'utf8'),bytes);fs.unlinkSync(save);}
   catch(e){check(false,tag+' Open result did not survive a view rerender during a delayed file: '+e.message.split('\n')[0]);}

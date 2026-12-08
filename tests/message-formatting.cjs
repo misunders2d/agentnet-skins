@@ -102,6 +102,17 @@ async function pressFormat(field, keys, before, after, direction = 'forward') {
   });
 }
 
+async function pushedRefresh(message, body) {
+  // Zoom's message detail keeps the current row and replaces its navigation.
+  // The timeline layouts show the newly delivered row alongside the editor.
+  const navigation = zoom ? await message.evaluateHandle(row => row.closest('.zoom-content').previousElementSibling) : null;
+  try {
+    await page.evaluate(draft => window.agentnet.api('/api/dm/send', draft), { conv, body });
+    if (navigation) await page.waitForFunction(node => !node.isConnected, navigation);
+    else await list().getByText(body, { exact: true }).waitFor({ state: 'attached' });
+  } finally { await navigation?.dispose(); }
+}
+
 async function contextMenu(field) {
   await field.click({ button: 'right', position: {x: 22, y: 12} });
   await item('Formatting ›').waitFor();
@@ -325,15 +336,8 @@ async function desktop() {
     const previousSpoiler = await page.evaluateHandle(readSpoiler, {...spoiler, focus: true});
     const update = tag + ' while a spoiler is revealed';
     try {
-      await page.evaluate(([conv, body]) => window.agentnet.api('/api/dm/send', { conv, body }), [conv, update]);
-      if (zoom) {
-        // Zoom's message detail does not show the other conversation rows.
-        await page.waitForFunction(node => !node.isConnected, previousSpoiler);
-      } else {
-        // The host write bypasses the composer. Seeing this exact new row
-        // proves the timeline applied a pushed refresh before we read focus.
-        await list().getByText(update, { exact: true }).waitFor();
-      }
+      await pushedRefresh(message, update);
+      assert(await previousSpoiler.evaluate(node => node.isConnected), 'The revealed spoiler remains connected through the refresh');
     } finally { await previousSpoiler.dispose(); }
     const afterRefresh = await page.evaluate(readSpoiler, spoiler);
     assert(afterRefresh.visible, 'A live refresh keeps the same spoiler revealed');
@@ -395,9 +399,7 @@ async function touch() {
     await timed('touch edit menu', () => editTrigger.tap(), () => item('Bold').waitFor());
     const oldRow = await message.elementHandle();
     try {
-      const body = 'Unrelated update during touch formatting ' + tag;
-      await page.evaluate(draft => window.agentnet.api('/api/dm/send', draft), { conv, body });
-      await list().getByText(body, { exact: true }).waitFor({ state: 'attached' });
+      await pushedRefresh(message, 'Unrelated update during touch formatting ' + tag);
       assert(await oldRow.evaluate(row => row.isConnected), 'The pushed row preserves the active message editor');
     } finally { await oldRow.dispose(); }
     assert(await item('Bold').isVisible(), 'Formatting stays open across a same-message refresh');

@@ -11,11 +11,11 @@ import { reactionChoices, recordReaction, humanReactionOrder } from "./reaction-
 import {collectiveOptions, parseCollective, collectiveHref} from './collective-mentions.mjs';
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
-import { placeChoices, placeMessageRows } from "./choices.mjs";
-import { captureMessageSpoilers, messageMarkdown, restoreMessageSpoilers } from "./message-markdown.mjs";
+import { connectMessageFiles, messageContext, messageFileSlot, placeChoices, placeMessageRows } from "./choices.mjs";
+import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, restoreMessageSpoilers } from "./message-markdown.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { avatarPicture, openPictureEditor, pastePictures } from "./pictures.mjs";
-import { topicControls } from './topics.mjs';
+import { moveOneTopic, topicControls } from './topics.mjs';
 import {personRoots,personTopicEntries,mainPreferences} from './person-topics.mjs';
 import { pendingSends, sendID, groupedSends } from "./optimistic.mjs";
 import { markup } from './template.mjs';
@@ -330,6 +330,7 @@ function placeReadEntry(read,scroller){
  read.entryScroll=scroller.scrollTop;
 }
 function syncVisibleRead() {
+ connectMessageFiles(messageScrollRoot());
  const read=state.readVisit,t=state.dm?state.dmData:state.data,kind=state.dm?'dm':'thread',scroller=messageScrollRoot();
  if(!read||!t||!scroller||!viewReadyForRead()){retireVisibleRead();return;}
  const canonical=attentionRows(t,kind),ids=new Set(canonical.map(m=>m.id)),nodes=[...scroller.querySelectorAll('[id^="m-"], [data-mid]')].filter(n=>ids.has(n.dataset.mid||n.id.slice(2)));
@@ -763,8 +764,8 @@ function fileChips(m, files) {
   const from = m.synced_from ? m.synced_from.split("/")[1] : "";
   return el("div", { class: "files" }, files.map((f, i) => {
     const idx = f.index === undefined ? i : f.index;
-    if(waitsForTap(f))return el("span",{class:"file"},el("span",{class:"file-icon","aria-hidden":"true"},fileExt(f.name)),el("span",{class:"file-text"},el("span",{class:"file-name"},f.name),el("span",{class:"file-size"},size(f.size))),fileFetchSlot(m,f,idx));
-    if(videoFileName(f.name)&&(!sentHere||f.openable===true)&&f.openable!==false&&!['requestable','requested','unavailable'].includes(f.availability))return videoFileSlot(m,f,idx,true);
+    if(waitsForTap(f))return el("span",{class:"file"},el("span",{class:"file-icon","aria-hidden":"true"},fileExt(f.name)),el("span",{class:"file-text"},el("span",{class:"file-name"},f.name),el("span",{class:"file-size"},size(f.size))),messageFileSlot(el, () => fileFetchSlot(m,f,idx)));
+    if(videoFileName(f.name)&&(!sentHere||f.openable===true)&&f.openable!==false&&!['requestable','requested','unavailable'].includes(f.availability))return messageFileSlot(el, () => videoFileSlot(m,f,idx,true));
     // An opened file keeps its Download link when the view is drawn again.
     const savedDownload = state.downloads[m.dir + ":" + m.id + ":" + idx];
     const slot = el("span", { class: "file-open" }, savedDownload && el("a", { href: savedDownload.url, download: f.name, class: "text-btn file-download" }, "Download " + f.name));
@@ -4370,13 +4371,34 @@ function reactPicker(m, conv) {
 
 // messageMenu: what you may do to a message, reachable by touch and
 // keyboard (a details element, no hover): edit or delete your own, react.
-function messageMenu(m, conv, bubble) {
+async function copyMessageLink(url) {
+  try {
+    if (currentHost.android?.copyText) await currentHost.android.copyText(url);
+    else await navigator.clipboard.writeText(url);
+    announce("Copied.");
+  } catch {
+    announce("Could not copy the link.");
+  }
+}
+
+function messageMenu(m, conv, bubble, body = bubble) {
   if (m.deleted) return null;
-  const items = [];
+  const items = messageCopyLinks(body, el, copyMessageLink);
+  const view = conv ? state.dmData : state.data;
+  const eligible = view && !m.event && !m.topic_event && !m.excerpt_pid &&
+    (conv ? view.id === conv && !view.frozen && (!view.role || view.role === "member") : !view.key?.pending);
+  if (eligible) items.push(el("button", {type:"button", onclick:event => {
+    event.currentTarget.closest("details").open = false;
+    const host = currentHost, visit = state.readVisit, gen = state.gen;
+    const current = () => alive && currentHost === host && state.gen === gen && state.readVisit === visit &&
+      (conv ? state.dm === conv : state.thread === view.id) && $("dialog").open;
+    moveOneTopic({el, dialog, api:(path, body) => api(path, body, host), conv, view,
+      message:{id:m.id, topic:m.topic, body:shownText(m)}, current, freshID:sendID(),
+      moved:() => { announce("Message moved."); void refetch(false); }});
+  }}, "Move to topic…"));
   if(canMarkPersonal(m,conv))for(const [label,fromHere] of [["Mark unread",false],["Mark unread from here",true]])items.push(el("button",{type:"button",onclick:e=>{e.currentTarget.closest("details").open=false;void markPersonalUnread(m,conv,fromHere);}},label));
   if (canDo(m, "edit")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; editInPlace(m, conv, bubble); } }, "Edit"));
   if (canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
-  if(conv&&!m.topic&&!m.topic_event&&state.dmData&&!state.dmData.frozen&&!dmVisitor(state.dmData)&&!m.excerpt_pid)items.push(el("button",{type:"button",onclick:async()=>{try{await api("/api/topic/create",{conv,peer:"",id:m.lid||m.id});topicSelections[conv]=m.lid||m.id;await loadDM(false);await Zoom.go(2,{});}catch(e){announce(e.message);}}},"Make a topic"));
   if (!items.length) return null;
   // A hold opens this menu on a phone instead of the browser's own, so it offers Copy text, as Comic's sheet does.
   const text = decodeMentions(shownText(m)).text;
@@ -6333,6 +6355,8 @@ function conversationDetails() {
     dialog({ title: peer, body: [state.dmData ? deviceDisclosure(t.peer) : el("p", { class: "mono" }, state.data.key?.pinned || "Key not checked yet"), members, guests, past, actions, el("div",{class:"detail-actions"},linkButtons()), chatControls.length > 0 && el("div", { class: "detail-actions" }, chatControls), routing, remove], ok: "Close", run: async () => {} });
 }
 function start() {
+  mountLinkActions(root, { el, copy: copyMessageLink, holdGesture, schedule: setTimeout,
+    cancel: timer => { globalThis.clearTimeout(timer); timers.delete(timer); }, signal: abort.signal });
   $("conversation-details").addEventListener("click", conversationDetails);
   $("nav-chats").addEventListener("click", () => selectSection("chats"));
   $("nav-people").addEventListener("click", () => selectSection("people"));
@@ -6375,14 +6399,13 @@ function start() {
     const keyOf = (target) => {
       const msg = target.closest?.(".zoom-message");
       if (!msg || target.closest("a[href], button, summary, input, textarea, select, .edit-box, .react-pick")) return null;
-      return msg.querySelector(":scope > .msg-menu") ? msg.dataset.mid : null;
+      return msg.querySelector(":scope > .msg-menu") ? msg : null;
     };
-    // The message may have been redrawn during the hold: find its current menu.
-    const menuAt = (mid) => [...root.querySelectorAll('.zoom-message[data-mid="' + CSS.escape(mid) + '"]')].at(-1)?.querySelector(":scope > .msg-menu") || null;
+    const menuAt = msg => root.contains(msg) && msg.getClientRects().length ? msg.querySelector(":scope > .msg-menu") : null;
     const menuOf = (target) => { const mid = keyOf(target); return mid == null ? null : menuAt(mid); };
     const closeOthers = (keep) => { for (const d of root.querySelectorAll(".msg-menu[open]")) if (d !== keep && !d.contains(keep)) d.open = false; };
     const openMenu = (d) => { closeOthers(d); d.open = true; d.querySelector(".menu-items button")?.focus({ preventScroll: true }); };
-    const msgKey = (t) => t.closest?.(".zoom-message")?.dataset.mid;
+    const msgKey = (t) => t.closest?.(".zoom-message");
     const hold = holdGesture({ resolve: menuAt, show: (d) => { closeOthers(d); if (!d.open) navigator.vibrate?.(8); d.open = true; }, hide: (d) => { d.open = false; },
       focus: (d) => d.querySelector(".menu-items button")?.focus({ preventScroll: true }), schedule: setTimeout, cancel: (timer) => { globalThis.clearTimeout(timer); timers.delete(timer); } });
     root.addEventListener("pointerdown", (e) => { if (!e.isPrimary) return; closeOthers(e.target); hold.down(e, e.pointerType === "touch" ? keyOf(e.target) : null); }, on);
@@ -6729,13 +6752,14 @@ const Zoom = {
     retireVisibleRead();
     const layer = this.layer(), next = layer.querySelector(".zoom-content");
     const sameView = next.timelineKey && oldContent?.timelineHost === currentHost && oldContent.timelineKey === next.timelineKey;
+    const messages = (state.dm ? state.dmData : state.data)?.messages;
     const list = sameView && oldContent.querySelector(".mini-chat"), nextList = next.querySelector(".mini-chat");
     if (sameView && (list && nextList || sameMessage && next.firstElementChild?.dataset.mid === this.msg)) {
       if (list) {
-        placeMessageRows(list, [...nextList.children], true);
+        placeMessageRows(list, [...nextList.children], true, messages);
         placeChoices(list.parentElement, Array.from(nextList.parentElement.children, node => node === nextList ? list : node));
       } else {
-        placeMessageRows(oldContent, [...next.children], true);
+        placeMessageRows(oldContent, [...next.children], true, messages);
       }
       oldContent.previousElementSibling.replaceWith(layer.firstElementChild);
       watchChatHead(oldContent);
@@ -6781,6 +6805,20 @@ const Zoom = {
     return this.query.trim() ? this.results() : views[this.level]();
   },
 
+  bindTimeline(content) {
+    const view = state.dm ? state.dmData : state.data;
+    content.timelineHost = currentHost;
+    content.timelineKey = !this.opening && !this.query.trim() && this.level >= 2
+      ? JSON.stringify([this.generation, this.level, state.dm, state.thread, topicSelections[state.dm], this.msg, messageContext(view)])
+      : null;
+    if (!content.timelineKey) return;
+    const list = content.querySelector(".mini-chat");
+    if (list) placeMessageRows(list, [...list.children], false, view?.messages);
+    else if (content.firstElementChild?.matches(".zoom-message")) {
+      placeMessageRows(content, [...content.children], false, view?.messages);
+    }
+  },
+
   layer() {
     placeDrivePanel(false);
     const views = (this.person || groupContextWaiting()) ? [() => this.everyone(), () => this.personLevel(), () => this.dmLevel(), () => this.dmMessage()]
@@ -6788,18 +6826,12 @@ const Zoom = {
     topicUI.show(this.level>=2&&!this.opening);
     prepareMediaRender(state.dm?state.dmData:state.data,state.dm?"dm":"thread");
     const content = el("div", { class: "zoom-content" }, this.content(views));
-    if (this.level >= 2 && !this.opening && !this.query.trim()) {
-      content.timelineHost = currentHost;
-      content.timelineKey = JSON.stringify([this.generation, this.level, state.dm, state.thread, topicSelections[state.dm], this.msg]);
-      const list = content.querySelector(".mini-chat");
-      if (list) placeMessageRows(list, [...list.children], false);
-      else if (content.firstElementChild?.matches(".zoom-message")) placeMessageRows(content, [...content.children], false);
-    }
+    this.bindTimeline(content);
     watchChatHead(content);
     const search = el("input", { type: "search", class: "zoom-search", placeholder: "Search…",
       "aria-label": "Search people, agents and conversations", autocomplete: "off", spellcheck: "false", value: this.query,
-      oninput: (e) => { const content=e.currentTarget.closest(".zoom-layer").querySelector(".zoom-content");retireVisibleRead();retireViewMedia();this.query = e.target.value; fill(content, this.content(views)); watchChatHead(content); revealZoomContent(content);syncVisibleRead(); },
-      onkeydown: (e) => { if (e.key === "Escape" && this.query) { const content=e.currentTarget.closest(".zoom-layer").querySelector(".zoom-content");e.stopPropagation(); e.target.value = ""; retireVisibleRead();retireViewMedia();this.query = ""; fill(content, this.content(views)); watchChatHead(content);syncVisibleRead(); } } });
+      oninput: (e) => { const content=e.currentTarget.closest(".zoom-layer").querySelector(".zoom-content");retireVisibleRead();retireViewMedia();this.query = e.target.value; fill(content, this.content(views)); this.bindTimeline(content); watchChatHead(content); revealZoomContent(content);syncVisibleRead(); },
+      onkeydown: (e) => { if (e.key === "Escape" && this.query) { const content=e.currentTarget.closest(".zoom-layer").querySelector(".zoom-content");e.stopPropagation(); e.target.value = ""; retireVisibleRead();retireViewMedia();this.query = ""; fill(content, this.content(views)); this.bindTimeline(content); watchChatHead(content);syncVisibleRead(); } } });
     return el("div", { class: "zoom-layer" },
       el("div", { class: "zoom-side" }, search, el("nav", { class: "ladder", "aria-label": "Zoom level" },
         this.names().map((n, i) => i===1&&this.person&&flatTopicScope(state.dmData)?null:el("button", {
@@ -7054,15 +7086,16 @@ const Zoom = {
     det.open = true;
     const me = state.overview && state.overview.person ? state.overview.person.label : "You";
     const bubble = el("article", { class: "zoom-message", tabindex: "-1", "data-mid":m.id });
+    const body = bodyOf(m);
     return fill(bubble,
       el("div", { class: "meta" }, avatar(m.dir === "out" ? me : humanGroup(d) ? dmAuthor(m,d) : d.peer.label || m.from, "sm"), el("span", { class: "who" }, dmAuthor(m, d)),
         kindTag[m.kind] && el("span", { class: "tag" }, kindTag[m.kind]), el("time", { datetime: m.sent_at || m.at, title: fullStamp(m.sent_at || m.at) }, sentWhen(m))),
       messageReference(m,state.dmData?.messages.includes(m)?state.dmData:state.data),
       agentDetailFor(m, d) && ((m.actions || []).includes("resolve") || m.exec?.state === "needs_human") && agentNeedsYouTurn(m, d),
-      bodyOf(m),
+      body,
       !m.deleted && reminderLine(m),
       !m.deleted && fileChips(m, m.attachments),
-      reactionsRow(m, d.id), messageMenu(m, d.id, bubble),
+      reactionsRow(m, d.id), messageMenu(m, d.id, bubble, body),
       !m.deleted && !m.event && !m.excerpt_pid && !dmVisitor(d) && !(dmHumanGuest(d) && !guestAuthor(d)) && !d.frozen &&
         el("div", { class: "acts" }, el("button", { type: "button", class: "act", onclick: async () => { await this.go(2, {}); if (state.dm !== d.id) return; replyTo(m); dmWriteDialog(state.dmData); } }, "Reply")),
       working(m) && nativeActivity(m.job_detail),
@@ -7130,14 +7163,15 @@ const Zoom = {
     const d = details(m);
     d.open = true;
     const bubble = el("article", { class: "zoom-message", tabindex: "-1", "data-mid":m.id });
+    const body = bodyOf(m);
     return fill(bubble,
       el("div", { class: "meta" }, avatar(m.dir === "out" ? state.overview.me.address : m.from, "sm"), el("span", { class: "who" }, authorName(m)),
         kindTag[m.kind] && el("span", { class: "tag" }, kindTag[m.kind]), el("time", { datetime: m.sent_at || m.at, title: fullStamp(m.sent_at || m.at) }, sentWhen(m))),
       messageReference(m,state.dmData?.messages.includes(m)?state.dmData:state.data),
-      bodyOf(m),
+      body,
       !m.deleted && reminderLine(m),
       !m.deleted && m.files && m.files.length && el("p", { class: "hint" }, "Files: " + m.files.map((f) => f.name + " (" + size(f.size) + ")").join(", ")),
-      reactionsRow(m, ""), messageMenu(m, "", bubble),
+      reactionsRow(m, ""), messageMenu(m, "", bubble, body),
       m.summary && el("div", { class: "note" }, el("p", { class: "note-label" }, "Summary written on this computer by your responder"), el("p", { class: "body" }, collapsedText(m.summary))),
       execLine(m, t),
       working(m) && nativeActivity(m.detail),

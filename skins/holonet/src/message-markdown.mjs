@@ -52,7 +52,7 @@ export function messageMarkdown(text, { el, mention, compact = false }) {
           if (compact || !safeHref(t.href)) return children;
           const label = hasSpoilerPlaceholder(t.text) ? t.text : shortLinkLabel(t.text, t.href);
           const short = label !== t.text;
-          return [el("a", { href: t.href, target: "_blank", rel: "noopener noreferrer",
+          return [el("a", { href: t.href, "data-message-link": "", target: "_blank", rel: "noopener noreferrer",
             title: short ? t.href : t.title, "aria-label": short ? t.href : undefined }, short ? label : children)];
         }
         default: return t.tokens ? inline(t.tokens) : [spoilerFallback(t.raw || "")];
@@ -90,6 +90,90 @@ export function messageMarkdown(text, { el, mention, compact = false }) {
   }
 
   return blocks(markdownTokens(text, compact ? "mask" : "reveal"));
+}
+
+const messageLinkSelector = "a[data-message-link]";
+
+export function messageCopyLinks(body, el, copy) {
+  const urls = [...new Set(Array.from(body?.querySelectorAll(messageLinkSelector) || [], link => link.getAttribute("href")))];
+  return urls.map(url => el("button", { type: "button", title: url, onclick: event => {
+    event.currentTarget.closest("details").open = false;
+    void copy(url);
+  } }, urls.length === 1 ? "Copy link" : "Copy link: " + (url.length <= 42 ? url : url.slice(0, 41) + "…")));
+}
+
+export function mountLinkActions(root, { el, copy, holdGesture, schedule, cancel, signal }) {
+  let anchor;
+  const hide = () => {
+    if (menu.matches(":popover-open")) menu.hidePopover();
+    anchor?.removeAttribute("data-link-menu-anchor");
+    anchor = null;
+  };
+  const menu = el("div", { class: "format-menu message-link-menu", popover: "manual", role: "group", "aria-label": "Link actions" },
+    el("button", { type: "button", onclick: () => {
+      const link = anchor;
+      hide();
+      if (link?.isConnected) link.click();
+    } }, "Open link"),
+    el("button", { type: "button", onclick: () => {
+      const link = anchor;
+      hide();
+      link?.focus({ preventScroll: true });
+      if (link?.isConnected) void copy(link.getAttribute("href"));
+    } }, "Copy link"));
+  const show = link => {
+    if (anchor === link && menu.matches(":popover-open")) return;
+    hide();
+    anchor = link;
+    link.setAttribute("data-link-menu-anchor", "");
+    link.after(menu);
+    menu.showPopover();
+  };
+  const focus = () => menu.firstElementChild.focus({ preventScroll: true });
+  const linkAt = target => target.closest?.(messageLinkSelector);
+  const hold = holdGesture({ resolve: link => root.contains(link) ? link : null,
+    show, hide, focus, schedule, cancel });
+  const options = { signal };
+  const capture = { signal, capture: true };
+  root.addEventListener("pointerdown", event => {
+    if (!menu.contains(event.target)) hide();
+    if (event.isPrimary) hold.down(event, event.pointerType === "touch" ? linkAt(event.target) : null);
+  }, options);
+  const win = root.ownerDocument.defaultView;
+  win.addEventListener("pointermove", event => hold.move(event), capture);
+  win.addEventListener("pointerup", event => hold.up(event), capture);
+  win.addEventListener("pointercancel", event => hold.cancelled(event), capture);
+  root.addEventListener("click", event => {
+    if (hold.swallows(event)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, capture);
+  root.addEventListener("contextmenu", event => {
+    const link = linkAt(event.target);
+    if (!link || event.shiftKey) return;
+    event.preventDefault();
+    if (!hold.active()) { show(link); focus(); }
+  }, options);
+  root.addEventListener("keydown", event => {
+    if (event.key === "Escape" && menu.matches(":popover-open")) {
+      event.preventDefault();
+      event.stopPropagation();
+      const link = anchor;
+      hide();
+      link?.focus({ preventScroll: true });
+      return;
+    }
+    const link = linkAt(event.target);
+    if (link && (event.key === "ContextMenu" || event.key === "F10" && event.shiftKey)) {
+      event.preventDefault();
+      show(link);
+      focus();
+    }
+  }, options);
+  menu.addEventListener("toggle", () => {
+    if (!menu.matches(":popover-open")) hide();
+  });
 }
 
 

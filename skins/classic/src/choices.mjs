@@ -88,18 +88,45 @@ export function placeChoices(root,nodes) {
 
 const messageMarkup = new WeakMap();
 
+export function messageContext(view) {
+  if (!view) return "";
+  const { peer, role, frozen, members, guests, agents, key, task_grant, question_target, task_target } = view;
+  return JSON.stringify([peer, role, frozen, members, guests, agents, key, task_grant, question_target, task_target]);
+}
+
 // Keep unchanged messages connected through background updates. Compare the
-// render before local changes such as opening a menu or editing text.
-export function placeMessageRows(root, nodes, sameView) {
-  const key = row => row.id || row.dataset.mid;
+// projection as well as the rendered UI: an action's binding can change
+// without changing its label.
+export function placeMessageRows(root, nodes, sameView, messages) {
+  const key = row => row.dataset.mid || (row.id.startsWith("m-") ? row.id.slice(2) : "");
+  const sources = new Map((messages || []).map(message => [message.id, message]));
   const previous = new Map(sameView ? Array.from(root.children, row => [key(row), row]) : []);
-  placeChoices(root, nodes.map(row => {
+  const active = root.getRootNode().activeElement;
+  const result = nodes.map(row => {
     const id = key(row);
-    if (!id) return row;
-    const markup = messageMarkup.get(row) ?? row.outerHTML;
+    const message = sources.get(id);
+    if (!message || message._local) return row;
+    const render = messageMarkup.get(row) ?? { html: row.outerHTML, source: JSON.stringify(message) };
     const old = previous.get(id);
-    if (old && messageMarkup.get(old) === markup) return old;
-    messageMarkup.set(row, markup);
+    const saved = old && messageMarkup.get(old);
+    if (saved?.html === render.html && saved.source === render.source) return old;
+    messageMarkup.set(row, render);
     return row;
-  }));
+  });
+  placeChoices(root, result);
+  if (active && root.contains(active) && root.getRootNode().activeElement !== active) {
+    active.focus({ preventScroll: true });
+  }
+}
+
+// Attach media only for rows that won reconciliation. Building a candidate
+// row must leave the connected video player and file fetch state in place.
+export function messageFileSlot(el, mount) {
+  const slot = el("span", { "data-message-file-slot": "" });
+  slot.mount = () => slot.replaceWith(mount());
+  return slot;
+}
+
+export function connectMessageFiles(view) {
+  for (const slot of view?.querySelectorAll("[data-message-file-slot]") || []) slot.mount();
 }

@@ -13,7 +13,9 @@ const me={person:'a'.repeat(32),label:'Atlas',address:'atlas/laptop',fingerprint
 const peer={person:'b'.repeat(32),label:'Briar',address:'briar/desk',fingerprint:'22222222-22222222-22222222-22222222',state:'pinned',devices:[]};
 const chat=id=>({id,kind:'group',title:id===source?'Drop fixture':'Other chat',peer,role:'member',members:[me,peer],agents:[],guests:[],topics:[],messages:[{id:'1'.repeat(32),lid:'1'.repeat(32),kind:'message',dir:'in',from:peer.address,to:me.address,author:peer.label,body:'Exact reaction target',at:'2026-10-28T10:00:00Z',reactions:[],can:['react']}]});
 const threads={[source]:chat(source),[other]:chat(other)};
-let opened,changed;const f=window.fixture={uploads:[],writes:[],reads:[],discards:[],open:id=>opened(id,'conversation')};
+threads[other].messages[0].body='Same ID in another chat';
+let opened,changed;const f=window.fixture={uploads:[],writes:[],reads:[],discards:[],copies:[],topicPosts:[],open:id=>opened(id,'conversation')};
+Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>f.copies.push(text)}});
 f.nativeDrop=(names,point)=>{const files=names.map(name=>({name,read:()=>new Promise((resolve,reject)=>f.reads.push({name,resolve,reject})),discard:()=>f.discards.push(name)}));for(const fn of [...nativeListeners].reverse())if(fn({...point,files}))return true;return false};
 f.finishRead=(index,fail=false)=>{const read=f.reads[index];if(fail)read.reject(Error('Invented native read failure'));else read.resolve(new File([new Uint8Array([4,5,6])],read.name,{type:'text/plain'}))};
 const overview={version:'fixture',seq:1,topic_list:true,me,person:me,persons:true,groups:true,files:{max_file:1024,max_count:10},people:[peer],threads:[],topics:[],dms:[threads[source],threads[other]],directory:{current:true,members:[]},review:[],quarantine:[],links:[]};
@@ -23,12 +25,33 @@ f.incoming=body=>{
  rows.push({...rows[0],id,lid:id,body,at:'2026-10-28T10:01:00Z'});
  f.refresh();
 };
+f.addVideo=()=>{threads[source].messages[0].attachments=[{name:'fixture.mp4',size:1000,openable:true}];};
+f.addTopic=()=>{threads[source].topics=[{id:'7'.repeat(32),title:'Existing destination',state:'active'}];};
 f.disable=()=>{overview.files=null;overview.seq++;changed({type:'change',seq:overview.seq})};
 f.enable=()=>{overview.files={max_file:1024,max_count:10};overview.seq++;changed({type:'change',seq:overview.seq})};
 const host={version:1,platform:'daemon',workspace:{id:'drop-fixture',name:'Drop fixture',state:'enrolled',address:me.address},skins:[],onSkinsChange(){return()=>{}},onOpen:fn=>opened=fn,listen(fn){changed=fn;return()=>{}},
  onFileDrop:nativeMode?fn=>{nativeListeners.add(fn);return()=>nativeListeners.delete(fn)}:undefined,
  stage:async file=>{f.uploads.push({name:file.name,size:file.size,bytes:[...new Uint8Array(await file.arrayBuffer())]});return 'staged-'+f.uploads.length},
- api:async(p,b)=>{if(p.startsWith('/api/overview'))return structuredClone(overview);if(p.startsWith('/api/dm?')){f.dmReads=(f.dmReads||0)+1;return structuredClone(threads[new URL(p,location).searchParams.get('id')]);}if(p==='/api/dm/send')return new Promise((resolve,reject)=>f.writes.push({body:b,resolve,reject}));if(p.startsWith('/api/agents'))return{agents:[]};if(p.includes('/groups/invitations'))return[];if(p.startsWith('/api/typing/status'))return{send:false,scopes:[]};return{};}};
+ api:async(p,b)=>{
+  if(p.startsWith('/api/overview'))return structuredClone(overview);
+  if(p.startsWith('/api/dm?')){f.dmReads=(f.dmReads||0)+1;return structuredClone(threads[new URL(p,location).searchParams.get('id')]);}
+  if(p==='/api/dm/send')return new Promise((resolve,reject)=>f.writes.push({body:b,resolve,reject}));
+  if(p.startsWith('/api/agents'))return{agents:[]};
+  if(p.includes('/groups/invitations'))return[];
+  if(p.startsWith('/api/typing/status'))return{send:false,scopes:[]};
+  if(p==='/api/topic/organization/preview'){
+   f.topicPosts.push({path:p,body:structuredClone(b)});
+   return {...b,operation:'one-message',token:'reviewed-topic',moves:[{lid:b.ids[0]}]};
+  }
+  if(p==='/api/topic/organization/apply'){
+   f.topicPosts.push({path:p,body:structuredClone(b)});
+   if(f.refuseMove)throw Error('Fixture refused topic move');
+   if(b.conv!==source||b.token!=='reviewed-topic'||b.ids.length!==1)throw Error('Unexpected move');
+   threads[source].messages.find(m=>m.id===b.ids[0]).topic=b.topic;
+   f.refresh();return {id:'move-id',state:'queued'};
+  }
+  return {};
+ }};
 const base='/skin/'+skin+'/',manifest=await(await fetch(base+'skin.json')).json();
 if(manifest.document){const style=new CSSStyleSheet();style.replaceSync((await(await fetch(base+manifest.document)).text()).replaceAll('url(m/','url('+base+'m/'));document.adoptedStyleSheets=[style]}
 const shadow=document.querySelector('#skin').attachShadow({mode:'open'}),style=new CSSStyleSheet();style.replaceSync(await(await fetch(base+manifest.style)).text());shadow.adoptedStyleSheets=[style];const root=document.createElement('div');root.className='skin-root';shadow.append(root);
@@ -37,6 +60,7 @@ await(await import(base+manifest.entry)).mount(root,host);window.ready=true;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1');
  if(url.pathname==='/'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#skin{height:100dvh}</style><div id="skin"></div><script type="module" src="/boot.mjs"></script>');}
+ if(url.pathname==='/rows'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><title>Message row fixture</title>');}
  if(url.pathname==='/boot.mjs'){res.setHeader('Content-Type','text/javascript');return res.end(boot);}
  const match=url.pathname.match(/^\/skin\/(classic|holonet|zoom)\/(.+)$/);if(!match){res.writeHead(404);return res.end();}
  const root=path.join(collection,match[1]),file=path.resolve(root,match[2]);if(!file.startsWith(root+path.sep)){res.writeHead(403);return res.end();}
@@ -52,10 +76,14 @@ test('MEL-900 retains a pressed message through a pushed update',async()=>{
    try{
     await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);
     await page.waitForFunction(()=>window.ready);
-    await page.evaluate(()=>fixture.open('c'.repeat(64)));
+    await page.evaluate(()=>{fixture.addVideo();fixture.open('c'.repeat(64));});
     const zoom=skin==='zoom';
     if(zoom){
      const preview=page.getByRole('button',{name:/Exact reaction target/});
+     await preview.waitFor();
+     const search=page.locator('.zoom-search');
+     await search.fill('search fixture');
+     await search.press('Escape');
      const initial=await preview.elementHandle();
      await page.evaluate(()=>fixture.incoming('New while browsing'));
      await page.getByText('New while browsing',{exact:true}).waitFor();
@@ -64,6 +92,7 @@ test('MEL-900 retains a pressed message through a pushed update',async()=>{
     }
     const row=page.locator(zoom?'#zoom .zoom-message':'#timeline .msg.in').filter({hasText:'Exact reaction target'});
     const body=row.locator('.body').first(),menu=row.locator('.msg-menu');
+    const video=await row.locator('.file-video, .inline-video').elementHandle();
     await body.scrollIntoViewIfNeeded();
     const held=await body.elementHandle();
     const {x,y}=await held.evaluate(n=>{
@@ -77,16 +106,138 @@ test('MEL-900 retains a pressed message through a pushed update',async()=>{
      if(!zoom)await page.getByText('New during hold',{exact:true}).waitFor();
      await menu.locator('.menu-items button').first().waitFor();
      assert(await held.evaluate(n=>n.isConnected),skin+' disconnected the pressed message');
+     assert(await video.evaluate(n=>n.isConnected),skin+' moved the video out of the retained message');
      assert(await menu.evaluate(n=>n.open),skin+' closed actions while the finger was down');
     }finally{
      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
      await cdp.detach();
     }
     assert(await menu.evaluate(n=>n.open),skin+' lost actions on release');
+    if(!zoom){
+     await page.keyboard.press('Escape');
+     const pointer=await page.context().newCDPSession(page);
+     const position=await body.evaluate(n=>{const r=n.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};});
+     await pointer.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[position]});
+     try{
+      await page.evaluate(()=>fixture.open('d'.repeat(64)));
+      await page.getByText('Same ID in another chat',{exact:true}).waitFor();
+      await page.waitForTimeout(225);
+     }finally{await pointer.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await pointer.detach();}
+     assert.equal(await page.locator('#timeline .msg-menu[open]').count(),0,'another chat must not inherit a touch press on the same message ID');
+    }
+    if(skin==='classic'){
+     await page.goto('http://127.0.0.1:'+server.address().port+'/rows');
+     const result=await page.evaluate(async()=>{
+      const {placeMessageRows}=await import('/skin/classic/choices.mjs');
+      const container=document.createElement('div'),list=document.createElement('ul');
+      document.body.append(container);
+      const scope=container.attachShadow({mode:'open'});
+      scope.append(list);
+      const first={id:'first',continuation:{attempt:1}},second={id:'second'};
+      const render=message=>{
+       const row=document.createElement('li'),button=document.createElement('button');
+       row.id='m-'+message.id;button.textContent='Reply';
+       button.onclick=()=>row.dataset.attempt=message.continuation?.attempt;
+       row.append(button);
+       return row;
+      };
+      placeMessageRows(list,[render(first),render(second)],false,[first,second]);
+      const input=document.createElement('textarea');
+      input.value='Exact draft';
+      list.lastElementChild.append(input);
+      input.focus();input.setSelectionRange(2,7);
+      const startedFocused=scope.activeElement===input;
+      const changed={...first,continuation:{attempt:2}};
+      placeMessageRows(list,[render(second),render(changed)],true,[second,changed]);
+      const row=list.lastElementChild;row.firstElementChild.click();
+      const result={startedFocused,focused:scope.activeElement===input,selection:[input.selectionStart,input.selectionEnd],attempt:row.dataset.attempt};
+      container.remove();return result;
+     });
+     assert.deepEqual(result,{startedFocused:true,focused:true,selection:[2,7],attempt:'2'},'reordered editor keeps focus and identical Reply text uses the new attempt');
+    }
    }finally{await page.close();}
   }
  }finally{await browser.close();await new Promise(r=>server.close(r));}
 });
+
+test('MEL-895 copies the full address from link and message actions',async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ try{
+  for(const skin of ['classic','holonet','zoom']){
+   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+   try{
+    await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);
+    await page.waitForFunction(()=>window.ready);
+    await page.evaluate(()=>fixture.open('c'.repeat(64)));
+    const full='https://example.invalid/full-path?input='+('a'.repeat(90)),second='https://second.example/another?ok=1';
+    await page.evaluate(([full,second])=>fixture.incoming('[Open short label]('+full+') and [Another link]('+second+') ||https://private.example||'),[full,second]);
+    if(skin==='zoom')await page.getByRole('button',{name:/Open short label/}).tap();
+    const link=page.getByRole('link',{name:'Open short label',exact:true});
+    const actions=page.getByRole('group',{name:'Link actions',exact:true});
+    await link.click({button:'right'});
+    await actions.getByRole('button',{name:'Open link',exact:true}).waitFor();
+    await actions.getByRole('button',{name:'Copy link',exact:true}).tap();
+    await page.waitForFunction(full=>fixture.copies[0]===full,full);
+    await link.scrollIntoViewIfNeeded();
+    const xy=await link.evaluate(n=>{const r=n.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};});
+    const cdp=await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[xy]});
+    try{await actions.getByRole('button',{name:'Copy link',exact:true}).waitFor();}
+    finally{await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();}
+    await actions.getByRole('button',{name:'Copy link',exact:true}).tap();
+    await page.waitForFunction(full=>fixture.copies[1]===full,full);
+    const details=link.locator('xpath=ancestor::*[@id or @data-mid][1]').locator('.msg-menu');
+    await details.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    const fromMessage=details.getByRole('button',{name:/^Copy link:/});
+    assert.equal(await fromMessage.count(),2,'only the two visible message URLs are copyable');
+    await fromMessage.nth(1).tap();
+    await page.waitForFunction(second=>fixture.copies[2]===second,second);
+   }finally{await page.close();}
+  }
+ }finally{await browser.close();await new Promise(r=>server.close(r));}
+});
+
+test('MEL-910 moves one reviewed message and leaves it in place on refusal',async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ try{
+  for(const skin of ['classic','holonet','zoom']){
+   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+   page.setDefaultTimeout(10000);
+   try{
+    await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);
+    await page.waitForFunction(()=>window.ready);
+    await page.evaluate(()=>{fixture.addTopic();fixture.open('c'.repeat(64));});
+    if(skin==='zoom')await page.getByRole('button',{name:/Exact reaction target/}).tap();
+    const row=page.locator(skin==='zoom'?'#zoom .zoom-message':'#timeline .msg.in').filter({hasText:'Exact reaction target'});
+    await row.locator('.msg-menu summary').focus();
+    await page.keyboard.press('Enter');
+    const action=row.getByRole('button',{name:'Move to topic…',exact:true});
+    assert.equal(await action.evaluate(n=>parseFloat(getComputedStyle(n).minHeight)),44);
+    await action.tap();
+    const destination=page.getByRole('combobox',{name:'Destination topic'});
+    assert.match(await destination.textContent(),/A new topic/);
+    await destination.selectOption({label:'Existing destination'});
+    await page.getByRole('button',{name:'Review move',exact:true}).tap();
+    await page.getByText('Move one message to “Existing destination”?',{exact:true}).waitFor();
+    await page.evaluate(()=>fixture.refuseMove=true);
+    const apply=page.getByRole('button',{name:'Move message',exact:true});
+    await apply.tap();
+    await page.getByText('Fixture refused topic move',{exact:true}).waitFor();
+    await page.evaluate(()=>fixture.refuseMove=false);
+    await apply.tap();
+    await page.locator('#dialog').waitFor({state:'hidden'});
+    const posts=await page.evaluate(()=>fixture.topicPosts);
+    assert.equal(posts.length,3);
+    assert.deepEqual(posts[0].body,{conv:'c'.repeat(64),ids:['1'.repeat(32)],topic:'7'.repeat(32)});
+    assert.deepEqual(posts[1].body,posts[2].body,'retry uses the exact reviewed operation');
+   }finally{await page.close();}
+  }
+ }finally{await browser.close();await new Promise(r=>server.close(r));}
+});
+
 test('same-host same-conversation background refresh retains open reaction picker and usable Close',async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});const failures=[];
  try{for(const skin of ['classic','holonet'])for(const width of [390,1280]){
@@ -108,7 +259,8 @@ test('same-host same-conversation background refresh retains open reaction picke
    assert(await draft.evaluate(n=>n===n.getRootNode().activeElement),'refresh stole unrelated draft focus');
    assert.equal(await draft.inputValue(),'Unrelated draft remains focused');
    const priorReads=await page.evaluate(()=>fixture.dmReads);await page.evaluate(()=>fixture.open('d'.repeat(64)));await page.waitForFunction(n=>fixture.dmReads>n,priorReads);
-   await row.waitFor();assert.equal(await picker.evaluate(d=>d.open),false,'another conversation inherited picker for reused message ID');
+   const replacement=page.locator('#timeline .msg.in').filter({hasText:'Same ID in another chat'});
+   await replacement.waitFor();assert.equal(await replacement.locator('.react-pick').evaluate(d=>d.open),false,'another conversation inherited picker for reused message ID');
    assert.deepEqual(errors,[]);console.log('PASS reaction picker '+skin+' '+width);
   }catch(e){failures.push(skin+' '+width+': '+e.message);}finally{await page.close();}
  }assert.deepEqual(failures,[]);}finally{await browser.close();await new Promise(r=>server.close(r));}

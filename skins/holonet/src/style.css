@@ -643,9 +643,12 @@ button.reaction { cursor: pointer; }
 .msg-menu > summary { list-style: none; cursor: pointer; padding: 0 8px; border-radius: 8px; color: var(--muted); font-size: 16px; line-height: 1.2; }
 .msg-menu > summary::-webkit-details-marker { display: none; }
 .msg-menu > summary:focus-visible { outline: 2px solid var(--focus); }
-.menu-items { position: absolute; z-index: 5; right: 0; bottom: 26px; min-width: 140px; display: grid; gap: 2px; padding: 6px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
-.menu-items button { border: 0; background: transparent; text-align: left; padding: 8px 10px; border-radius: 8px; font: inherit; color: var(--text); cursor: pointer; }
+.menu-items { position: absolute; z-index: 5; right: 0; bottom: 26px; min-width: 140px; display: grid; gap: 1px; padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.menu-items button { min-height: 44px; border: 0; background: transparent; text-align: left; padding: 8px 10px; border-radius: 8px; font: inherit; color: var(--text); cursor: pointer; }
 .menu-items button:hover { background: var(--hover); }
+@media (pointer: fine) and (not (any-pointer: coarse)) {
+  .menu-items button { min-height: 36px; padding-block: 4px; }
+}
 .edit-box { display: grid; gap: 6px; min-width: min(420px, 70vw); }
 .edit-box textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); color: var(--text); font: inherit; resize: vertical; }
 .edit-actions { display: flex; gap: 8px; }
@@ -929,6 +932,16 @@ button.reaction { cursor: pointer; }
     .format-menu {
       position-anchor: --format-field; inset: auto; translate: none;
       position-area: top span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      margin: 4px; justify-self: start;
+    }
+  }
+}
+@media (pointer: fine) {
+  @supports (position-anchor: --message-link) {
+    [data-link-menu-anchor] { anchor-name: --message-link; }
+    .message-link-menu {
+      position-anchor: --message-link; inset: auto; translate: none;
+      position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
       margin: 4px; justify-self: start;
     }
   }

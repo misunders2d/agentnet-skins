@@ -11,11 +11,11 @@ import { reactionChoices, recordReaction, humanReactionOrder } from "./reaction-
 import {collectiveOptions, parseCollective, collectiveHref} from './collective-mentions.mjs';
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
-import { placeMessageRows } from "./choices.mjs";
-import { captureMessageSpoilers, messageMarkdown, restoreMessageSpoilers } from "./message-markdown.mjs";
+import { connectMessageFiles, messageContext, messageFileSlot, placeMessageRows } from "./choices.mjs";
+import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, restoreMessageSpoilers } from "./message-markdown.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { avatarPicture, openPictureEditor, pastePictures } from "./pictures.mjs";
-import { topicControls } from './topics.mjs';
+import { moveOneTopic, topicControls } from './topics.mjs';
 import {personRoots,personTopicEntries,mainPreferences} from './person-topics.mjs';
 import { pendingSends, sendID, groupedSends } from "./optimistic.mjs";
 import { markup } from './template.mjs';
@@ -250,10 +250,11 @@ function fill(parent, ...kids) {
 
 // Keep unchanged rows and restore reaction pickers on redrawn rows in the
 // exact host/chat/topic.
-function fillTimeline(timeline, key, ...kids) {
+function fillTimeline(timeline, key, view, ...kids) {
   const host=currentHost,previous=timeline.pickerScope,opened=new Map();
   const active=timeline.getRootNode().activeElement;
-  const sameView=previous?.host===host&&previous.key===key;
+  const context=messageContext(view);
+  const sameView=previous?.host===host&&previous.key===key&&previous.context===context;
   const edits=sameView ? captureMessageEdits(timeline) : [];
   const spoilers=sameView ? captureMessageSpoilers(timeline,active) : null;
   if(sameView){
@@ -262,8 +263,9 @@ function fillTimeline(timeline, key, ...kids) {
       opened.set(message.id,picker.contains(active)?{tag:active.tagName,label:active.getAttribute('aria-label'),text:active.textContent}:null);
     }
   }
-  placeMessageRows(timeline, present(kids), sameView);
-  timeline.pickerScope={host,key};
+  placeMessageRows(timeline, present(kids), sameView, view.messages);
+  connectMessageFiles(timeline);
+  timeline.pickerScope={host,key,context};
   restoreMessageEdits(edits.filter(({box}) => !timeline.contains(box)), timeline, active);
   if(spoilers)restoreMessageSpoilers(timeline,spoilers);
   for(const picker of timeline.querySelectorAll('.react-pick')){
@@ -766,8 +768,8 @@ function fileChips(m, files) {
   const from = m.synced_from ? m.synced_from.split("/")[1] : "";
   return el("div", { class: "files" }, files.map((f, i) => {
     const idx = f.index === undefined ? i : f.index;
-    if(waitsForTap(f))return el("span",{class:"file"},el("span",{class:"file-icon","aria-hidden":"true"},fileExt(f.name)),el("span",{class:"file-text"},el("span",{class:"file-name"},f.name),el("span",{class:"file-size"},size(f.size))),fileFetchSlot(m,f,idx));
-    if(videoFileName(f.name)&&(!sentHere||f.openable===true)&&f.openable!==false&&!['requestable','requested','unavailable'].includes(f.availability))return videoFileSlot(m,f,idx,true);
+    if(waitsForTap(f))return el("span",{class:"file"},el("span",{class:"file-icon","aria-hidden":"true"},fileExt(f.name)),el("span",{class:"file-text"},el("span",{class:"file-name"},f.name),el("span",{class:"file-size"},size(f.size))),messageFileSlot(el, () => fileFetchSlot(m,f,idx)));
+    if(videoFileName(f.name)&&(!sentHere||f.openable===true)&&f.openable!==false&&!['requestable','requested','unavailable'].includes(f.availability))return messageFileSlot(el, () => videoFileSlot(m,f,idx,true));
     // An opened file keeps its Download link when the view is drawn again.
     const savedDownload = state.downloads[m.dir + ":" + m.id + ":" + idx];
     const slot = el("span", { class: "file-open" }, savedDownload && el("a", { href: savedDownload.url, download: f.name, class: "text-btn file-download" }, "Download " + f.name));
@@ -2943,7 +2945,7 @@ function renderDMBody(scrollToEnd) {
   if(topicSelections[t.id]&&!(t.topics||[]).some(x=>x.id===topicSelections[t.id])&&!sends.merge("dm:"+t.id,t.messages).some(m=>m._local&&m.topic===topicSelections[t.id]))topicSelections[t.id]="";
   topicUI.update({conv:t.id},t.topics,topicSelections[t.id],flatTopicScope(t),topicMetadata(t));
   prepareMediaRender(base,"dm");
-  fillTimeline(tl, "dm:"+t.id+":"+(topicSelections[t.id]||""), shown.length ? withDays(groupedSends(shown), ({m, compact}, prev) => dmMsg(m, t, prev, compact), r => r.m)
+  fillTimeline(tl, "dm:"+t.id+":"+(topicSelections[t.id]||""), t, shown.length ? withDays(groupedSends(shown), ({m, compact}, prev) => dmMsg(m, t, prev, compact), r => r.m)
     : el("li", { class: "hint empty-list" }, "No messages yet. What you write here goes to " + (humanGroup(t) ? "the current members of " + t.title : t.peer.label) + " only."));
   if (scrollToEnd || atEnd) tl.scrollTop = tl.scrollHeight;
   syncVisibleRead();
@@ -3039,11 +3041,10 @@ function dmMsg(m, t, prev, compact = false) {
       sharedWith.length > 0 && el("p", { class: "shared-note" }, "Shared with " + sharedWith.map((a) => agentName(a).replace(/^Your/, "your")).join(" and ")),
       el("div", { class: "foot" }, execLine(m, t), !held && !acts.length && m.exec?.state !== "not_run" && (m.delivery||m.state_text) && el("span", {}, m.dir==="out"&&m.delivery?(deliveryText(m)):namedState(m.state_text,t.peer)),
         !t.frozen && !dmVisitor(t) && !m.excerpt_pid && !m.deleted && el("button", { type: "button", class: "text-btn routine", onclick: () => { replyTo(m); $("body").focus(); } }, "Reply"),
-        !t.frozen&&!dmVisitor(t)&&!m.topic&&!m.topic_event&&!m.excerpt_pid&&!m.deleted&&el("button",{type:"button",class:"text-btn routine",onclick:async()=>{try{await api("/api/topic/create",{conv:t.id,peer:"",id:m.lid||m.id});topicSelections[t.id]=m.lid||m.id;await loadDM(false);}catch(e){announce(e.message);}}},"Make a topic"),
         reminderLine(m),
         storageSendActions(m, t.id),
         dmDetails(m),
-        !t.frozen && messageMenu(m, t.id, bubble))));
+        messageMenu(m, t.id, bubble))));
 }
 
 function dmDetails(m) {
@@ -4460,7 +4461,7 @@ function renderBody(scrollToEnd) {
   const tl = $("timeline");
   const atEnd = tl.scrollHeight - tl.scrollTop - tl.clientHeight < 60;
   prepareMediaRender(state.data,"thread");
-  fillTimeline(tl, "thread:"+state.thread, ...withDays(t.messages, (m, prev) => renderMsg(m, byId, prev, t)));
+  fillTimeline(tl, "thread:"+state.thread, t, ...withDays(t.messages, (m, prev) => renderMsg(m, byId, prev, t)));
   if (scrollToEnd || atEnd) tl.scrollTop = tl.scrollHeight;
   syncVisibleRead();
 }
@@ -4607,12 +4608,35 @@ function reactPicker(m, conv) {
 
 // messageMenu: what you may do to a message, reachable by touch and
 // keyboard (a details element, no hover): edit or delete your own, react.
-function messageMenu(m, conv, bubble) {
+async function copyMessageLink(url) {
+  try {
+    if (currentHost.android?.copyText) await currentHost.android.copyText(url);
+    else await navigator.clipboard.writeText(url);
+    announce("Copied.");
+  } catch {
+    announce("Could not copy the link.");
+  }
+}
+
+function messageMenu(m, conv, bubble, body = bubble) {
   if (m.deleted) return null;
-  const items = [];
-  if(canMarkPersonal(m,conv))for(const [label,fromHere] of [["Mark unread",false],["Mark unread from here",true]])items.push(el("button",{type:"button",onclick:e=>{e.currentTarget.closest("details").open=false;void markPersonalUnread(m,conv,fromHere);}},label));
-  if (canDo(m, "edit")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; editInPlace(m, conv, bubble); } }, "Edit"));
-  if (canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
+  const items = messageCopyLinks(body, el, copyMessageLink);
+  const view = conv ? state.dmData : state.data;
+  const eligible = view && !m.event && !m.topic_event && !m.excerpt_pid &&
+    (conv ? view.id === conv && !view.frozen && (!view.role || view.role === "member") : !view.key?.pending);
+  if (eligible) items.push(el("button", {type:"button", onclick:event => {
+    event.currentTarget.closest("details").open = false;
+    const host = currentHost, visit = state.readVisit, gen = state.gen;
+    const current = () => alive && currentHost === host && state.gen === gen && state.readVisit === visit &&
+      (conv ? state.dm === conv : state.thread === view.id) && $("dialog").open;
+    moveOneTopic({el, dialog, api:(path, body) => api(path, body, host), conv, view,
+      message:{id:m.id, topic:m.topic, body:shownText(m)}, current, freshID:sendID(),
+      moved:() => { announce("Message moved."); void refetch(false); }});
+  }}, "Move to topic…"));
+  const frozen = conv && state.dmData?.id === conv && state.dmData.frozen;
+  if(!frozen && canMarkPersonal(m,conv))for(const [label,fromHere] of [["Mark unread",false],["Mark unread from here",true]])items.push(el("button",{type:"button",onclick:e=>{e.currentTarget.closest("details").open=false;void markPersonalUnread(m,conv,fromHere);}},label));
+  if (!frozen && canDo(m, "edit")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; editInPlace(m, conv, bubble); } }, "Edit"));
+  if (!frozen && canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
   if (!items.length) return null;
   // A hold opens this menu on a phone instead of the browser's own, so it offers Copy text, as Comic's sheet does.
   const text = decodeMentions(shownText(m)).text;
@@ -6588,6 +6612,8 @@ function renderInstalledInterfaces() {
 // start wires the page; the relay's page loads this file after the device
 // is ready, when the document has loaded already.
 function start() {
+  mountLinkActions(root, { el, copy: copyMessageLink, holdGesture, schedule: setTimeout,
+    cancel: timer => { globalThis.clearTimeout(timer); timers.delete(timer); }, signal: abort.signal });
   $("conversation-details").addEventListener("click", () => {
     const t = state.dmData || state.data;
     if (!t) return;
@@ -6618,14 +6644,13 @@ function start() {
     const keyOf = (target) => {
       const msg = target.closest?.(".msg");
       if (!msg || target.closest("a[href], button, summary, input, textarea, select, .edit-box, .react-pick")) return null;
-      return msg.id && msg.querySelector(":scope .foot > .msg-menu") ? msg.id : null;
+      return msg.querySelector(":scope .foot > .msg-menu") ? msg : null;
     };
-    // The message may have been redrawn during the hold: find its current menu.
-    const menuAt = (id) => root.querySelector("#" + CSS.escape(id))?.querySelector(":scope .foot > .msg-menu") || null;
+    const menuAt = msg => root.contains(msg) && msg.getClientRects().length ? msg.querySelector(":scope .foot > .msg-menu") : null;
     const menuOf = (target) => { const id = keyOf(target); return id == null ? null : menuAt(id); };
     const closeOthers = (keep) => { for (const d of root.querySelectorAll(".msg-menu[open]")) if (d !== keep && !d.contains(keep)) d.open = false; };
     const openMenu = (d) => { closeOthers(d); d.open = true; d.querySelector(".menu-items button")?.focus({ preventScroll: true }); };
-    const msgKey = (t) => t.closest?.(".msg")?.id || null;
+    const msgKey = (t) => t.closest?.(".msg");
     const hold = holdGesture({ resolve: menuAt, show: (d) => { closeOthers(d); if (!d.open) navigator.vibrate?.(8); d.open = true; }, hide: (d) => { d.open = false; },
       focus: (d) => d.querySelector(".menu-items button")?.focus({ preventScroll: true }), schedule: setTimeout, cancel: (timer) => { globalThis.clearTimeout(timer); timers.delete(timer); } });
     root.addEventListener("pointerdown", (e) => { if (!e.isPrimary) return; closeOthers(e.target); hold.down(e, e.pointerType === "touch" ? keyOf(e.target) : null); }, on);

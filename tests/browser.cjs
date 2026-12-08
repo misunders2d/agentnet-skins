@@ -138,11 +138,12 @@ const ui=family==='zoom'?zoom:classic;
     const opens = !opening && route.request().headers()['x-fixture-opening']==='1';
     if (opens) opening = true;
     const response = await route.fetch();
-    // Allow incidental refreshes through. The winning response must contain this push's message.
+    // Once opening starts, incidental refreshes must not commit the same
+    // chat before the navigation action. Identify the response with the push.
     const hasPush = !opens && !winning && response.ok() && (await response.json()).messages?.some(message=>message.body===sentBody);
     const wins = hasPush && !winning;
     if(opens){firstStart();await hold1;}
-    else if(wins){winning=true;secondStart();await hold2;}
+    else if(opening){if(wins){winning=true;secondStart();}await hold2;}
     await route.fulfill({response});
     if(opens)firstDone();
     if(wins)secondDone();

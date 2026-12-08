@@ -395,8 +395,10 @@ async function touch() {
     await timed('touch edit menu', () => editTrigger.tap(), () => item('Bold').waitFor());
     const oldRow = await message.elementHandle();
     try {
-      await page.evaluate(conv => window.agentnet.api('/api/dm/send', { conv, body: 'Unrelated update during touch formatting' }), conv);
-      await page.waitForFunction(row => !row.isConnected, oldRow);
+      const body = 'Unrelated update during touch formatting ' + tag;
+      await page.evaluate(draft => window.agentnet.api('/api/dm/send', draft), { conv, body });
+      await list().getByText(body, { exact: true }).waitFor({ state: 'attached' });
+      assert(await oldRow.evaluate(row => row.isConnected), 'The pushed row preserves the active message editor');
     } finally { await oldRow.dispose(); }
     assert(await item('Bold').isVisible(), 'Formatting stays open across a same-message refresh');
     assert(await item('Bold').evaluate(node => node.getRootNode().activeElement === node), 'Refresh keeps focus on the formatting choice');

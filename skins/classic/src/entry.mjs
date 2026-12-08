@@ -1450,13 +1450,21 @@ on(root,'click',async e=>{
   e.preventDefault();
   try{if(!currentHost.openLink)throw new Error('Link opening is not available here.');await currentHost.openLink(value);}catch(error){announce(error.message);}
 });
+let startupPending = currentHost.platform === "android", startupOpen = null;
+function openStartupDestination(dest) {
+  return startupOpen = openClicked(dest);
+}
 currentHost.onOpen((target, kind, context) => {
   if(kind==='topic'||kind==='thread')return openLinkTarget(target,kind,context);
   const dest = kind === 'review' ? {review: true} : kind === 'message' ? {msg: target, ...context} : kind === 'conversation' ? target : null;
   if (dest !== null) {
     clearColdLanding();
-    if (state.overview) void openClicked(dest);
-    else {
+    if (state.overview) {
+      if (startupPending) {
+        if (dest.msg) root.append(el('section',{'data-cold-notification':'',role:'status'},'Opening message…'));
+        void openStartupDestination(dest).catch(() => {});
+      } else void openClicked(dest);
+    } else {
       state.clickedAtStart = dest;
       if (currentHost.platform === "android" && dest.msg) void prefetchStartupMessage(dest);
     }
@@ -3901,11 +3909,11 @@ function setDMAgent(a) {
 }
 
 
-function startSend(key, text, files, reply, answering, t, kind, retry, id, topic = "", topicRoot = "", addressedPID = state.dmAgent, group = "") {
+function startSend(key, text, files, reply, answering, t, kind, retry, id, topic = "", topicRoot = "", addressedPID = state.dmAgent, group = "", resending = false) {
   sends.begin(key, { id, ...(state.dm ? { lid: id, origin: "ui", send_group: group, send_group_author: state.overview?.me?.fingerprint, pid: addressedPID || "" } : { author: {label: "You", about: ""}, to: t.peer }),
     topic, _topicRoot: topicRoot, dir: "out", from: state.overview?.me?.address || "", body: quotedBody(reply?.fragment,text), kind, at: new Date().toISOString(), reply_to: reply?.id || answering?.id || "", quote: reply?.id || "",
     attachments: files.map(f => ({name:f.name,size:f.size,openable:false})), files: files.map(f => ({name:f.name,size:f.size,openable:false})) }, retry);
-  if (alive && state.draftKey === key && samePickedQuote(state.dmReply?.fragment,reply?.fragment)) {
+  if (!resending && alive && state.draftKey === key && samePickedQuote(state.dmReply?.fragment,reply?.fragment)) {
     if ($("body").value === text) { $("body").value = ""; grow(); state.typedFor = null; state.mentions = []; state.mentionText = ""; }
     if (reply && state.dmReply === reply) setDMReply(null);
     if (answering && state.answering === answering) setAnswering(null);
@@ -3978,7 +3986,7 @@ async function sendDM(retry) {
   if (typingUI) typingUI.stop();
   const host = retry?.host || currentHost, ws = retry?.ws || wsNow(), me=retry?.me || state.overview?.me, receiverSelection = retry ? retry.receiverSelection : state.replyReceiver && { ...state.replyReceiver }, nativeReceiver = retry ? retry.nativeReceiver : !!state.overview?.reply_receivers, nativeSessions = retry ? retry.nativeSessions : !!state.overview?.reply_sessions, receiverContext = retry ? retry.receiverContext : receiverCapture(); // captured local delegation
   if (!retry && topicFresh[t.id]) { topicSelections[t.id] = topic; topicFresh[t.id] = false; }
-  startSend(key, text, files, reply, null, t, agent ? requestKind : "message", () => { sends.remove(id); void sendDM({id,key,text,reply,agent,files,kind,t,topic,mentions,receiverSelection,nativeReceiver,nativeSessions,receiverContext,fanout:retry?.fanout,group,followup,host,ws,me}); }, id, topic, "", agent, group);
+  startSend(key, text, files, reply, null, t, agent ? requestKind : "message", () => { sends.remove(id); void sendDM({id,key,text,reply,agent,files,kind,t,topic,mentions,receiverSelection,nativeReceiver,nativeSessions,receiverContext,fanout:retry?.fanout,group,followup,host,ws,me}); }, id, topic, "", agent, group, !!retry);
   if (alive) { syncComposer(); $("compose-error").textContent = ""; }
   try {
     await sends.ready(id);
@@ -5093,9 +5101,9 @@ async function openDMMessage(conv, ref, readEntry = true, localView) {
 async function openMessage(ref) {
  if(!ref?.id)return;
  if(!state.overview){state.clickedAtStart={msg:ref.id,...ref};return;}
- if(ref.conv)return openDMMessage(ref.conv,ref);
- if(state.dmData&&messageTarget(state.dmData.messages||[],ref))return openDMMessage(state.dmData.id,ref);
- if(state.data){const message=messageTarget(state.data.messages||[],ref);if(message)return openThread(state.data.id,message.id,state.data);}
+ if(ref.conv)return openDMMessage(ref.conv,ref,true,startupPending?false:undefined);
+ if(!startupPending&&state.dmData&&messageTarget(state.dmData.messages||[],ref))return openDMMessage(state.dmData.id,ref);
+ if(!startupPending&&state.data){const message=messageTarget(state.data.messages||[],ref);if(message)return openThread(state.data.id,message.id,state.data);}
  const host=currentHost,gen=state.gen,pending={conv:"",ref,waiting:false};state.messageOpening=pending;
  try{const view=await api('/api/thread?id='+encodeURIComponent(ref.id),undefined,host);
   if(!alive||host!==currentHost||gen!==state.gen||state.messageOpening!==pending)return;
@@ -5969,7 +5977,7 @@ async function send(ev, retry) {
   const host = retry?.host || currentHost, ws = retry?.ws || wsNow(), me=retry?.me || state.overview?.me, receiverSelection = retry ? retry.receiverSelection : state.replyReceiver && { ...state.replyReceiver }, nativeReceiver = retry ? retry.nativeReceiver : !!state.overview?.reply_receivers, nativeSessions = retry ? retry.nativeSessions : !!state.overview?.reply_sessions, receiverContext = retry ? retry.receiverContext : receiverCapture();
   if (typingUI) typingUI.stop();
   if (!retry && newTopic) topicFresh[t.id] = false;
-  startSend(key, text, files, null, answering, t, answering ? "answer" : draft.kind, () => { sends.remove(id); void send(null, {id,key,text,files,answering,t,newTopic,topicRoot,mentions,draft,receiverSelection,nativeReceiver,nativeSessions,receiverContext,followup,host,ws,me}); }, id, "", topicRoot);
+  startSend(key, text, files, null, answering, t, answering ? "answer" : draft.kind, () => { sends.remove(id); void send(null, {id,key,text,files,answering,t,newTopic,topicRoot,mentions,draft,receiverSelection,nativeReceiver,nativeSessions,receiverContext,followup,host,ws,me}); }, id, "", topicRoot, undefined, "", !!retry);
   if (alive) { syncComposer(); $("compose-error").textContent = ""; }
   try {
     await sends.ready(id);
@@ -6881,8 +6889,7 @@ function start() {
     const clicked = state.clickedAtStart;
     state.clickedAtStart = null;
     if (clicked) {
-      try { await openClicked(clicked); }
-      finally { clearColdLanding(); }
+      await (startupPending ? openStartupDestination(clicked) : openClicked(clicked));
       return;
     }
     const saved = wsAPI()?.state(wsNow())[skinKey];
@@ -6903,7 +6910,11 @@ function start() {
       else await openDM(dm.id,undefined,false);
     }
     else if (wide && first) await openThread(first.id,undefined,undefined,false);
-  }).catch(() => { if (alive) $("lost").hidden = false; }).finally(()=>{
+  }).catch(() => { if (alive) $("lost").hidden = false; }).finally(async()=>{
+    // Only the most recent startup destination can release the controls.
+    let opening;
+    do { opening = startupOpen; await opening?.catch(() => {}); } while (opening !== startupOpen);
+    startupPending = false;
     clearColdLanding();
     for (const child of startupControls) child.inert = false;
   });

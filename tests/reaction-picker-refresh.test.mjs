@@ -61,6 +61,7 @@ const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fi
   if(p.startsWith('/api/dm?')){
    f.dmReads=(f.dmReads||0)+1;
    if(f.holdChat)await new Promise(resolve=>{f.releaseChat=resolve;});
+   if(f.heldDM)await new Promise(resolve=>{f.heldDM[new URL(p,location).searchParams.get('id')]=resolve;});
    return structuredClone(threads[new URL(p,location).searchParams.get('id')]);
   }
   if(p==='/api/dm/send')return new Promise((resolve,reject)=>f.writes.push({body:b,resolve,reject}));
@@ -474,4 +475,32 @@ test('same-host same-conversation background refresh retains open reaction picke
    assert.deepEqual(errors,[]);console.log('PASS reaction picker '+skin+' '+width);
   }catch(e){failures.push(skin+' '+width+': '+e.message);}finally{await page.close();}
  }assert.deepEqual(failures,[]);}finally{await browser.close();await new Promise(r=>server.close(r));}
+});
+
+test('MEL-911 cold preview and controls follow the latest outstanding notification authority',async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ try{
+  for(const skin of ['classic','holonet','zoom']){
+   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+   try{
+    await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin+'&android=1&cold=1');
+    await page.waitForFunction(()=>window.ready&&fixture.releaseOverview);
+    const id='1'.repeat(32), first='c'.repeat(64), newest='d'.repeat(64);
+    await page.evaluate(({id,first})=>fixture.openMessage(id,{conv:first,dir:'in'}),{id,first});
+    const preview=page.locator('[data-cold-notification]');
+    await preview.getByText('Exact reaction target',{exact:true}).waitFor();
+    await page.evaluate(()=>{fixture.heldDM={};fixture.holdOverview=false;fixture.releaseOverview();});
+    await page.waitForFunction(first=>fixture.heldDM[first],first);
+    await page.evaluate(({id,newest})=>fixture.openMessage(id,{conv:newest,dir:'in'}),{id,newest});
+    await page.waitForFunction(newest=>fixture.heldDM[newest],newest);
+    await page.evaluate(first=>fixture.heldDM[first](),first);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const view={preview:await preview.isVisible(),settingsFocusable:await page.locator('#settings-btn').evaluate(button=>{button.focus();return button.getRootNode().activeElement===button;}),acks:await page.evaluate(()=>fixture.acks.length)};
+    assert.deepEqual(view,{preview:true,settingsFocusable:false,acks:0},skin+" startup belongs to the latest notification");
+    await page.evaluate(newest=>fixture.heldDM[newest](),newest);
+    await page.getByText('Same ID in another chat',{exact:true}).last().waitFor();
+   }finally{await page.close();}
+  }
+ }finally{await browser.close();await new Promise(r=>server.close(r));}
 });

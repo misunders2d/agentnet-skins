@@ -345,6 +345,28 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
     assert.equal(kept.posts,0,skin+' '+label+': a read-only device conversation sends nothing');assert.equal(kept.stages,0,label+' stages no file');
     assert(kept.text&&kept.file,label+' keeps the exact text and File');assert.match(kept.error,/read only/,label+' says why');
    }
+  activeCapture.stage='retry preserves a newer attachment and quote draft';
+  const retainedDraft=await page.evaluate(async()=>{
+   reset();
+   const app=document.querySelector('#skin').shadowRoot,source=dm.messages[0],id='f'.repeat(64);
+   app.querySelector('#dialog').close();source.exec.state='answered';
+   const answer={id,lid:'f'.repeat(32),pid:dm.agents[0].pid,kind:'answer',dir:'in',reply_to:source.id,body:'Which file?',at:source.at,actions:[],can:[]};
+   dm.messages.push(answer);fixture.state.dmData=structuredClone(dm);fixture.setDMAgent(null);
+   const fragment={to:id,at:0,len:5,text:'Which'},text='The same words';
+   fixture.setDMReply(answer,false,fragment);app.querySelector('#body').value=text;
+   const original=new File(['original bytes'],'original.txt');
+   fixture.state.files=[{key:'original',file:original,name:original.name,size:original.size}];
+   window.failNext=true;await fixture.sendDM();
+   const failed=fixture.sends.merge(fixture.state.draftKey,[]).find(m=>m._failed);
+   if(!failed?._retry)throw Error('The first send did not provide retry');
+   fixture.setDMReply(answer,false,fragment);app.querySelector('#body').value=text;
+   const newer=new File(['newer bytes'],'newer.txt'),reply=fixture.state.dmReply,agent=fixture.state.dmAgent;
+   fixture.state.files=[{key:'newer',file:newer,name:newer.name,size:newer.size}];
+   failed._retry();
+   return {text:app.querySelector('#body').value===text,quote:fixture.state.dmReply===reply,agent:fixture.state.dmAgent===agent,file:fixture.state.files[0]?.file===newer};
+  });
+  assert.deepEqual(retainedDraft,{text:true,quote:true,agent:true,file:true});
+  await page.waitForFunction(()=>posts.filter(p=>p.path==='/api/request/followup').length===2);
   activeCapture.stage='final lifecycle and page error assertions';
    assert.equal(await page.title(),'Standalone steering fixture');assert.equal(page.url(),origin+'/');
    if(process.env.AGENTNET_STEERING_EVIDENCE){fs.mkdirSync(process.env.AGENTNET_STEERING_EVIDENCE,{recursive:true});await page.screenshot({path:path.join(process.env.AGENTNET_STEERING_EVIDENCE,skin+'-'+width+'.png')});}

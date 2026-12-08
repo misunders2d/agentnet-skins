@@ -129,6 +129,16 @@ test('MEL-900 retains a pressed message through a pushed update',async()=>{
     const {x,y}=await held.evaluate(n=>{
      const r=n.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};
     });
+    await page.evaluate(zoom=>{
+     const root=document.querySelector('#skin').shadowRoot;
+     const timeline=root.querySelector(zoom?'#zoom':'#timeline');
+     timeline.tabIndex=-1;
+     root.addEventListener('pointerup',()=>{
+      // Some browsers dispatch the compatibility mousedown after touch release.
+      const mouseDown=new MouseEvent('mousedown',{bubbles:true,cancelable:true,composed:true,button:0});
+      if(timeline.dispatchEvent(mouseDown))timeline.focus({preventScroll:true});
+     },{capture:true,once:true});
+    },zoom);
     const cdp=await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
     try{

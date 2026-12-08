@@ -1123,6 +1123,10 @@ function holdGesture({ resolve, show, hide, focus, schedule, cancel }) {
       end();
       if (d) { show(d); focus(d); guard = { id, key, timer: schedule(() => { guard = null; }, 400) }; }
     },
+    suppressMouseFocus(e) {
+      // Touch releases can deliver a compatibility mousedown before the guarded click.
+      if (guard && e.button === 0) e.preventDefault();
+    },
     swallows(e) {
       if (!guard || !e.detail || e.pointerType !== "touch" || e.pointerId !== guard.id) return false;
       const d = resolve(guard.key); drop(); if (d?.open) focus(d); return true;
@@ -6523,6 +6527,7 @@ function start() {
       if (e.relatedTarget) hold.left(from, msgKey(e.relatedTarget));
       else queueMicrotask(() => { const now = root.getRootNode().activeElement; hold.left(from, now ? msgKey(now) : null); });
     }, on);
+    root.addEventListener("mousedown", (e) => hold.suppressMouseFocus(e), capture);
     root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, capture);
     root.addEventListener("contextmenu", (e) => {
       const d = menuOf(e.target);

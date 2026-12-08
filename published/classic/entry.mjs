@@ -17,7 +17,7 @@ function niceGoogleDevice(address) { const name = String(address || "").split("/
 import { avatarPicture, openPictureEditor, pastePictures } from "./pictures.mjs";
 import { moveOneTopic, topicControls } from './topics.mjs';
 import {personRoots,personTopicEntries,mainPreferences} from './person-topics.mjs';
-import { pendingSends, sendID, groupedSends } from "./optimistic.mjs";
+import { pendingSends, pendingTopic, sendID, groupedSends } from "./optimistic.mjs";
 import { markup } from './template.mjs';
 import manifest from './manifest.mjs';
 const mounted = new WeakMap();
@@ -2945,7 +2945,7 @@ async function loadDM(scrollToEnd, localView, freshEntryView = false) {
   renderAgents(t);
   loadDMNames(t);
   renderDrive(t);
-  if(topicSelections[t.id]&&!(t.topics||[]).some(x=>x.id===topicSelections[t.id])&&!sends.merge("dm:"+t.id,t.messages).some(m=>m._local&&m.topic===topicSelections[t.id]))topicSelections[t.id]="";
+  if(topicSelections[t.id]&&!(t.topics||[]).some(x=>x.id===topicSelections[t.id])&&!pendingTopic(sends.merge("dm:"+t.id,t.messages),topicSelections[t.id]))topicSelections[t.id]="";
   topicUI.update({conv:t.id},t.topics,topicSelections[t.id],flatTopicScope(t),topicMetadata(t));
   commitReadView(visit,t,"dm",!pending&&(!localView||freshEntryView));
   renderDMBody(scrollToEnd);
@@ -2978,8 +2978,8 @@ function renderDMBody(scrollToEnd) {
   const t = { ...base, messages: sends.merge("dm:" + base.id, base.messages) };
   const tl = $("timeline");
   const atEnd = tl.scrollHeight - tl.scrollTop - tl.clientHeight < 60;
+  if(topicSelections[t.id]&&!(t.topics||[]).some(x=>x.id===topicSelections[t.id])&&!pendingTopic(t.messages,topicSelections[t.id]))topicSelections[t.id]="";
   const shown=t.messages.filter(m=>(m.topic||'')===(topicSelections[t.id]||''));
-  if(topicSelections[t.id]&&!(t.topics||[]).some(x=>x.id===topicSelections[t.id])&&!sends.merge("dm:"+t.id,t.messages).some(m=>m._local&&m.topic===topicSelections[t.id]))topicSelections[t.id]="";
   topicUI.update({conv:t.id},t.topics,topicSelections[t.id],flatTopicScope(t),topicMetadata(t));
   prepareMediaRender(base,"dm");
   fillTimeline(tl, "dm:"+t.id+":"+(topicSelections[t.id]||""), t, shown.length ? withDays(groupedSends(shown), ({m, compact}, prev) => dmMsg(m, t, prev, compact), r => r.m)

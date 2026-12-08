@@ -1,6 +1,10 @@
 // UI-only send previews. Durable messages and all authority remain the host's.
 const ledgers = new WeakMap();
 const ledgerKey = Symbol.for("agentnet.ui.pendingSends");
+// Host-accepted sends outlive their optimistic preview while the topic opens.
+export const pendingTopic = (messages, topic) =>
+  messages.some(m => m.dir === "out" && m.topic === topic && (m._local || m.queued_send));
+
 export function sendID() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 }

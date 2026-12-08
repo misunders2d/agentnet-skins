@@ -15,7 +15,7 @@ import { unreadReview } from './unread-review.mjs';
 import { mountVideoFile, videoFileName } from './video-file.mjs';
 import {mountFileFetch,waitsForTap} from './file-fetch.mjs';
 import {inviteHistorySince,mountSchedule} from './schedule.mjs';
-import { pendingSends, sendID } from "./optimistic.mjs";
+import { pendingSends, pendingTopic, sendID } from "./optimistic.mjs";
 import { markup } from './template.mjs';
 import { consoleMotion } from './skin-motion.mjs';
 import manifest from './manifest.mjs';
@@ -2854,7 +2854,7 @@ async function loadDM(scrollToEnd, localView, freshEntryView = false) {
   renderAgents(t);
   loadDMNames(t);
   renderDrive(t);
-  if(topicSelections[t.id]&&!(t.topics||[]).some(x=>x.id===topicSelections[t.id])&&!sends.merge("dm:"+t.id,t.messages).some(m=>m._local&&m.topic===topicSelections[t.id]))topicSelections[t.id]="";
+  if(topicSelections[t.id]&&!(t.topics||[]).some(x=>x.id===topicSelections[t.id])&&!pendingTopic(sends.merge("dm:"+t.id,t.messages),topicSelections[t.id]))topicSelections[t.id]="";
   topicUI.update({conv:t.id},t.topics,topicSelections[t.id],null,topicMetadata(t));
   renderDMBody(scrollToEnd);
   const key = "dm:" + id;
@@ -2882,8 +2882,8 @@ function renderDMBody(scrollToEnd) {
   const tl = $("timeline");
   const atEnd = tl.scrollHeight - tl.scrollTop - tl.clientHeight < 60;
   const anchor=!scrollToEnd&&!atEnd?visibleAnchor(tl):null;
+  if(topicSelections[t.id]&&!(t.topics||[]).some(x=>x.id===topicSelections[t.id])&&!pendingTopic(t.messages,topicSelections[t.id]))topicSelections[t.id]="";
   const shown=t.messages.filter(m=>(m.topic||'')===(topicSelections[t.id]||''));
-  if(topicSelections[t.id]&&!(t.topics||[]).some(x=>x.id===topicSelections[t.id])&&!sends.merge("dm:"+t.id,t.messages).some(m=>m._local&&m.topic===topicSelections[t.id]))topicSelections[t.id]="";
   topicUI.update({conv:t.id},t.topics,topicSelections[t.id],null,topicMetadata(t));
   pruneVideos(shown);
   fillTimeline(tl, "dm:"+t.id+":"+(topicSelections[t.id]||""), t, shown.length ? withDays(shown, (m, prev) => dmMsg(m, t, prev))

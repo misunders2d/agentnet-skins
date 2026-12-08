@@ -47,6 +47,21 @@ f.addReply=(body,quote)=>{
 };
 f.addVideo=()=>{threads[source].messages[0].attachments=[{name:'fixture.mp4',size:1000,openable:true}];};
 f.addTopic=(id='7',title='Existing destination')=>{threads[source].topics.push({id:id.repeat(32),title,state:'active'});};
+f.keepTopic=()=>{
+ const write=f.writes[0],b=write.body;
+ f.queuedTopic={id:b.id,lid:b.id,topic:b.topic,kind:'message',dir:'out',from:me.address,
+  body:b.body,at:'2026-10-28T10:02:00Z',state:'queued',delivery:'queued',queued_send:{id:b.id,state:'pending'}};
+ threads[source].messages.push(f.queuedTopic);
+ write.resolve({id:b.id,lid:b.id,state:'queued'});
+ f.refresh();
+};
+f.commitTopic=()=>{
+ const m=f.queuedTopic;
+ threads[source].topics.push({id:m.topic,title:'Kept topic',state:'active',count:1});
+ delete m.queued_send;
+ m.state=m.delivery='delivered';
+ f.refresh();
+};
 f.disable=()=>{overview.files=null;overview.seq++;changed({type:'change',seq:overview.seq})};
 f.enable=()=>{overview.files={max_file:1024,max_count:10};overview.seq++;changed({type:'change',seq:overview.seq})};
 const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fixture',name:'Drop fixture',state:'enrolled',address:me.address},skins:[],onSkinsChange(){return()=>{}},onOpen:fn=>opened=fn,listen(fn){changed=fn;return()=>{}},
@@ -62,7 +77,9 @@ const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fi
    f.dmReads=(f.dmReads||0)+1;
    if(f.holdChat)await new Promise(resolve=>{f.releaseChat=resolve;});
    if(f.heldDM)await new Promise(resolve=>{f.heldDM[new URL(p,location).searchParams.get('id')]=resolve;});
-   return structuredClone(threads[new URL(p,location).searchParams.get('id')]);
+   const id=new URL(p,location).searchParams.get('id');
+   if(id===source&&f.queuedTopic?.queued_send)f.queuedTopicRead=true;
+   return structuredClone(threads[id]);
   }
   if(p==='/api/dm/send')return new Promise((resolve,reject)=>f.writes.push({body:b,resolve,reject}));
   if(p.startsWith('/api/agents'))return{agents:[]};
@@ -374,6 +391,38 @@ test('MEL-910 moves one reviewed message and leaves it in place on refusal',asyn
     assert.equal(posts.length,3);
     assert.deepEqual(posts[0].body,{conv:'c'.repeat(64),ids:['1'.repeat(32)],topic:'7'.repeat(32)});
     assert.deepEqual(posts[1].body,posts[2].body,'retry uses the exact reviewed operation');
+   }finally{await page.close();}
+  }
+ }finally{await browser.close();await new Promise(r=>server.close(r));}
+});
+
+test('a new topic stays selected from local acceptance through commit',async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ try{
+  for(const skin of ['classic','holonet','zoom']){
+   const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+   page.setDefaultTimeout(10000);
+   try{
+    await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);
+    await page.waitForFunction(()=>window.ready);
+    await page.evaluate(()=>fixture.open('c'.repeat(64)));
+    await page.getByRole('button',{name:'New topic',exact:true}).click();
+    const editor=page.locator(skin==='zoom'?'#write-body':'#body');
+    await editor.fill('First message in a queued topic');
+    if(skin==='zoom')await page.locator('#dialog-ok').click();
+    else await page.locator('#composer').evaluate(form=>form.requestSubmit());
+    await page.waitForFunction(()=>fixture.writes.length===1);
+    await page.evaluate(()=>fixture.keepTopic());
+    await page.waitForFunction(()=>fixture.queuedTopicRead);
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    const main=page.getByRole('button',{name:/^Main(?: flow)?$/});
+    assert.equal(await main.getAttribute('aria-pressed'),'false',skin+' left the queued topic');
+    assert.equal(await page.getByRole('button',{name:'Mark done',exact:true}).count(),0);
+    await page.evaluate(()=>fixture.commitTopic());
+    const topic=page.getByRole('button',{name:'Kept topic',exact:true,pressed:true});
+    await topic.waitFor();
+    await page.getByRole('button',{name:'Mark done',exact:true}).waitFor();
    }finally{await page.close();}
   }
  }finally{await browser.close();await new Promise(r=>server.close(r));}

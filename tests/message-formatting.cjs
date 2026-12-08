@@ -172,6 +172,8 @@ async function edit(message, touch = false) {
   else await activate(actions);
   if (zoom && touch) {
     const selector = '.zoom-layer:last-child .zoom-message > .msg-menu > summary';
+    // Zoom's message detail keeps the current row and replaces its navigation.
+    const navigation = await message.evaluateHandle(row => row.closest('.zoom-content').previousElementSibling);
     const menu = await page.evaluateHandle(async ({ selector, conv, body }) => {
       const root = document.querySelector('#skin').shadowRoot;
       const summary = root.querySelector(selector);
@@ -185,7 +187,8 @@ async function edit(message, touch = false) {
       return menu;
     }, { selector, conv, body: 'Update while message actions are open ' + tag });
     try {
-      await page.waitForFunction(oldMenu => !oldMenu.isConnected, menu);
+      await page.waitForFunction(node => !node.isConnected, navigation);
+      assert(await menu.evaluate(node => node.isConnected), 'The pushed refresh keeps the open message actions');
       // Look up the current control and read its focus in one browser task.
       const state = await page.evaluate(selector => {
         const root = document.querySelector('#skin').shadowRoot;
@@ -194,7 +197,7 @@ async function edit(message, touch = false) {
       }, selector);
       assert(state.open, 'message actions remain open after a background refresh');
       assert(state.focused, 'message action focus survives the refresh');
-    } finally { await menu.dispose(); }
+    } finally { await menu.dispose(); await navigation.dispose(); }
   }
   await activate(message.getByRole('button', { name: 'Edit', exact: true }));
   return message.getByRole('textbox', { name: 'New text' });

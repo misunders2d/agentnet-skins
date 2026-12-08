@@ -4407,14 +4407,16 @@ async function copyMessageLink(url) {
 function messageMenu(m, conv, bubble, body = bubble) {
   if (m.deleted) return null;
   const items = messageCopyLinks(body, el, copyMessageLink);
-  const view = conv ? state.dmData : state.data;
-  const eligible = view && !m.event && !m.topic_event && !m.excerpt_pid &&
+  const eligible = view => view && !m.event && !m.topic_event && !m.excerpt_pid &&
     (conv ? view.id === conv && !view.frozen && (!view.role || view.role === "member") : !view.key?.pending);
-  if (eligible) items.push(el("button", {type:"button", onclick:event => {
+  if (eligible(conv ? state.dmData : state.data)) items.push(el("button", {type:"button", onclick:event => {
     event.currentTarget.closest("details").open = false;
+    const view = conv ? state.dmData : state.data;
+    if (!eligible(view)) return;
     const host = currentHost, visit = state.readVisit, gen = state.gen;
+    const thread = state.thread;
     const current = () => alive && currentHost === host && state.gen === gen && state.readVisit === visit &&
-      (conv ? state.dm === conv : state.thread === view.id) && $("dialog").open;
+      (conv ? state.dm === conv : state.thread === thread) && $("dialog").open;
     moveOneTopic({el, dialog, api:(path, body) => api(path, body, host), conv, view,
       message:{id:m.id, topic:m.topic, body:shownText(m)}, current, freshID:sendID(),
       moved:() => { announce("Message moved."); void refetch(false); }});
@@ -6506,7 +6508,17 @@ function start() {
   on(window,'resize',()=>state.readVisit?.watcher?.evaluate());
   on(root,'focusin',()=>state.readVisit?.watcher?.evaluate());
   if(window.ResizeObserver){const resize=new window.ResizeObserver(()=>state.readVisit?.watcher?.evaluate());resize.observe($('timeline'));cleanups.push(()=>resize.disconnect());}
-  if(host.android?.onVisibility)cleanups.push(host.android.onVisibility(visible=>{nativeVisible=visible;state.readVisit?.watcher?.evaluate();}));
+  if(host.android?.onVisibility)cleanups.push(host.android.onVisibility(visible => {
+  const returned = visible && !nativeVisible;
+  nativeVisible = visible;
+  state.readVisit?.watcher?.evaluate();
+  if (returned && alive && state.overview) {
+    // Read the open stored chat as soon as Android returns. The overview
+    // and focus/read acknowledgement have their own lifecycles.
+    const catchup = state.thread ? loadThread(false) : state.dm ? loadDM(false) : refetch(false);
+    void catchup.catch(() => {});
+  }
+}));
 
   on(document, "visibilitychange", reportSeen);
   on(window, "focus", reportSeen);

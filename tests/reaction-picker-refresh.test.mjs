@@ -9,13 +9,16 @@ const env=browserEnvironment(),require=createRequire(import.meta.url),{chromium}
 const collection=path.resolve(import.meta.dirname,'../dist');
 const boot = `
 const source='c'.repeat(64),other='d'.repeat(64),skin=new URL(location).searchParams.get('skin'),nativeMode=new URL(location).searchParams.has('native'),nativeListeners=new Set();
+const android=new URL(location).searchParams.has('android'),visibilityListeners=new Set();
+let visible=true;
 const me={person:'a'.repeat(32),label:'Atlas',address:'atlas/laptop',fingerprint:'11111111-11111111-11111111-11111111',state:'self',devices:[]};
 const peer={person:'b'.repeat(32),label:'Briar',address:'briar/desk',fingerprint:'22222222-22222222-22222222-22222222',state:'pinned',devices:[]};
 const chat=id=>({id,kind:'group',title:id===source?'Drop fixture':'Other chat',peer,role:'member',members:[me,peer],agents:[],guests:[],topics:[],messages:[{id:'1'.repeat(32),lid:'1'.repeat(32),kind:'message',dir:'in',from:peer.address,to:me.address,author:peer.label,body:'Exact reaction target',at:'2026-10-28T10:00:00Z',reactions:[],can:['react']}]});
 const threads={[source]:chat(source),[other]:chat(other)};
 threads[other].messages[0].body='Same ID in another chat';
-let opened,changed;const f=window.fixture={uploads:[],writes:[],reads:[],discards:[],copies:[],topicPosts:[],open:id=>opened(id,'conversation')};
+let opened,changed;const f=window.fixture={uploads:[],writes:[],reads:[],discards:[],copies:[],topicPosts:[],acks:[],open:id=>opened(id,'conversation')};
 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>f.copies.push(text)}});
+f.visibility=value=>{visible=value;for(const fn of visibilityListeners)fn(value);};
 f.nativeDrop=(names,point)=>{const files=names.map(name=>({name,read:()=>new Promise((resolve,reject)=>f.reads.push({name,resolve,reject})),discard:()=>f.discards.push(name)}));for(const fn of [...nativeListeners].reverse())if(fn({...point,files}))return true;return false};
 f.finishRead=(index,fail=false)=>{const read=f.reads[index];if(fail)read.reject(Error('Invented native read failure'));else read.resolve(new File([new Uint8Array([4,5,6])],read.name,{type:'text/plain'}))};
 const overview={version:'fixture',seq:1,topic_list:true,me,person:me,persons:true,groups:true,files:{max_file:1024,max_count:10},people:[peer],threads:[],topics:[],dms:[threads[source],threads[other]],directory:{current:true,members:[]},review:[],quarantine:[],links:[]};
@@ -26,21 +29,27 @@ f.incoming=body=>{
  f.refresh();
 };
 f.addVideo=()=>{threads[source].messages[0].attachments=[{name:'fixture.mp4',size:1000,openable:true}];};
-f.addTopic=()=>{threads[source].topics=[{id:'7'.repeat(32),title:'Existing destination',state:'active'}];};
+f.addTopic=(id='7',title='Existing destination')=>{threads[source].topics.push({id:id.repeat(32),title,state:'active'});};
 f.disable=()=>{overview.files=null;overview.seq++;changed({type:'change',seq:overview.seq})};
 f.enable=()=>{overview.files={max_file:1024,max_count:10};overview.seq++;changed({type:'change',seq:overview.seq})};
-const host={version:1,platform:'daemon',workspace:{id:'drop-fixture',name:'Drop fixture',state:'enrolled',address:me.address},skins:[],onSkinsChange(){return()=>{}},onOpen:fn=>opened=fn,listen(fn){changed=fn;return()=>{}},
+const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fixture',name:'Drop fixture',state:'enrolled',address:me.address},skins:[],onSkinsChange(){return()=>{}},onOpen:fn=>opened=fn,listen(fn){changed=fn;return()=>{}},
+ android:android?{visible:()=>visible,onVisibility(fn){visibilityListeners.add(fn);return()=>visibilityListeners.delete(fn);},legacyDrafts:async()=>({drafts:[]})}:undefined,
  onFileDrop:nativeMode?fn=>{nativeListeners.add(fn);return()=>nativeListeners.delete(fn)}:undefined,
  stage:async file=>{f.uploads.push({name:file.name,size:file.size,bytes:[...new Uint8Array(await file.arrayBuffer())]});return 'staged-'+f.uploads.length},
  api:async(p,b)=>{
-  if(p.startsWith('/api/overview'))return structuredClone(overview);
+  if(p.startsWith('/api/overview')){
+   if(f.holdOverview)await new Promise(resolve=>{f.releaseOverview=resolve;});
+   return structuredClone(overview);
+  }
   if(p.startsWith('/api/dm?')){f.dmReads=(f.dmReads||0)+1;return structuredClone(threads[new URL(p,location).searchParams.get('id')]);}
   if(p==='/api/dm/send')return new Promise((resolve,reject)=>f.writes.push({body:b,resolve,reject}));
   if(p.startsWith('/api/agents'))return{agents:[]};
   if(p.includes('/groups/invitations'))return[];
   if(p.startsWith('/api/typing/status'))return{send:false,scopes:[]};
+  if(p==='/api/act'&&b.do==='read'){f.acks.push(...b.ids);return {note:'Read'};}
   if(p==='/api/topic/organization/preview'){
    f.topicPosts.push({path:p,body:structuredClone(b)});
+   if(f.holdReview)await new Promise(resolve=>{f.releaseReview=resolve;});
    return {...b,operation:'one-message',token:'reviewed-topic',moves:[{lid:b.ids[0]}]};
   }
   if(p==='/api/topic/organization/apply'){
@@ -171,7 +180,7 @@ test('MEL-895 copies the full address from link and message actions',async()=>{
     await page.waitForFunction(()=>window.ready);
     await page.evaluate(()=>fixture.open('c'.repeat(64)));
     const full='https://example.invalid/full-path?input='+('a'.repeat(90)),second='https://second.example/another?ok=1';
-    await page.evaluate(([full,second])=>fixture.incoming('[Open short label]('+full+') and [Another link]('+second+') ||https://private.example||'),[full,second]);
+    await page.evaluate(([full,second])=>fixture.incoming('[Open short label]('+full+') and [Another link]('+second+') ||[Spoiler link](https://private.example)||'),[full,second]);
     if(skin==='zoom')await page.getByRole('button',{name:/Open short label/}).tap();
     const link=page.getByRole('link',{name:'Open short label',exact:true});
     const actions=page.getByRole('group',{name:'Link actions',exact:true});
@@ -194,6 +203,15 @@ test('MEL-895 copies the full address from link and message actions',async()=>{
     assert.equal(await fromMessage.count(),2,'only the two visible message URLs are copyable');
     await fromMessage.nth(1).tap();
     await page.waitForFunction(second=>fixture.copies[2]===second,second);
+    const spoiler=page.locator('.message-spoiler');
+    await spoiler.tap();
+    const hiddenLink=page.getByRole('link',{name:'Spoiler link',exact:true});
+    await hiddenLink.click({button:'right'});
+    const anchor=await hiddenLink.elementHandle();
+    const reads=await page.evaluate(()=>{const before=fixture.dmReads;fixture.incoming('Arrived while link actions were open');return before;});
+    await page.waitForFunction(n=>fixture.dmReads>n,reads);
+    assert(await anchor.evaluate(n=>n.isConnected),'a push retains the opened spoiler anchor');
+    assert(await actions.isVisible(),'a push leaves the revealed link actions open');
    }finally{await page.close();}
   }
  }finally{await browser.close();await new Promise(r=>server.close(r));}
@@ -212,6 +230,10 @@ test('MEL-910 moves one reviewed message and leaves it in place on refusal',asyn
     await page.evaluate(()=>{fixture.addTopic();fixture.open('c'.repeat(64));});
     if(skin==='zoom')await page.getByRole('button',{name:/Exact reaction target/}).tap();
     const row=page.locator(skin==='zoom'?'#zoom .zoom-message':'#timeline .msg.in').filter({hasText:'Exact reaction target'});
+    const retained=await row.elementHandle();
+    const reads=await page.evaluate(()=>{const before=fixture.dmReads;fixture.addTopic('8','Pushed destination');fixture.refresh();return before;});
+    await page.waitForFunction(n=>fixture.dmReads>n,reads);
+    assert(await retained.evaluate(n=>n.isConnected),'the original row survives the topic update');
     await row.locator('.msg-menu summary').focus();
     await page.keyboard.press('Enter');
     const action=row.getByRole('button',{name:'Move to topic…',exact:true});
@@ -219,8 +241,13 @@ test('MEL-910 moves one reviewed message and leaves it in place on refusal',asyn
     await action.tap();
     const destination=page.getByRole('combobox',{name:'Destination topic'});
     assert.match(await destination.textContent(),/A new topic/);
+    assert.match(await destination.textContent(),/Pushed destination/);
     await destination.selectOption({label:'Existing destination'});
+    await page.evaluate(()=>fixture.holdReview=true);
     await page.getByRole('button',{name:'Review move',exact:true}).tap();
+    await page.waitForFunction(()=>typeof fixture.releaseReview==='function');
+    assert(await destination.isDisabled(),'destination controls lock during review');
+    await destination.evaluate(n=>{n.value='main';fixture.releaseReview();});
     await page.getByText('Move one message to “Existing destination”?',{exact:true}).waitFor();
     await page.evaluate(()=>fixture.refuseMove=true);
     const apply=page.getByRole('button',{name:'Move message',exact:true});
@@ -233,6 +260,37 @@ test('MEL-910 moves one reviewed message and leaves it in place on refusal',asyn
     assert.equal(posts.length,3);
     assert.deepEqual(posts[0].body,{conv:'c'.repeat(64),ids:['1'.repeat(32)],topic:'7'.repeat(32)});
     assert.deepEqual(posts[1].body,posts[2].body,'retry uses the exact reviewed operation');
+   }finally{await page.close();}
+  }
+ }finally{await browser.close();await new Promise(r=>server.close(r));}
+});
+
+test('MEL-911 Android foreground restores the selected stored conversation before focus',async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ try{
+  for(const skin of ['classic','holonet','zoom']){
+   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+   page.setDefaultTimeout(5000);
+   try{
+    await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin+'&android=1');
+    await page.waitForFunction(()=>window.ready);
+    await page.evaluate(()=>fixture.open('c'.repeat(64)));
+    await page.getByText('Exact reaction target',{exact:true}).last().waitFor();
+    await page.evaluate(()=>{
+     document.hasFocus=()=>false;
+     fixture.visibility(false);
+     fixture.holdOverview=true;
+     fixture.incoming('Android foreground arrival');
+    });
+    await page.waitForFunction(()=>fixture.releaseOverview);
+    const start=Date.now();
+    await page.evaluate(()=>fixture.visibility(true));
+    await page.getByText('Android foreground arrival',{exact:true}).last().waitFor();
+    assert(Date.now()-start<1100,skin+' exceeded the local foreground bound');
+    const state=await page.evaluate(()=>({held:fixture.holdOverview,acknowledged:fixture.acks.includes('2'.repeat(32))}));
+    assert.deepEqual(state,{held:true,acknowledged:false});
+    await page.evaluate(()=>{fixture.holdOverview=false;fixture.releaseOverview();});
    }finally{await page.close();}
   }
  }finally{await browser.close();await new Promise(r=>server.close(r));}

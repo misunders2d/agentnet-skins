@@ -401,7 +401,17 @@ async function openUnreadRow(row) {
 const unreadRoot=el('section',{class:'unread-review'});$('review').append(unreadRoot);
 const unreadUI=unreadReview(unreadRoot,{api:(path,body)=>api(path,body,host),onChoose:openUnreadRow});
 cleanups.push(()=>{retireVisibleRead();retireViewMedia();retireSchedule();unreadUI.stop();contentSubscribers.clear();});
-if(typeof host.android?.onVisibility==='function')cleanups.push(host.android.onVisibility(visible=>{nativeVisible=visible;visibleRead?.watcher.evaluate();}));
+if(typeof host.android?.onVisibility==='function')cleanups.push(host.android.onVisibility(visible => {
+  const returned = visible && !nativeVisible;
+  nativeVisible = visible;
+  visibleRead?.watcher.evaluate();
+  if (returned && alive && state.overview) {
+    // Read the open stored chat as soon as Android returns. The overview
+    // and focus/read acknowledgement have their own lifecycles.
+    const catchup = state.thread ? loadThread(false) : state.dm ? loadDM(false) : refetch(false);
+    void catchup.catch(() => {});
+  }
+}));
 
 const asDate = (s) => new Date(typeof s === "number" && s < 1e11 ? s * 1000 : s);
 const time = (s) => asDate(s).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -4384,14 +4394,16 @@ async function copyMessageLink(url) {
 function messageMenu(m, conv, bubble, body = bubble) {
   if (m.deleted) return null;
   const items = messageCopyLinks(body, el, copyMessageLink);
-  const view = conv ? state.dmData : state.data;
-  const eligible = view && !m.event && !m.topic_event && !m.excerpt_pid &&
+  const eligible = view => view && !m.event && !m.topic_event && !m.excerpt_pid &&
     (conv ? view.id === conv && !view.frozen && (!view.role || view.role === "member") : !view.key?.pending);
-  if (eligible) items.push(el("button", {type:"button", onclick:event => {
+  if (eligible(conv ? state.dmData : state.data)) items.push(el("button", {type:"button", onclick:event => {
     event.currentTarget.closest("details").open = false;
+    const view = conv ? state.dmData : state.data;
+    if (!eligible(view)) return;
     const host = currentHost, visit = state.readVisit, gen = state.gen;
+    const thread = state.thread;
     const current = () => alive && currentHost === host && state.gen === gen && state.readVisit === visit &&
-      (conv ? state.dm === conv : state.thread === view.id) && $("dialog").open;
+      (conv ? state.dm === conv : state.thread === thread) && $("dialog").open;
     moveOneTopic({el, dialog, api:(path, body) => api(path, body, host), conv, view,
       message:{id:m.id, topic:m.topic, body:shownText(m)}, current, freshID:sendID(),
       moved:() => { announce("Message moved."); void refetch(false); }});

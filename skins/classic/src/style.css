@@ -883,6 +883,7 @@ button.reaction { cursor: pointer; }
 .an-outbox-chat { grid-area: chat; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .an-outbox-preview { grid-area: preview; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .an-outbox-status { grid-area: status; }
+.an-outbox-reason { grid-column: 1 / -1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .an-outbox-draft { grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr); grid-template-areas: "chat preview" "meta files"; }
 .an-outbox-meta { grid-area: meta; }
 .an-outbox-files { grid-area: files; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

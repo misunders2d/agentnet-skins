@@ -207,7 +207,7 @@ export function restoreMessageSpoilers(view, open) {
     for (const index of saved.indexes) {
       const control = controls[index];
       if (!control?.setSpoilerOpen) continue;
-      control.setSpoilerOpen(true);
+      if (control.getAttribute("aria-pressed") !== "true") control.setSpoilerOpen(true);
       if (index === saved.focused) {
         control.focus({ preventScroll: true });
         focused = true;

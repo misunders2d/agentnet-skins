@@ -48,12 +48,15 @@ export function moveOneTopic({ el, dialog, api, conv, view, message, current, mo
  more.addEventListener("click", load);
  select.addEventListener("change", () => { title.hidden = select.value !== "new"; });
  if (conv) addTopics((view.topics || []).filter(t => t.state === "active" && t.id !== message.topic));
- dialog({title:"Move to topic", body:[preview, el("label", {}, "Destination", select), title, more, status],
+ const controls = el("fieldset", {}, el("label", {}, "Destination", select), title, more);
+ dialog({title:"Move to topic", body:[preview, controls, status],
   focus:select, ok:"Review move", run:async () => {
    if (!current()) throw Error("This conversation changed. Open the move again.");
    const destination = select.value;
    const name = input.value.trim();
    if (destination === "new" && !name) throw Error("Enter a new topic name.");
+   const label = destination === "new" ? name : select.selectedOptions[0].textContent;
+   controls.disabled = true;
    status.textContent = "Checking move…";
    let review;
    try {
@@ -62,9 +65,8 @@ export function moveOneTopic({ el, dialog, api, conv, view, message, current, mo
      topic:destination === "new" ? freshID : destination === "main" ? "" : destination,
      ...(destination === "new" ? {new:true,title:name} : destination === "main" ? {main:true} : {}),
     });
-   } finally { status.textContent = ""; }
+   } finally { status.textContent = ""; controls.disabled = false; }
    if (!current() || !select.isConnected) return;
-   const label = destination === "new" ? name : select.selectedOptions[0].textContent;
    const progress = el("p", {role:"status", class:"hint"});
    dialog({title:"Review move", body:[el("p", {}, "Move one message to “" + label + "”?"), preview, progress],
     ok:"Move message", run:async () => {

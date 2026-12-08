@@ -907,7 +907,7 @@ button.reaction { cursor: pointer; }
 
 .body-markdown { white-space:normal; }
 .body-markdown p { white-space:pre-wrap; }
-.body-markdown > * + * { margin-top:.6em; }
+.body-markdown > * + *, [data-quote-root] > * + * { margin-top:.6em; }
 .body-markdown ul, .body-markdown ol { padding-left:1.5em; }
 .body-markdown ul { list-style:disc; }
 .body-markdown ol { list-style:decimal; }

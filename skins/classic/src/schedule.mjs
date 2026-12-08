@@ -1,4 +1,5 @@
 import { maskSpoilers } from './link-text.mjs';
+import { replyText, shownWithoutMarker } from './message-markdown.mjs';
 // Shared scheduled-message UI. Entries supply their existing draft/host binding;
 // this never invokes ordinary Send, switches workspaces or installs a timer.
 import {captureSchedule,clearScheduledDraft,localScheduleTime,scheduleDue,scheduleEdit,scheduleReason,scheduleRefused,scheduleSummary,submitSchedule} from './schedule-model.mjs';
@@ -227,7 +228,7 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
   function paintSlot(s){
     const box=node('section');box.setAttribute('aria-label','Unconfirmed schedule save');
     box.append(para(s.status==='saving'?'Saving schedule…':s.status==='refused'?'Save refused':s.status==='confirmed'?'Confirmed save for another skin':'Unconfirmed save'));
-    if(s.attempt)box.append(para(maskSpoilers(s.attempt.payload.body)),para(new Date(s.attempt.payload.due).toLocaleString()+' · '+s.attempt.payload.timezone));
+    if(s.attempt)box.append(para(maskSpoilers(shownWithoutMarker(s.attempt.payload.body))),para(new Date(s.attempt.payload.due).toLocaleString()+' · '+s.attempt.payload.timezone));
     for(const f of s.files)box.append(para(f.name+' · '+f.size+' bytes'));
     box.append(para(s.note||''));if(!s.durable)box.append(para('This unconfirmed save won’t be remembered if the page reloads. Keep AgentNet open until you resolve it.','status'));
     if(s.status==='confirmed')box.append(para('Reopen the creating skin to apply its confirmed draft clear. Your draft here is kept.'));
@@ -237,7 +238,7 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
       box.append(button('Forget…',()=>{forgetting=true;paint();},busy||s.status==='saving'));
     }
     if(found?.id===s.id&&!s.attempt){
-      box.append(para(maskSpoilers(found.body||'')),para(new Date(found.due).toLocaleString()+' · '+(states[found.state]||'Unavailable')));
+      box.append(para(maskSpoilers(shownWithoutMarker(found.body||''))),para(new Date(found.due).toLocaleString()+' · '+(states[found.state]||'Unavailable')));
       for(const f of found.files||[])box.append(para(f.name+' · '+f.size+' bytes'));
       box.append(para('Compare this saved state with your draft. Attachment names and sizes do not prove identical contents.'),button('Keep draft and finish review',()=>{ledger.forget(conv,s.id);found=null;void openList();},busy));
     }
@@ -248,7 +249,7 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
     const s=slot();if(s&&s.status!=='refused')return;
     if(!snapshot)return;
     const form=node('form'),why=eligibility();form.onsubmit=e=>{e.preventDefault();start();};
-    form.append(para(maskSpoilers(snapshot.body||'')||'Attachment message'));for(const f of snapshot.draft.files||[])form.append(para(f.name));
+    form.append(para(maskSpoilers(shownWithoutMarker(snapshot.body||''))||'Attachment message'));for(const f of snapshot.draft.files||[])form.append(para(f.name));
     form.append(timeFields('Send',due,v=>{due=v;}),para('Approved audience'),para(loading?'Verifying current audience…':audience?audienceText(audience,conv):'Audience unavailable'),para('This exact preview is saved as the audience ceiling. Membership and keys are checked again before sending.'));
     if(why)form.append(para(why,'alert'));
     form.append(button(s?'Save changed schedule':'Save schedule',start,busy||loading||!audience||!!why));content.append(form);
@@ -302,7 +303,7 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
   function compactRow(row){
     const article=node('article','',{className:'an-outbox-row'}),open=button('',()=>{selected=row;editing=false;notice='';paint();},busy);
     open.className+=' an-outbox-summary';open.setAttribute('aria-label','View scheduled message: '+chatText(row.conv));open.setAttribute('data-schedule-id',row.id);
-    open.append(node('time',new Date(row.due).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}),{className:'an-schedule-when',dateTime:row.due}),node('strong',chatText(row.conv),{className:'an-outbox-chat'}),node('span',maskSpoilers(row.body||'').slice(0,140)||'Attachment message',{className:'an-outbox-preview'}),node('span',states[row.state]||'Unavailable',{className:'hint an-outbox-status'}));
+    open.append(node('time',new Date(row.due).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}),{className:'an-schedule-when',dateTime:row.due}),node('strong',chatText(row.conv),{className:'an-outbox-chat'}),node('span',maskSpoilers(shownWithoutMarker(row.body||'')).slice(0,140)||'Attachment message',{className:'an-outbox-preview'}),node('span',states[row.state]||'Unavailable',{className:'hint an-outbox-status'}));
     if(row.state==='needs_review'){
       const reason=reviewReason(row);
       open.setAttribute('aria-description',reason);
@@ -311,13 +312,13 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
     article.append(open);
     if(selected?.id===row.id){
       const original=selected,detail=node('section','',{className:'an-schedule-detail'});detail.setAttribute('aria-label','Scheduled message details');
-      detail.append(para(maskSpoilers(original.body||'')||'Attachment message'),para(original.topic?topicText(original.topic,original.conv):'Main flow'),para(audienceText(original.audience||{},original.conv)));
+      detail.append(para(maskSpoilers(shownWithoutMarker(original.body||''))||'Attachment message'),para(original.topic?topicText(original.topic,original.conv):'Main flow'),para(audienceText(original.audience||{},original.conv)));
       for(const file of original.files||[])detail.append(para(file.name));
       if(original.timezone&&original.timezone!==zone())detail.append(para('Saved timezone: '+original.timezone));
       if(original.state==='needs_review')detail.append(para(reviewReason(original)));
       if(mutable(original)){
         if(editing)paintEdit(original,detail);
-        else detail.append(button('Edit schedule',()=>{editing=true;editBody=original.body;editTime=localScheduleTime(new Date(original.due));removeFiles=false;review=null;approved=undefined;paint();},busy),button('Send now',()=>void action(()=>host.api('/api/schedule/send_now',{id:original.id,rev:original.rev})),busy),button('Cancel schedule',()=>void action(()=>host.api('/api/schedule/cancel',{id:original.id,rev:original.rev})),busy));
+        else detail.append(button('Edit schedule',()=>{editing=true;editBody=replyText(original.body);editTime=localScheduleTime(new Date(original.due));removeFiles=false;review=null;approved=undefined;paint();},busy),button('Send now',()=>void action(()=>host.api('/api/schedule/send_now',{id:original.id,rev:original.rev})),busy),button('Cancel schedule',()=>void action(()=>host.api('/api/schedule/cancel',{id:original.id,rev:original.rev})),busy));
       }
       detail.append(button('Close details',()=>{selected=null;editing=false;review=null;approved=undefined;void refresh();},busy));article.append(detail);
     }
@@ -340,7 +341,7 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
     if(!loading&&!current.length)content.append(para('No scheduled messages pending here on this device.'));
     const renderRow=row=>{
       const article=node('article','',{className:'an-schedule-row'});article.setAttribute('aria-label','Scheduled message: '+(states[row.state]||'Unavailable'));
-      article.append(node('time',new Date(row.due).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}),{className:'an-schedule-when',dateTime:row.due}),node('p',maskSpoilers(row.body||'')||'Attachment message',{className:'an-schedule-preview'}),para(states[row.state]||'Unavailable'),para(row.topic?topicText(row.topic):'Main flow'));
+      article.append(node('time',new Date(row.due).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}),{className:'an-schedule-when',dateTime:row.due}),node('p',maskSpoilers(shownWithoutMarker(row.body||''))||'Attachment message',{className:'an-schedule-preview'}),para(states[row.state]||'Unavailable'),para(row.topic?topicText(row.topic):'Main flow'));
       for(const f of row.files||[])article.append(para(f.name));
       const recipients=node('details','',{className:'an-schedule-recipients'});recipients.append(node('summary','Recipients'),para(audienceText(row.audience||{},conv)));
       if(row.timezone&&row.timezone!==zone())recipients.append(para('Saved timezone: '+row.timezone));
@@ -349,7 +350,7 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
       if(row.state==='dispatching')article.append(para('Preparing to send. Delivery is confirmed separately.'));
       if(mutable(row)){
         if(selected?.id===row.id)paintEdit(selected,article);
-        else article.append(button('Edit schedule',()=>{selected=row;editBody=row.body;editTime=localScheduleTime(new Date(row.due));removeFiles=false;review=null;approved=undefined;notice='';paint();},busy),button('Send now',()=>void action(()=>host.api('/api/schedule/send_now',{id:row.id,rev:row.rev})),busy),button('Cancel schedule',()=>void action(()=>host.api('/api/schedule/cancel',{id:row.id,rev:row.rev})),busy));
+        else article.append(button('Edit schedule',()=>{selected=row;editBody=replyText(row.body);editTime=localScheduleTime(new Date(row.due));removeFiles=false;review=null;approved=undefined;notice='';paint();},busy),button('Send now',()=>void action(()=>host.api('/api/schedule/send_now',{id:row.id,rev:row.rev})),busy),button('Cancel schedule',()=>void action(()=>host.api('/api/schedule/cancel',{id:row.id,rev:row.rev})),busy));
       }
       return article;
     };

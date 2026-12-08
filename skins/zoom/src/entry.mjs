@@ -12,7 +12,7 @@ import {collectiveOptions, parseCollective, collectiveHref} from './collective-m
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
 import { connectMessageFiles, messageContext, messageFileSlot, placeChoices, placeMessageRows } from "./choices.mjs";
-import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, restoreMessageSpoilers } from "./message-markdown.mjs";
+import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { avatarPicture, openPictureEditor, pastePictures } from "./pictures.mjs";
 import { moveOneTopic, topicControls } from './topics.mjs';
@@ -223,7 +223,7 @@ const pendingChanged = () => { if (alive) { syncComposer(); if (state.overview) 
 const pendingAccepted = ({key, text, files, reply, answering}) => {
   if (!alive || state.draftKey !== key) return;
   if ($('body').value === text) { $('body').value = ''; grow(); state.typedFor = null; state.mentions = []; state.mentionText = ''; }
-  if (reply && state.dmReply?.id === reply.id) setDMReply(null);
+  if (reply && state.dmReply?.id === reply.id && samePickedQuote(state.dmReply.fragment,reply.fragment)) setDMReply(null);
   if (answering && state.answering?.id === answering.id) setAnswering(null);
   dropFiles(files); keepDraft();
 };
@@ -363,7 +363,7 @@ function videoFileSlot(m,file,index,openable) {
 }
 function scheduleDraft(conv) {
  const active=state.dm===conv,raw=active?null:state.drafts['dm:'+conv]||{};
- return {text:active?$('body').value:raw.text||'',files:active?state.files:raw.files||[],topic:topicSelections[conv]||undefined,newTopic:!!topicFresh[conv],replyTo:active?state.dmReply?.id:raw.reply?.id,agent:active?state.dmAgent:raw.agent};
+ return {text:active?$('body').value:raw.text||'',files:active?state.files:raw.files||[],topic:topicSelections[conv]||undefined,newTopic:!!topicFresh[conv],replyTo:active?state.dmReply?.id:raw.reply?.id,fragment:active?state.dmReply?.fragment:raw.reply?.fragment,agent:active?state.dmAgent:raw.agent};
 }
 function applyScheduleDraft(conv,next) {
  if(state.dm!==conv){const key='dm:'+conv,old=state.drafts[key]||{};state.drafts[key]={...old,text:next.text,files:next.files,reply:next.replyTo?old.reply:null};return;}
@@ -377,7 +377,7 @@ function syncScheduleControls(parent) {
  if(!state.scheduleReady)return;
  if(!scheduleUI){
   const host=currentHost,epoch=scheduleEpoch; scheduleContainer=el('div',{class:'schedule-controls'});(parent||$('composer')).append(scheduleContainer);
-  scheduleUI=mountSchedule({...outboxOptions(),root:scheduleContainer,host,owner:skinKey,topicText:id=>(state.dmData?.topics||[]).find(t=>t.id===id)?.title||'Named topic',context:()=>{const t=state.dmData,conv=state.readVisit?.kind==='dm'&&state.readVisit.id===state.dm?state.dm:'',d=scheduleDraft(conv);return {supported:state.overview?.schedules===true,conv,ordinary:!!t&&!!conv&&!state.dmAgent&&!selectedAgentPIDs().length&&!state.answering&&kindValue()==='message',frozen:!!t?.frozen,visitor:!!t&&dmVisitor(t),newTopic:!!d.newTopic,missing:!!d.topic&&!(t?.topics||[]).some(x=>x.id===d.topic)||!!d.replyTo&&!(t?.messages||[]).some(x=>x.id===d.replyTo),followup:false,fileReason:state.files.length?overLimit(state.files):''};},capture:conv=>{const draft=scheduleDraft(conv);return {body:encodeMentions(draft.text,validMentions(state.mentions,draft.text)),draft};},getDraft:scheduleDraft,setDraft:applyScheduleDraft,subscribe:fn=>{contentSubscribers.add(fn);return()=>contentSubscribers.delete(fn);},isCurrent:()=>alive&&host===currentHost&&epoch===scheduleEpoch,onBlockingChange:value=>{state.scheduleBlocking=value;}});
+  scheduleUI=mountSchedule({...outboxOptions(),root:scheduleContainer,host,owner:skinKey,topicText:id=>(state.dmData?.topics||[]).find(t=>t.id===id)?.title||'Named topic',context:()=>{const t=state.dmData,conv=state.readVisit?.kind==='dm'&&state.readVisit.id===state.dm?state.dm:'',d=scheduleDraft(conv);return {supported:state.overview?.schedules===true,conv,ordinary:!!t&&!!conv&&!state.dmAgent&&!selectedAgentPIDs().length&&!state.answering&&kindValue()==='message',frozen:!!t?.frozen,visitor:!!t&&dmVisitor(t),newTopic:!!d.newTopic,missing:!!d.topic&&!(t?.topics||[]).some(x=>x.id===d.topic)||!!d.replyTo&&!(t?.messages||[]).some(x=>x.id===d.replyTo),followup:false,fileReason:state.files.length?overLimit(state.files):''};},capture:conv=>{const draft=scheduleDraft(conv);return {body:quotedBody(draft.fragment,encodeMentions(draft.text,validMentions(state.mentions,draft.text))),draft};},getDraft:scheduleDraft,setDraft:applyScheduleDraft,subscribe:fn=>{contentSubscribers.add(fn);return()=>contentSubscribers.delete(fn);},isCurrent:()=>alive&&host===currentHost&&epoch===scheduleEpoch,onBlockingChange:value=>{state.scheduleBlocking=value;}});
  }else if(parent&&!parent.contains(scheduleContainer))parent.append(scheduleContainer);
  scheduleUI.update();
 }
@@ -2912,12 +2912,20 @@ function dmReplyParent(m, t, ref = m.quote) {
 function sentWhen(m) {
   return msgStamp(m.sent_at || m.at);
 }
+function pickedQuote(m,t) {
+ const fragment = parseQuote(shownText(m));
+ if (!t || !fragment || !m.quote) return null;
+ const parent = dmReplyParent(m,t);
+ return parent && !parent.deleted && (fragment.to === parent.id || fragment.to === parent.lid) &&
+   quoteMatches(fragment,quoteLeaves(shownText(parent),parseCollective)) ? fragment : null;
+}
 function messageReference(m,t) {
  const output=["answer","result"].includes(m.kind)||m.status==="progress"||m.verified_agent&&m.kind==="message",ref=m.quote||output&&m.reply_to;
  if(!ref)return null;const parent=dmReplyParent(m,t,ref),previous=(t.messages||[]).slice(0,(t.messages||[]).indexOf(m)).filter(x=>!x.event).at(-1);
  if(output&&!m.quote&&parent===previous)return null;
- const line=parent?parent.deleted?"Message deleted":firstLine(shownText(parent),90):"a message not shown here";
- return el("button",{type:"button",class:"replyref",onclick:()=>parent&&Zoom.go(3,{msg:parent.id})},(m.quote?"Reply to: ":m.kind==="message"?"↳ update on ":"↳ answer to ")+line);
+ const fragment=pickedQuote(m,t);
+ const line=parent?parent.deleted?"Message deleted":firstLine(replyText(shownText(parent)),90):"a message not shown here";
+ return el("button",{type:"button",class:"replyref",onclick:()=>parent&&Zoom.go(3,{msg:parent.id})},fragment ? formattedNodes(fragment.text) : (m.quote?"Reply to: ":m.kind==="message"?"↳ update on ":"↳ answer to ")+line);
 }
 function guestUpdateTargets(g,t) {
   const all = [g.host, t.peer, ...(t.members || []), state.overview.person].filter(Boolean);
@@ -3313,7 +3321,7 @@ function mentionNodes(text, t = state.dmData) {
 }
 function formattedNodes(text, compact = false) {
   return messageMarkdown(text, { el, compact,
-    mention: raw => compact ? [mentionPlain(raw)] : mentionNodes(raw, state.dm ? state.dmData : null) });
+    mention: raw => compact ? [mentionPlain(raw)] : [el("span",{"data-quote-atom":""},mentionNodes(raw, state.dm ? state.dmData : null))] });
 }
 // decodeMentions gives text as it is edited (@Name) and its exact mentions.
 function decodeMentions(text) {
@@ -3766,7 +3774,7 @@ function startSend(key, text, files, reply, answering, t, kind, retry, id, topic
   // A retry for another conversation/topic must not move the current reader.
   if (alive && state.draftKey === key && Zoom.level === 2 && (!state.dm || (topicSelections[state.dm] || "") === topic)) Zoom.revealEnd = true;
   sends.begin(key, { id, ...(state.dm ? { lid: id, origin: "ui", send_group: group, send_group_author: state.overview?.me?.fingerprint, pid: addressedPID || "" } : { author: {label: "You", about: ""}, to: t.peer }),
-    topic, _topicRoot: topicRoot, dir: "out", from: state.overview?.me?.address || "", body: text, kind, at: new Date().toISOString(), reply_to: reply?.id || answering?.id || "", quote: reply?.id || "",
+    topic, _topicRoot: topicRoot, dir: "out", from: state.overview?.me?.address || "", body: quotedBody(reply?.fragment,text), kind, at: new Date().toISOString(), reply_to: reply?.id || answering?.id || "", quote: reply?.id || "",
     attachments: files.map(f => ({name:f.name,size:f.size,openable:false})), files: files.map(f => ({name:f.name,size:f.size,openable:false})) }, retry);
   if (alive && state.draftKey === key) {
     if ($("body").value === text) { $("body").value = ""; grow(); state.typedFor = null; state.mentions = []; state.mentionText = ""; }
@@ -3782,12 +3790,12 @@ function failSend(id, key, ws, text, files, reply, answering, reason, mentions, 
   if (!sends.fail(id, reason)) return; // a pushed durable message already merged
   if (!alive) return; // the current renderer owns drafts; this failed turn keeps its Retry
   const here = alive && wsNow() === ws && state.draftKey === key;
-  const d = here ? {text: $("body").value, files: state.files, agent: state.dm ? state.dmAgent : null} : draftsOf(ws)[key] || {text:"",files:[]};
+  const d = here ? {text: $("body").value, files: state.files, agent: state.dm ? state.dmAgent : null, reply:state.dmReply} : draftsOf(ws)[key] || {text:"",files:[]};
   // Restore only into an empty draft still aimed where this send was: a newer chosen
   // assistant keeps its target even with no text, and an assistant that can no longer
   // be asked is not replaced by the conversation. Otherwise this turn keeps its Retry.
   const newerTarget = !!d.agent && d.agent !== agent, eligible = !agent || !here || !!agentOf(agent)?.can_ask;
-  const restore = !followup && !d.text && !(d.files || []).length && !newerTarget && eligible;
+  const restore = !followup && !d.text && !(d.files || []).length && !d.reply && !newerTarget && eligible;
   if (restore) {
     if (here) {
       $("body").value = text; state.mentions = mentions || []; state.mentionText = text; grow();
@@ -3817,7 +3825,7 @@ async function sendDM(retry) {
       const key=state.draftKey, topic=topicFresh[t.id]?sendID():topicSelections[t.id] || "", kind=kindValue()==="task"?"task":"question";
       const receiverSelection=state.replyReceiver && {...state.replyReceiver}, nativeReceiver=!!state.overview?.reply_receivers, nativeSessions=!!state.overview?.reply_sessions, receiverContext=receiverCapture();
       const group=sendID();
-      const plans=agents.map((agent,index)=>({id:sendID(),key,text,reply:null,agent,files:files.map(f=>({...f,staged:index===0?f.staged:"",url:null})),kind,t,topic,mentions,receiverSelection,nativeReceiver,nativeSessions,receiverContext,fanout:true,group,followup:selectedComposerFollowup(agent),host:currentHost,ws:wsNow(),me:state.overview?.me}));
+      const plans=agents.map((agent,index)=>({id:sendID(),key,text,reply:state.dmReply?.fragment?state.dmReply:null,agent,files:files.map(f=>({...f,staged:index===0?f.staged:"",url:null})),kind,t,topic,mentions,receiverSelection,nativeReceiver,nativeSessions,receiverContext,fanout:true,group,followup:selectedComposerFollowup(agent),host:currentHost,ws:wsNow(),me:state.overview?.me}));
       if (topicFresh[t.id]) {topicSelections[t.id]=topic;topicFresh[t.id]=false;}
       $("body").value="";state.mentions=[];state.mentionText="";state.dmAgent=null;state.typedFor=null;
       state.files=state.files.filter(f=>!files.includes(f));grow();renderPending();keepDraft();syncComposer();
@@ -3834,7 +3842,7 @@ async function sendDM(retry) {
   const followup=retry?retry.followup:agent?selectedComposerFollowup(agent):undefined;
   const requestKind=followup?.kind||kind;
   if (!retry) trackMentions();
-  const signed = encodeMentions(text, mentions); // each exact person mention as its reference; the rest as typed
+  const signed = quotedBody(reply?.fragment, encodeMentions(text, mentions)); // each exact person mention as its reference; the rest as typed
   if (!retry && askGone()) { kindHint(); return; } // never sent to the person instead
   const elsewhere = retry ? "" : boundElsewhere();
   if (elsewhere) { $("compose-error").textContent = elsewhere; return; }
@@ -3857,8 +3865,8 @@ async function sendDM(retry) {
     const receiver = followup || humanAsk || localJob ? null : await prepareReplyReceiverSelection(receiverSelection, host, ws, nativeReceiver, nativeSessions, receiverContext);
     const ids = await preparedFiles(files, host); // a failure here keeps what was handed over, for the retry
     try {
-      if(followup){const result=await api("/api/request/followup",{id,conv:t.id,ref:followup.ref,attempt:followup.attempt,body:signed,files:ids},host);r={id,lid:id,state:"queued",detail:result.note};}
-      else r = agent ? await api("/api/dm/agent/ask", { id, send_group: group, pid: agent, kind,topic, body: signed, files: ids, ...(receiver ? { reply_receiver: receiver } : {}) }, host)
+      if(followup){const result=await api("/api/request/followup",{id,conv:t.id,ref:followup.ref,attempt:followup.attempt,body:signed,...(reply?.fragment?{quote:reply.id}:{}),files:ids},host);r={id,lid:id,state:"queued",detail:result.note};}
+      else r = agent ? await api("/api/dm/agent/ask", { id, send_group: group, pid: agent, kind,topic, body: signed, ...(reply?.fragment?{reply_to:reply.id}:{}), files: ids, ...(receiver ? { reply_receiver: receiver } : {}) }, host)
         : await api("/api/dm/send", { id, conv: t.id, topic,...(dmHumanGuest(t) ? { pid: guestAuthor(t).pid } : {}), body: signed, reply_to: reply ? reply.id : "", quote:reply?.id||"", files: ids, ...(receiver ? { reply_receiver: receiver } : {}) }, host);
     } finally { sentStaged(files); }
     announce(followup ? r.detail : r.state === "receiver_waiting" ? r.detail || "Waiting for the selected reply host to accept this exact request." : r.state === "waiting" ? "Kept here, not sent yet: " + (r.detail || "they cannot read conversations now.")
@@ -4411,11 +4419,42 @@ function messageMenu(m, conv, bubble, body = bubble) {
   if(canMarkPersonal(m,conv))for(const [label,fromHere] of [["Mark unread",false],["Mark unread from here",true]])items.push(el("button",{type:"button",onclick:e=>{e.currentTarget.closest("details").open=false;void markPersonalUnread(m,conv,fromHere);}},label));
   if (canDo(m, "edit")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; editInPlace(m, conv, bubble); } }, "Edit"));
   if (canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
+  const quoteRoot = body?.querySelector("[data-quote-root]");
+  let fragment;
+  const canQuote = () => alive && !!conv && state.dmData?.id === conv && !state.dmData.frozen &&
+    !m.event && !m.excerpt_pid && !dmVisitor() && (!dmHumanGuest(state.dmData) || guestAuthor(state.dmData));
+  const quoteReply = !!quoteRoot && canQuote() &&
+    el("button", {type:"button", hidden:true, onclick:async event => {
+      if (!fragment || !canQuote()) return;
+      const picked = {...fragment,to:m.lid || m.id};
+      event.currentTarget.closest("details").open = false;
+      await Zoom.go(2,{});
+      if (!canQuote()) return;
+      replyTo(m,picked);
+      dmWriteDialog(state.dmData);
+    }}, "Quote");
+  if (quoteReply) items.push(quoteReply);
   if (!items.length) return null;
   // A hold opens this menu on a phone instead of the browser's own, so it offers Copy text, as Comic's sheet does.
-  const text = decodeMentions(shownText(m)).text;
+  const text = decodeMentions(replyText(shownText(m))).text;
   if (text) items.unshift(el("button", { type: "button", onclick: async (e) => { e.currentTarget.closest("details").open = false; try { if (currentHost.android?.copyText) await currentHost.android.copyText(text); else await navigator.clipboard.writeText(text); announce("Text copied."); } catch { announce("Could not copy the text."); } } }, "Copy text"));
-  return el("details", { class: "msg-menu", "data-keep": "message-actions:" + (conv || state.thread) + ":" + m.id }, el("summary", { "aria-label": "Message actions", title: "Message actions" }, "⋯"), el("div", { class: "menu-items" }, items));
+  const details = el("details", { class: "msg-menu", "data-keep": "message-actions:" + (conv || state.thread) + ":" + m.id }, el("summary", { "aria-label": "Message actions", title: "Message actions" }, "⋯"), el("div", { class: "menu-items" }, items));
+  if (quoteReply) {
+    const capture = () => {
+      fragment = selectedQuote(quoteRoot, shownText(m),parseCollective);
+      quoteReply.hidden = !fragment;
+    };
+    const summary = details.querySelector("summary");
+    summary.addEventListener("pointerdown",capture);
+    summary.addEventListener("keydown",capture);
+    details.addEventListener("toggle",() => {
+      if (details.open && !fragment) capture();
+      if (!details.open) { fragment = null; quoteReply.hidden = true; }
+    });
+    bubble.addEventListener("contextmenu",capture);
+    bubble.addEventListener("touchstart",capture,{passive:true});
+  }
+  return details;
 }
 
 // editInPlace replaces the bubble's text with a box: Save sends a revision,
@@ -4428,7 +4467,7 @@ function editInPlace(m, conv, bubble) {
   box.originalBody = p;
   box.messageSelector = bubble.matches("[data-mid]") ? '[data-mid="' + CSS.escape(m.id) + '"]' : "#m-" + CSS.escape(m.id);
   const ta = el("textarea", { rows: "3", "aria-label": "New text" });
-  const decoded = decodeMentions(shownText(m)); // edited as @Name; each untouched mention keeps its exact reference
+  const decoded = decodeMentions(replyText(shownText(m))); // edited as @Name; each untouched mention keeps its exact reference
   let spans = decoded.spans, edited = decoded.text;
   ta.value = decoded.text;
   const err = el("p", { class: "error", role: "alert" });
@@ -4451,7 +4490,7 @@ function editInPlace(m, conv, bubble) {
         save.disabled = true;
         err.textContent = "";
         announce("Saving edit…");
-        void control("edit", { ...controlRef(m, conv), text }, error => {
+        void control("edit", { ...controlRef(m, conv), text:withQuoteOf(shownText(m),text) }, error => {
           save.disabled = false;
           if (error) { err.textContent = error.message; return; }
           if (box.isConnected) cancel();
@@ -4498,7 +4537,9 @@ function messageBody(m) {
   const target = (m.kind === "question" || m.kind === "task") && m.pid ? agentOf(m.pid) : null;
   const recipient = (m.kind === "question" || m.kind === "task") && m.pid && el("span", {class:"addressed-agent", "data-agent-recipient":"", title:m.pid}, "To @" + (target ? agentName(target) : "agent") + "\n");
   if (confirmedTask(m)) return approvalBody(m, recipient);
-  return el("div", { class: "body body-markdown" }, recipient, formattedNodes(shownText(m)), m.edited && el("span", { class: "edited", title: "Revision " + (m.revision || "") }, " · edited"), editOutcome(m));
+  const marked = parseQuote(shownText(m));
+  const verified = marked && pickedQuote(m,state.dm ? state.dmData : state.data);
+  return el("div", { class: "body body-markdown" }, recipient, marked && !verified && formattedNodes(marked.quoted), el("div",{"data-quote-root":""},formattedNodes(marked ? marked.rest : shownText(m))), m.edited && el("span", { class: "edited", title: "Revision " + (m.revision || "") }, " · edited"), editOutcome(m));
 }
 
 // Only the signed projection's bound confirmation is compact, never matching text.
@@ -4512,7 +4553,7 @@ function approvalBody(m, recipient = null) {
     el("p", {"data-proposal-provenance":""}, (m.proposal.edited ? (m.dir === "out" ? "You edited and sent this task" : "Edited and sent this task") : (m.dir === "out" ? "You approved this task" : "Approved this task")) + " · suggested by " + (target ? agentName(target) : "the agent")),
     original && el("button", {type:"button",class:"text-btn",onclick:()=>flash(original.id)}, "View proposal"),
     el("details", {"data-approved-task-text":""}, el("summary", {}, "Approved task text"),
-      el("p", {}, collapsedText(m.body)),
+      el("p", {}, collapsedText(shownWithoutMarker(m.body))),
       m.edited && el("p", {}, "Edited message: ", collapsedText(shownText(m)))));
 }
 
@@ -4521,8 +4562,8 @@ function approvalBody(m, recipient = null) {
 // never shown in the tombstone).
 function controlDetails(m) {
   const rows = [];
-  if (m.edited && !m.deleted) rows.push(el("dt", {}, "Original text"), el("dd", {}, collapsedText(m.body)));
-  if (m.deleted && (m.kind === "question" || m.kind === "task")) rows.push(el("dt", {}, "What was sent to their agent"), el("dd", {}, collapsedText(m.body)));
+  if (m.edited && !m.deleted) rows.push(el("dt", {}, "Original text"), el("dd", {}, collapsedText(shownWithoutMarker(m.body))));
+  if (m.deleted && (m.kind === "question" || m.kind === "task")) rows.push(el("dt", {}, "What was sent to their agent"), el("dd", {}, collapsedText(shownWithoutMarker(m.body))));
   if (m.revision) rows.push(el("dt", {}, "Revision"), el("dd", { class: "mono" }, String(m.revision)));
   return rows;
 }
@@ -4873,7 +4914,7 @@ function decide(a, m, t) {
   }
   if (a === "do_it") return act({ do: a, id: m.id }).then(() => refetch(false)).catch(e => announce(e.message));
   if (a === "reply") return writeDialog(t, m);
-  const quote = el("div", { class: "quote" }, collapsedText(m.body));
+  const quote = el("div", { class: "quote" }, collapsedText(shownWithoutMarker(m.body)));
   const from = el("dl", {}, el("dt", {}, "From"), el("dd", {}, m.from));
   const runs = m.target && m.target.agent_id
     ? namedAgentOn(m.target.agent_id, m.target.address) + ", using its local configuration on that computer."
@@ -5427,25 +5468,26 @@ function boundElsewhere() {
 // replyTo is the person's Reply on m. As in Comic it answers in m's topic (an
 // armed New topic yields), and the text typed so far now belongs to the target
 // the composer shows, like a choice in the mention list.
-function replyTo(m) {
+function replyTo(m, fragment) {
   if (state.dm && topicFresh[state.dm]) {
     topicFresh[state.dm] = false;
     if ((m.topic || "") !== (topicSelections[state.dm] || "")) { topicSelections[state.dm] = m.topic || ""; selectReadTopic(); renderDMBody(false); }
     topicUI.repaint();
   }
-  setDMReply(m);
+  setDMReply(m, false, fragment);
   retargetDraft();
+  keepDraft();
 }
 // cancelReply is the composer's Cancel: the text goes to the conversation again.
 function cancelReply() { setAnswering(null); setDMReply(null); setDMAgent(null); retargetDraft(); }
 
 // setDMReply chooses the message of the open DM a new message replies to
 // (or none). It is part of that DM's draft and never crosses to another.
-function setDMReply(m, plain = false) {
+function setDMReply(m, plain = false, fragment = m?.fragment) {
   if (m && (dmVisitor() || m.excerpt_pid)) return;
   if (state.dmReplyAgent && state.dmAgent === state.dmReplyAgent && m?.id !== state.dmReply?.id) { state.dmAgent = null; if (humanGroup()) refreshTyping(); } // it came only from the earlier Reply
   state.dmReplyAgent = null;
-  state.dmReply = m ? { id: m.id, body: shownText(m) } : null;
+  state.dmReply = m ? { id: m.id, body: shownText(m), fragment } : null;
   state.dmPlainReply = !!m && plain;
   if (m && state.dmAgent && !composerReplyFollowup(state.dmData,state.dmAgent,topicSelections[state.dm]||"",state.overview?.me,m.id)) setDMAgent(null);
   // A Reply on an agent's answer or clarification continues that exact
@@ -5460,7 +5502,7 @@ function setDMReply(m, plain = false) {
   $("replying").hidden = !m;
   if (m) {
     $("replying-label").textContent = "Replying to";
-    $("replying-text").textContent = firstLine(shownText(m), 70);
+    fill($("replying-text"), fragment ? formattedNodes(fragment.text,true) : firstLine(replyText(shownText(m)), 70));
   }
   renderTarget();
 }
@@ -5469,7 +5511,7 @@ function setAnswering(m) {
   state.answering = m;
   $("replying").hidden = !m;
   $("replying-label").textContent = "Answering";
-  if (m) $("replying-text").textContent = (kindTag[m.kind] || "message").toLowerCase() + ": " + firstLine(shownText(m), 70);
+  if (m) $("replying-text").textContent = (kindTag[m.kind] || "message").toLowerCase() + ": " + firstLine(replyText(shownText(m)), 70);
   syncComposer();
   kindHint();
 }
@@ -5506,7 +5548,7 @@ function restoreDraft(key, t) {
   setAnswering(m || null);
   // A DM's reply target comes back only if that message is in this DM.
   const r = state.dm && d && d.reply && t.messages.find((x) => x.id === d.reply.id);
-  setDMReply(r || null, !!(d && d.plain_reply));
+  setDMReply(r || null, !!(d && d.plain_reply), d?.reply?.fragment);
   // An agent target comes back as it was, even when that agent cannot be
   // asked any more: the person, not a dismissal, moves the text elsewhere.
   // Reload snapshots retain exact mention refs even when the old single-
@@ -5858,7 +5900,7 @@ function keepForReload() {
   keepDraft();
   const drafts = {};
   for (const [k, d] of Object.entries(state.drafts)) {
-    drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? d.answering.id : null, reply: d.reply ? d.reply.id : null, ...(d.reply && d.plain_reply ? { plain_reply: true } : {}), mentions: (d.mentions || []).map(({ start, name, ref }) => ({ start, name, ref })), reply_receiver: d.reply_receiver || null, ...(d.reply_receiver_host ? { reply_receiver_host: d.reply_receiver_host } : {}) };
+    drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? d.answering.id : null, reply: d.reply ? d.reply.id : null, ...(d.reply?.fragment ? { fragment: d.reply.fragment } : {}), ...(d.reply && d.plain_reply ? { plain_reply: true } : {}), mentions: (d.mentions || []).map(({ start, name, ref }) => ({ start, name, ref })), reply_receiver: d.reply_receiver || null, ...(d.reply_receiver_host ? { reply_receiver_host: d.reply_receiver_host } : {}) };
   }
   const fields = {};
   if (state.dialogRestore && $("dialog").open) {
@@ -5886,7 +5928,7 @@ async function restoreAfterReload() {
     try { await switchWorkspace(keep.workspace); } catch (e) { return false; }
   }
   for (const [k, d] of Object.entries(keep.drafts || {})) {
-    state.drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? { id: d.answering } : null, reply: d.reply ? { id: d.reply } : null, plain_reply: !!d.plain_reply, mentions: d.mentions || [], reply_receiver: d.reply_receiver || null };
+    state.drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? { id: d.answering } : null, reply: d.reply ? { id: d.reply, fragment: d.fragment } : null, plain_reply: !!d.plain_reply, mentions: d.mentions || [], reply_receiver: d.reply_receiver || null };
   }
   if (keep.thread) await openThread(keep.thread,undefined,undefined,false);
   else if (keep.dm) await openDM(keep.dm,undefined,false);
@@ -6622,7 +6664,7 @@ function dmWriteDialog(d) {
   const mentions = el("div", {id:"write-mentions",hidden:true});
   const targets = el("div", {id:"write-agent-target"});
   const canFiles = filesAllowed();
-  const quote = state.dmReply && el("div", { class: "quote" }, "Replying to: " + firstLine(state.dmReply.body, 80) + " ",
+  const quote = state.dmReply && el("div", { class: "quote" }, "Replying to: ", state.dmReply.fragment ? formattedNodes(state.dmReply.fragment.text,true) : firstLine(replyText(state.dmReply.body),80), " ",
     el("button", { type: "button", class: "text-btn", "aria-label": "Do not reply to that message", onclick: () => { setDMReply(null); quote.remove(); retargetDraft(); } }, "×"));
   dialog({
     title: (topicFresh[d.id] ? "New topic with " : "Write to ") + (humanGroup(d) ? d.title : d.peer.label),
@@ -7066,7 +7108,7 @@ const Zoom = {
       selectedModelReports(),
       $("compose-error").textContent && el("p",{class:"error",role:"alert"},$("compose-error").textContent),
       el("ol", { class: "mini-chat" }, withDays(groupedSends(messages), ({m, compact: groupPart}) => {
-        if (m._local) return el("li", {class:"mc mine",id:"m-"+m.id}, el("div", {class:"mc-stack"}, el("div",{class:"mc-bubble"},m.pid && el("span",{class:"mc-who","data-agent-recipient":"",title:m.pid},"To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")),!groupPart && el("span",{class:"mc-text"},collapsedText(m.body)), el("span",{class:"mc-files"},(m.attachments || m.files || []).map(f=>f.name).join(", "))),el("p",{class:"narr",role:"status"},m.state_text), m._failed && el("button",{type:"button",onclick:m._retry},"Retry")));
+        if (m._local) return el("li", {class:"mc mine",id:"m-"+m.id}, el("div", {class:"mc-stack"}, el("div",{class:"mc-bubble"},m.pid && el("span",{class:"mc-who","data-agent-recipient":"",title:m.pid},"To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")),!groupPart && el("span",{class:"mc-text"},collapsedText(shownWithoutMarker(m.body))), el("span",{class:"mc-files"},(m.attachments || m.files || []).map(f=>f.name).join(", "))),el("p",{class:"narr",role:"status"},m.state_text), m._failed && el("button",{type:"button",onclick:m._retry},"Retry")));
         if (m.event) return el("li", { class: "event-line" }, el("span", {}, m.event), el("time", { datetime: m.sent_at || m.at, title: fullStamp(m.sent_at || m.at) }, sentWhen(m)));
         const mine = m.dir === "out";
         const to = m.target && m.target.agent_id ? namedAgentLabel(m.target.agent_id, m.target.address, undefined, whoseAgent(m.pid && agentOf(m.pid))) : m.to && agentOf(m.pid) ? agentName(agentOf(m.pid)) : "";
@@ -7145,7 +7187,7 @@ const Zoom = {
       ownModelReport(t.peer,state.deviceAgentID||""),
       $("compose-error").textContent && el("p",{class:"error",role:"alert"},$("compose-error").textContent),
       el("ol", { class: "mini-chat" }, withDays(t.messages, (m) => {
-        if (m._local) return el("li", {class:"mc mine",id:"m-"+m.id}, el("div", {class:"mc-stack"}, el("div",{class:"mc-bubble"},el("span",{class:"mc-text"},[collapsedText(m.body),...(m.attachments || m.files || []).map(f=>f.name)].filter(Boolean).join("\n"))),el("p",{class:"narr",role:"status"},m.state_text), m._failed && el("button",{type:"button",onclick:m._retry},"Retry")));
+        if (m._local) return el("li", {class:"mc mine",id:"m-"+m.id}, el("div", {class:"mc-stack"}, el("div",{class:"mc-bubble"},el("span",{class:"mc-text"},[collapsedText(shownWithoutMarker(m.body)),...(m.attachments || m.files || []).map(f=>f.name)].filter(Boolean).join("\n"))),el("p",{class:"narr",role:"status"},m.state_text), m._failed && el("button",{type:"button",onclick:m._retry},"Retry")));
         const mine = m.dir === "out";
         const compact = !m.deleted && confirmedTask(m);
         const bubble = el(compact ? "div" : "button", { ...(compact ? {} : {type:"button"}), class: compact ? "mc-bubble compact-approval-bubble" : "mc-bubble" },

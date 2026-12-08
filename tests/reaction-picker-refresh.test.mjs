@@ -28,6 +28,11 @@ f.incoming=body=>{
  rows.push({...rows[0],id,lid:id,body,at:'2026-10-28T10:01:00Z'});
  f.refresh();
 };
+f.addReply=(body,quote)=>{
+ const rows=threads[source].messages,id=(rows.length+1).toString(16).repeat(32);
+ rows.push({...rows[0],id,lid:id,body,quote,at:'2026-10-28T10:01:00Z'});
+ f.refresh();
+};
 f.addVideo=()=>{threads[source].messages[0].attachments=[{name:'fixture.mp4',size:1000,openable:true}];};
 f.addTopic=(id='7',title='Existing destination')=>{threads[source].topics.push({id:id.repeat(32),title,state:'active'});};
 f.disable=()=>{overview.files=null;overview.seq++;changed({type:'change',seq:overview.seq})};
@@ -212,6 +217,67 @@ test('MEL-895 copies the full address from link and message actions',async()=>{
     await page.waitForFunction(n=>fixture.dmReads>n,reads);
     assert(await anchor.evaluate(n=>n.isConnected),'a push retains the opened spoiler anchor');
     assert(await actions.isVisible(),'a push leaves the revealed link actions open');
+   }finally{await page.close();}
+  }
+ }finally{await browser.close();await new Promise(r=>server.close(r));}
+});
+
+test('MEL-905 quotes the selected occurrence and keeps the signed display parent',async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ try{
+  for(const skin of ['classic','holonet','zoom']){
+   const page=await browser.newPage({viewport:{width:skin==='zoom'?390:1280,height:844},isMobile:skin==='zoom',hasTouch:skin==='zoom',reducedMotion:'reduce'});
+   page.setDefaultTimeout(10000);
+   const errors=[];
+   page.on('pageerror',error=>errors.push(error.message));
+   try{
+    await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);
+    await page.waitForFunction(()=>window.ready);
+    await page.evaluate(()=>{fixture.open('c'.repeat(64));fixture.incoming("Again **here** and **here**, ||here||");});
+    const target='2'.repeat(32),row=page.locator(skin==='zoom'?'#zoom .zoom-message':'#m-'+target);
+    if(skin==='zoom'){
+     await page.locator('#m-'+target+' .mc-bubble').tap();
+     await row.waitFor().catch(error=>{throw Error(errors.join('\n')||error.message,{cause:error});});
+    }
+    await row.locator('.msg-menu summary').focus();
+    const second=row.locator('[data-quote-root] strong').nth(1);
+    await second.evaluate(node=>{
+     const range=node.ownerDocument.createRange();
+     range.selectNodeContents(node);
+     const selection=node.getRootNode().getSelection();
+     selection.removeAllRanges();
+     selection.addRange(range);
+    });
+    await page.keyboard.press('Enter');
+    await row.getByRole('button',{name:'Quote',exact:true}).click();
+    const input=skin==='zoom'?page.locator('#write-body'):page.locator('#body');
+    await input.fill('Reply to the second occurrence');
+    await (skin==='zoom'?page.getByRole('dialog').getByRole('button',{name:'Send',exact:true}):page.locator('#send')).click();
+    await page.waitForFunction(()=>fixture.writes.length===1);
+    const sent=await page.evaluate(()=>fixture.writes[0].body);
+    assert.equal(sent.quote,target);
+    assert.equal(sent.body,'> **here**\n> [](agentnet:quote/v1/'+target+'/15/4)\n\nReply to the second occurrence');
+    await page.evaluate(({body,quote})=>{
+     fixture.addReply(body,quote);
+     fixture.writes[0].resolve({id:fixture.writes[0].body.id,state:'queued'});
+    },sent);
+    if(skin==='zoom'){
+     await page.locator('#m-'+'3'.repeat(32)+' .mc-bubble').tap();
+    }
+    const stored=page.locator(skin==='zoom'?'#zoom .zoom-message':'#m-'+'3'.repeat(32));
+    await stored.getByRole('button',{name:'here',exact:true}).waitFor();
+    assert.equal(await stored.locator('[data-quote-root]').textContent(),'Reply to the second occurrence');
+    const bad=sent.body.replace(target,'1'.repeat(32)).replace('/15/4','/0/5')+' mismatched';
+    await page.evaluate(({bad,target})=>fixture.addReply(bad,target),{bad,target});
+    if(skin==='zoom'){
+     await page.keyboard.press('Escape');
+     await page.locator('#m-'+'4'.repeat(32)+' .mc-bubble').tap();
+    }
+    const refused=page.locator(skin==='zoom'?'#zoom .zoom-message':'#m-'+'4'.repeat(32));
+    await refused.getByRole('button',{name:/Reply to: Again here and here/}).waitFor();
+    await refused.locator('blockquote').getByText('here',{exact:true}).waitFor();
+    assert.deepEqual(errors,[]);
    }finally{await page.close();}
   }
  }finally{await browser.close();await new Promise(r=>server.close(r));}

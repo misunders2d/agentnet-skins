@@ -79,8 +79,11 @@ export async function mount(root, host) {
   root.lang = navigator.language || 'en';
   const stop = createClassic(root, host);
   mounted.set(root, stop);
+  const reveal = () => { if (mounted.get(root) === stop) root.classList.remove('mounting'); };
+  // Let the host route a cold Android notification while the overview loads.
+  if (host.platform === 'android') { void stop.ready.then(reveal); return; }
   await stop.ready;
-  if (mounted.get(root) === stop) root.classList.remove('mounting');
+  reveal();
 }
 export async function unmount(root) { const stop = mounted.get(root); if (stop) { mounted.delete(root); stop(); } }
 function createClassic(root, host) {
@@ -1331,6 +1334,7 @@ function reportSeen() {
 // showList shows the conversation list, in every lens (a summary alert,
 // or one whose conversation is not here).
 function showList(why) {
+  clearColdLanding();
   leaveReadVisit();
   closeMentions();
   clearTyping();
@@ -1341,14 +1345,14 @@ function showList(why) {
 // openClicked opens the DM a desktop alert named, if this computer holds
 // it; otherwise the list, saying so. The id is only looked up, never used
 // any other way.
-async function openClicked(conv) {
+async function openClicked(conv, localView) {
   if (conv && typeof conv === "object" && conv.refused) { showList(conv.refused); return; }
   if (conv && typeof conv === "object" && conv.workspace) { // named by a notification: shown first, then its conversation
     try { await switchWorkspace(conv.workspace); } catch (e) { showList(e.message); return; }
     conv = conv.target;
   }
   if (conv && typeof conv === "object" && conv.review) { showList(""); toggleReview(true); return; }
-  if (conv && typeof conv === "object" && conv.msg) { await openMessage({ id: conv.msg, conv: conv.conv, dir: conv.dir }); return; }
+  if (conv && typeof conv === "object" && conv.msg) { await openMessage({ id: conv.msg, conv: conv.conv, dir: conv.dir }, localView); return; }
   if (!(state.overview.dms || []).some((d) => d.id === conv)) {
     showList("The conversation of that alert is not on this computer.");
     return;
@@ -1406,10 +1410,18 @@ on(root,'click',async e=>{
   e.preventDefault();
   try{if(!currentHost.openLink)throw new Error('Link opening is not available here.');await currentHost.openLink(value);}catch(error){announce(error.message);}
 });
+let coldLanding;
 currentHost.onOpen((target, kind, context) => {
   if(kind==='topic'||kind==='thread')return openLinkTarget(target,kind,context);
   const dest = kind === 'review' ? {review: true} : kind === 'message' ? {msg: target, ...context} : kind === 'conversation' ? target : null;
-  if (dest !== null) { if (state.overview) void openClicked(dest); else state.clickedAtStart = dest; }
+  if (dest !== null) {
+    clearColdLanding();
+    if (state.overview) void openClicked(dest);
+    else {
+      state.clickedAtStart = dest;
+      if (currentHost.platform === "android" && dest.msg) coldLanding = prefetchStartupMessage(dest);
+    }
+  }
   else openNotified(target);
 }, ['message', 'review', 'topic', 'thread']);
 
@@ -2634,6 +2646,7 @@ function newDMDialog(p) {
 // ---- a DM ---------------------------------------------------------------------------
 
 function beginDM(id, readEntry = true) {
+  clearColdLanding();
   clearNotificationStatus();
   enterReadVisit("dm",id,readEntry);
   const pending=state.messageOpening;
@@ -4774,6 +4787,30 @@ function resumeMessageFocus(t) {
   selectReadTopic();
   return message.id;
 }
+// Read the notification's exact stored view in parallel with the catalog.
+function clearColdLanding(){
+  coldLanding = undefined;
+  state.clickedAtStart = null;
+  root.querySelector('[data-cold-notification]')?.remove();
+}
+async function prefetchStartupMessage(dest){
+  const host = currentHost, gen = state.gen, ref = {id:dest.msg,dir:dest.dir};
+  try {
+    const path = dest.conv ? '/api/dm?id=' + encodeURIComponent(dest.conv) : '/api/thread?id=' + encodeURIComponent(dest.msg);
+    const view = await api(path,undefined,host);
+    if (!alive || host !== currentHost || gen !== state.gen || state.clickedAtStart !== dest) return;
+    if (!view?.id || dest.conv && dest.conv !== view.id) return;
+    const message = messageTarget(view.messages || [],ref);
+    if (!message) return;
+    if (!state.overview) {
+      const body = message.deleted ? 'Message deleted' : isReport(message) ? reportText(message) :
+        collapsedText(shownWithoutMarker(shownText(message))) || 'Message with attachments';
+      root.append(el('section',{'data-cold-notification':'',role:'status'},
+        el('p',{},body)));
+    }
+    return view;
+  } catch { /* the ordinary route can retry once startup completes */ }
+}
 function clearNotificationStatus(){root.querySelector('[data-notification-landing]')?.remove();}
 function notificationMissing(pending) {
  pending.waiting=true;
@@ -4803,10 +4840,11 @@ async function openDMMessage(conv, ref, readEntry = true, localView) {
  }catch(e){if(state.messageOpening===pending)notificationMissing(pending);}
  finally{if(state.messageOpening===pending&&!pending.waiting)state.messageOpening=null;}
 }
-async function openMessage(ref) {
+async function openMessage(ref, localView) {
  if(!ref?.id)return;
  if(!state.overview){state.clickedAtStart={msg:ref.id,...ref};return;}
- if(ref.conv)return openDMMessage(ref.conv,ref);
+ if(ref.conv)return openDMMessage(ref.conv,ref,true,localView);
+ if(localView){const exact=messageTarget(localView.messages||[],ref);if(exact)return openThread(localView.id,exact.id,localView);}
  if(state.dmData&&messageTarget(state.dmData.messages||[],ref))return openDMMessage(state.dmData.id,ref);
  if(state.data){const message=messageTarget(state.data.messages||[],ref);if(message)return openThread(state.data.id,message.id,state.data);}
  const host=currentHost,gen=state.gen,pending={conv:"",ref,waiting:false};state.messageOpening=pending;
@@ -6574,8 +6612,13 @@ function start() {
     if (!alive) return;
     showClassic();
     const clicked = state.clickedAtStart;
-    state.clickedAtStart = null;
-    if (clicked) { await openClicked(clicked); return; }
+    if (clicked) {
+      const view = await coldLanding;
+      if (!alive || state.clickedAtStart !== clicked) return;
+      clearColdLanding();
+      await openClicked(clicked,view);
+      return;
+    }
     const saved = wsAPI()?.state(wsNow())[skinKey];
     if (saved) {
       for (const k of viewKeys) if (saved[k] !== undefined) state[k] = saved[k];

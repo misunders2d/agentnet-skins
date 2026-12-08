@@ -1146,3 +1146,6 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
 /* Search results stay compact at 16px titles and 14px hints. */
 .result { padding-block: 7px; }
 .result-main { line-height: 1.25; }
+
+.skin-root:has(> [data-cold-notification]) { position: relative; }
+[data-cold-notification] { position: absolute; inset: 0; z-index: 2; visibility: visible; overflow: auto; padding: 24px; background: var(--canvas); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }

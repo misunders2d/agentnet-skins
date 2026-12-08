@@ -1089,3 +1089,6 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
   .holonet-root.show-conv .command-dock { padding-top: 0; }
   .holonet-root.show-conv .command-dock .compose-box { padding-block: 2px; }
 }
+
+.skin-root:has(> [data-cold-notification]) { position: relative; }
+[data-cold-notification] { position: absolute; inset: 0; z-index: 2; visibility: visible; overflow: auto; padding: 24px; background: var(--canvas); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }

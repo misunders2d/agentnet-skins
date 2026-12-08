@@ -17,6 +17,17 @@ const chat=id=>({id,kind:'group',title:id===source?'Drop fixture':'Other chat',p
 const threads={[source]:chat(source),[other]:chat(other)};
 threads[other].messages[0].body='Same ID in another chat';
 let opened,changed;const f=window.fixture={uploads:[],writes:[],reads:[],discards:[],copies:[],topicPosts:[],acks:[],open:id=>opened(id,'conversation')};
+f.holdOverview=new URL(location).searchParams.has('cold');
+f.openMessage=(id,context)=>opened(id,'message',context);
+f.addHistory=count=>{
+ for(const view of Object.values(threads)){
+  const template=view.messages[0];
+  for(let index=1;index<count;index++){
+   const id=index.toString(16).padStart(32,'0');
+   view.messages.push({...template,id,lid:id,body:'Stored message '+index});
+  }
+ }
+};
 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>f.copies.push(text)}});
 f.visibility=value=>{visible=value;for(const fn of visibilityListeners)fn(value);};
 f.nativeDrop=(names,point)=>{const files=names.map(name=>({name,read:()=>new Promise((resolve,reject)=>f.reads.push({name,resolve,reject})),discard:()=>f.discards.push(name)}));for(const fn of [...nativeListeners].reverse())if(fn({...point,files}))return true;return false};
@@ -326,6 +337,41 @@ test('MEL-910 moves one reviewed message and leaves it in place on refusal',asyn
     assert.equal(posts.length,3);
     assert.deepEqual(posts[0].body,{conv:'c'.repeat(64),ids:['1'.repeat(32)],topic:'7'.repeat(32)});
     assert.deepEqual(posts[1].body,posts[2].body,'retry uses the exact reviewed operation');
+   }finally{await page.close();}
+  }
+ }finally{await browser.close();await new Promise(r=>server.close(r));}
+});
+
+test('MEL-911 cold Android notification shows the exact stored message before the overview',async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ try{
+  for(const skin of ['classic','holonet','zoom'])for(const history of [100,1000]){
+   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+   const id='1'.repeat(32),conv='c'.repeat(64);
+   try{
+    await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin+'&android=1&cold=1');
+    await page.waitForFunction(()=>window.ready&&fixture.releaseOverview);
+    const started=await page.evaluate(({id,conv,history})=>{
+     fixture.addHistory(history);
+     const start=performance.now();
+     fixture.openMessage(id,{conv,dir:'in'});
+     return start;
+    },{id,conv,history});
+    const preview=page.locator('[data-cold-notification]');
+    await preview.getByText('Exact reaction target',{exact:true}).waitFor();
+    const elapsed=await page.evaluate(start=>performance.now()-start,started);
+    assert(elapsed<1100,skin+' exact cold notification took '+Math.round(elapsed)+' ms');
+    console.log('Cold notification '+skin+' '+history+' stored rows: '+Math.round(elapsed)+' ms');
+    assert.deepEqual(await page.evaluate(()=>({reads:fixture.dmReads,acks:fixture.acks})),{reads:1,acks:[]});
+    // Another conversation deliberately reuses the same ID. Only the latest
+    // notification selects its conversation once the catalog becomes ready.
+    await page.evaluate(id=>fixture.openMessage(id,{conv:'d'.repeat(64),dir:'in'}),id);
+    await preview.getByText('Same ID in another chat',{exact:true}).waitFor();
+    await page.evaluate(()=>{fixture.holdOverview=false;fixture.releaseOverview();});
+    await preview.waitFor({state:'hidden'});
+    await page.getByText('Same ID in another chat',{exact:true}).last().waitFor();
+    assert.equal(await page.evaluate(()=>fixture.dmReads),2,'the startup view is reused');
    }finally{await page.close();}
   }
  }finally{await browser.close();await new Promise(r=>server.close(r));}

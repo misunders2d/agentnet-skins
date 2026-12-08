@@ -8,7 +8,7 @@
       "version": "1.13.0",
       "api": 1,
       "agentnet": "v0.11.21",
-      "digest": "c9ed496587e862cf7e8a0f40bdf13e48c67963f04899d60fd27623d391dd9da4",
+      "digest": "64de67abc5c624a3f729621ba8f7321cfdef9a9d4d0292fb6503f12b7e57c9be",
       "files": [
         {
           "path": "skin.json",
@@ -142,8 +142,8 @@
         },
         {
           "path": "video-file.mjs",
-          "sha256": "c7d35199028d1066b9f7aa22fb079e75fba0c2d03cc496f2e1609e92ed85cec2",
-          "size": 7025
+          "sha256": "1054eba4ae425a4584e07b3aa4c99c2aa1eec1780c96d48556c423a0e0bf1486",
+          "size": 7079
         },
         {
           "path": "file-fetch.mjs",
@@ -152,8 +152,8 @@
         },
         {
           "path": "choices.mjs",
-          "sha256": "a5d81e8603ee2329054848f909d991d7606eb2619aa76aa2c0879c50663217a0",
-          "size": 6911
+          "sha256": "7f29fa3966967f41abe76a12fb7b7eaa93c4acb30a35156c7d3ead5ba5ca54ae",
+          "size": 7717
         },
         {
           "path": "unread-review.mjs",
@@ -210,7 +210,7 @@
       "version": "1.13.0",
       "api": 1,
       "agentnet": "v0.11.21",
-      "digest": "08ff0ce86c41004dcbb148926bb5926469866a069febc1d1a03ca500aee0238a",
+      "digest": "8985f094d798546754d9deceffd6ea74e20d6af5c320c6ba4a16a7aaacf8a767",
       "files": [
         {
           "path": "skin.json",
@@ -339,13 +339,13 @@
         },
         {
           "path": "choices.mjs",
-          "sha256": "a5d81e8603ee2329054848f909d991d7606eb2619aa76aa2c0879c50663217a0",
-          "size": 6911
+          "sha256": "7f29fa3966967f41abe76a12fb7b7eaa93c4acb30a35156c7d3ead5ba5ca54ae",
+          "size": 7717
         },
         {
           "path": "video-file.mjs",
-          "sha256": "c7d35199028d1066b9f7aa22fb079e75fba0c2d03cc496f2e1609e92ed85cec2",
-          "size": 7025
+          "sha256": "1054eba4ae425a4584e07b3aa4c99c2aa1eec1780c96d48556c423a0e0bf1486",
+          "size": 7079
         },
         {
           "path": "file-fetch.mjs",
@@ -594,7 +594,7 @@
       "version": "1.13.0",
       "api": 1,
       "agentnet": "v0.11.21",
-      "digest": "db19573097f4f6196063c6d31cd16b25580e2f3dba417d3b27ba2456c8b054f7",
+      "digest": "82c3a93cf81171d8fe7c08441450862262d47d16b388a806f4a6d5b8896c3aa6",
       "files": [
         {
           "path": "skin.json",
@@ -728,8 +728,8 @@
         },
         {
           "path": "video-file.mjs",
-          "sha256": "c7d35199028d1066b9f7aa22fb079e75fba0c2d03cc496f2e1609e92ed85cec2",
-          "size": 7025
+          "sha256": "1054eba4ae425a4584e07b3aa4c99c2aa1eec1780c96d48556c423a0e0bf1486",
+          "size": 7079
         },
         {
           "path": "file-fetch.mjs",
@@ -738,8 +738,8 @@
         },
         {
           "path": "choices.mjs",
-          "sha256": "a5d81e8603ee2329054848f909d991d7606eb2619aa76aa2c0879c50663217a0",
-          "size": 6911
+          "sha256": "7f29fa3966967f41abe76a12fb7b7eaa93c4acb30a35156c7d3ead5ba5ca54ae",
+          "size": 7717
         },
         {
           "path": "unread-review.mjs",

@@ -2,7 +2,7 @@
   "api": 1,
   "id": "zoom",
   "name": "Zoom",
-  "agentnet": "v0.11.23",
+  "agentnet": "v0.11.25",
   "entry": "entry.mjs",
   "style": "style.css",
   "files": [

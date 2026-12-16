@@ -78,6 +78,8 @@ test('standalone topic guests invite only their own agents with admitted context
     }
     await page.evaluate(()=>{reset();fixture.state.dmData.role='member';fixture.state.dmData.guests=[];fixture.state.dmData.members.push(overview.person);fixture.inviteDialog(fixture.state.dmData);});
     assert.ok(await page.locator('input[name="agent-host"]').count()>1,'member retains other-host choices');assert.ok(await page.locator('input[name="agent-tasks"]').count()>0,'member retains task choices');
+    assert.equal(await page.locator('input[name="agent-invite-scope"][value="topic"]').isChecked(),true,'selected topic defaults to topic-only scope');
+    await page.locator('input[name="agent-invite-scope"][value="chat"]').check();
     const selectedHost=await page.locator('input[name="agent-host"]').first().inputValue();await page.locator('input[name="agent-host"]').first().check();await chooseAgent();await page.locator('#dialog-ok').click();await page.waitForFunction(()=>posts.length===1);
     assert.deepEqual(await page.evaluate(()=>({host:posts[0].body.host,agent_id:posts[0].body.agent_id})),{host:selectedHost,agent_id:'b'.repeat(32)},'member invitation retains exact configured agent');
     assert.equal(await page.evaluate(()=>Object.hasOwn(posts[0].body,'topic')),false,'ordinary member payload unchanged');

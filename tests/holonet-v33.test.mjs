@@ -62,7 +62,13 @@ test('Holonet final shared T1 popup preserves all reviewed actual-module rename/
  assert(!entry.includes('renameTopicDialog'));assert(!entry.includes('rename:renameTopicDialog'));
 });
 test('Holonet media retirement uses exact current view, physical id, index and direction before replacement',()=>{
- const gone=[],keep={controller:{destroy:()=>gone.push('kept')}},old={controller:{destroy:()=>gone.push('old')}},videoFiles=new Map([['scope:in:physical:7',keep],['scope:out:old:0',old]]),ctx={videoFiles,state:{readVisit:{scope:'scope'},dm:null},humanGroup:()=>false};vm.createContext(ctx);vm.runInContext(declaration('pruneVideos')+'\nthis.prune=pruneVideos;',ctx);ctx.prune([{id:'physical',dir:'in',files:[{name:'actual.webm',index:7}]}]);assert.deepEqual(gone,['old']);assert.equal(videoFiles.size,1);ctx.prune([{id:'physical',dir:'out',files:[{name:'actual.webm',index:7}]}]);assert.deepEqual(gone,['old','kept']);assert.equal(videoFiles.size,0);
+ const gone=[],keep={controller:{destroy:()=>gone.push('kept')}},old={controller:{destroy:()=>gone.push('old')}};
+ const videoFiles=new Map([['scope:'+JSON.stringify(['in','physical',7,0,'']),keep],['scope:'+JSON.stringify(['out','old',0,0,'']),old]]),ctx={videoFiles,state:{readVisit:{scope:'scope'},dm:null}};
+ const humanGroup=entry.match(/^const humanGroup\s*=.*;$/m)?.[0];
+ assert(humanGroup,'humanGroup declaration');
+ const bindings=[humanGroup,...['revisionKeyOf','fileCacheKey','pruneVideos'].map(declaration)];
+ vm.createContext(ctx);vm.runInContext(bindings.join('\n')+'\nthis.prune=pruneVideos;',ctx);
+ ctx.prune([{id:'physical',dir:'in',files:[{name:'actual.webm',index:7}]}]);assert.deepEqual(gone,['old']);assert.equal(videoFiles.size,1);ctx.prune([{id:'physical',dir:'out',files:[{name:'actual.webm',index:7}]}]);assert.deepEqual(gone,['old','kept']);assert.equal(videoFiles.size,0);
 });
 
 test('Holonet ordinary visitor and read-only visible ACKs remain available; deliberate unread stays restricted',async()=>{
@@ -88,7 +94,9 @@ test('Holonet actual Review close resumes only displayed panes; actual chat comm
  assert.equal((entry.match(/matchMedia\('\(max-width: 760px\)'\)/g)||[]).length,1,'one cached MQL per mount');
 });
 test('Holonet unread counts use authoritative uncapped overview and DM summary fields, including hidden topics',()=>{
- let badge;const button={label:'Needs attention',querySelector:()=>({append:n=>{badge=n;}}),setAttribute(_k,v){this.label=v;},getAttribute:()=> 'Needs attention'},ctx={state:{dm:'chat',overview:{seq:4,dms:[{id:'chat',unread:263}]}},contentRevision:7,$:id=>id==='review-btn'?button:badge,el:(_tag,props)=>({...props})};vm.createContext(ctx);vm.runInContext(declaration('renderUnreadCount')+'\n'+declaration('topicMetadata')+'\nthis.draw=renderUnreadCount;this.meta=topicMetadata;',ctx);
+ let badge;const button={label:'Needs attention',querySelector:()=>({append:n=>{badge=n;}}),setAttribute(_k,v){this.label=v;},getAttribute:()=> 'Needs attention'};
+ const ctx={state:{dm:'chat',pendingTopicDismiss:{},overview:{seq:4,dms:[{id:'chat',unread:263}]}},contentRevision:7,$:id=>id==='review-btn'?button:badge,el:(_tag,props)=>({...props})};
+ vm.createContext(ctx);vm.runInContext(['renderUnreadCount','prunePendingTopicDismiss','topicMetadata'].map(declaration).join('\n')+'\nthis.draw=renderUnreadCount;this.meta=topicMetadata;',ctx);
  ctx.draw({unread_total:263,alert_total:259});assert.equal(badge.textContent,'263 unread');assert.equal(badge.title,'263 unread messages · 259 alerts');assert(button.label.includes('263 unread messages'));
  const meta=ctx.meta({id:'chat',main_topic:{unread:2},unread:999});assert.equal(meta.unreadTotal,263);assert.equal(meta.mainUnread,2);assert.equal(meta.revision,7);ctx.draw({});assert.equal(badge.hidden,true);assert.equal(badge.textContent,'');
 });

@@ -118,7 +118,7 @@ test('retained lists and actual Zoom message menus', {skip:!process.env.AGENTNET
     await page.waitForFunction(()=>calls.some(c=>c.path==='/api/message/edit')&&document.querySelector('#skin').shadowRoot.querySelector('#live').textContent==='Saved fixture revision.');
     await page.waitForFunction(revised=>(fixture.state.dmData||fixture.state.data).messages[0].text===revised,revised);
     const result=await page.evaluate(()=>({writes:calls.filter(c=>c.body),reads:calls.filter(c=>!c.body).map(c=>c.path),message:responses.message,topic:(fixture.state.dmData||fixture.state.data).messages[0].topic,unexpected,loadedText:(fixture.state.dmData||fixture.state.data).messages[0].text,formatted:document.querySelector('#skin').shadowRoot.querySelector('#zoom .body strong')?.textContent}));
-    const expected={id:original.id,dir:original.dir,text:revised};if(kind==='dm')expected.conv=original.conv;
+    const expected={id:original.id,dir:original.dir,text:revised,base_rev:0};if(kind==='dm')expected.conv=original.conv;
     assert.deepEqual(result.writes,[{path:'/api/message/edit',body:expected}]);assert.equal(result.message.body,original.body);assert.equal(result.message.text,revised);assert.equal(result.topic,original.topic);assert.equal(result.loadedText,revised);assert.deepEqual(result.unexpected,[]);if(kind==='dm')assert.equal(result.formatted,'Revised title');assert(result.reads.includes('/api/'+(kind==='dm'?'dm?id='+original.conv:'thread?id=thread-original')));
     for(const overrides of [{can:[]},{excerpt_pid:'forwarded'},{deleted:true}]){
      await page.evaluate(({kind,overrides})=>renderMessage(kind,overrides),{kind,overrides});assert.equal(await page.getByRole('button',{name:'Edit',exact:true}).count(),0);

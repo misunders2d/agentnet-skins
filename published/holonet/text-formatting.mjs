@@ -184,12 +184,21 @@ export function restoreMessageEdits(edits, container, focused) {
   let restore;
   for (const { box, menu } of edits) {
     const row = container.querySelector(box.messageSelector);
-    const body = row?.querySelector(".body");
-    const next = body?.editSource, previous = box.originalBody.editSource;
-    if (!next || !previous || next.dir !== previous.dir || next.revision !== previous.revision || next.text !== previous.text) continue;
+    const bubble = row?.matches(".bubble, .zoom-message") ? row : row?.querySelector(".bubble");
+    const body = bubble?.querySelector(".body") || null;
+    const next = body?.editSource || bubble?.editSource, previous = box.editSource || box.originalBody?.editSource;
+    if (!bubble || !next || !previous || next.dir !== previous.dir || next.revision !== previous.revision || next.text !== previous.text || next.files !== previous.files) {
+      box.cleanupEdit?.();
+      continue;
+    }
     box.querySelector(".format-link[open]")?.close();
     box.originalBody = body;
-    body.replaceWith(box);
+    box.originalFiles = bubble.querySelector(".files, .zoom-files") || null;
+    if (box.originalFiles) box.originalFiles.hidden = true;
+    if (box.dataset.pending === "true") bubble.dataset.editPending = "true";
+    if (body) body.replaceWith(box);
+    else if (box.originalFiles) box.originalFiles.before(box);
+    else bubble.append(box);
     // Disconnecting a row closes its popover in the browser's top layer.
     if (menu) menu.showPopover();
     if (box.contains(focused)) restore = focused.closest("dialog") ? box.querySelector("textarea") : focused;

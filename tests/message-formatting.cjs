@@ -21,7 +21,7 @@ const revised = 'second private orbit ' + id;
 const hidden = '[Hidden text]';
 const localLimit = 1100;
 const samples = {};
-let browser, page, messageID, pushes = [];
+let browser, page, messageID, pushes = [], refreshRequests;
 const errors = [];
 
 const settled = () => zoom ? page.locator('#zoom .zoom-layer:only-child').waitFor() : Promise.resolve();
@@ -51,7 +51,8 @@ async function open(touch = false) {
   page = await context.newPage();
   page.setDefaultTimeout(12000);
   page.on('pageerror', error => errors.push(error.stack || error.message));
-  if (touch) pushes = await trackPushes(page); // a hold waits until these stop
+  if (touch || !zoom) pushes = await trackPushes(page); // also diagnoses missed timeline updates
+  if (!zoom) refreshRequests = watchRefreshRequests();
   await page.goto(pageURL);
   await page.goto(new URL('/?skin=' + id, pageURL).href);
   await page.getByRole('button', { name: 'Use this skin', exact: true }).click();
@@ -102,15 +103,97 @@ async function pressFormat(field, keys, before, after, direction = 'forward') {
   });
 }
 
+// Observe before the edit so a request already in flight at the push is visible.
+// The native loader can bind a workspace prefix to every API path.
+function watchRefreshRequests() {
+  const origin = new URL(pageURL).origin;
+  const records = new Map();
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin !== origin) return;
+    const match = /^(\/workspaces\/[^/]+\/[^/]+)?\/api\/(overview|dm|teams|workspace|typing|message\/edit)$/.exec(url.pathname);
+    if (!match || (match[2] === 'dm' && url.searchParams.get('id') !== conv)) return;
+    const route = match[2];
+    if (request.method() !== (route === 'message/edit' ? 'POST' : 'GET')) return;
+    records.set(request, { route, scoped: !!match[1], started: performance.now() });
+  });
+  page.on('response', response => {
+    const entry = records.get(response.request());
+    if (entry) {
+      entry.status = response.status();
+      if (entry.route === 'dm') entry.response = response;
+    }
+  });
+  const finish = (request, failed) => {
+    const entry = records.get(request);
+    if (entry) Object.assign(entry, { ended: performance.now(), failed });
+  };
+  page.on('requestfinished', request => finish(request, false));
+  page.on('requestfailed', request => finish(request, true));
+  return records;
+}
+
+// Read only on failure. The assertion below must observe the pushed row on its own.
+async function diagnoseRefresh(body, sent, start, started) {
+  const hasRow = view => (view?.messages || []).some(m => m.body === body);
+  const changes = pushes.slice(start).filter(p => p.event === 'change');
+  const changeMs = change => change && Math.round(change.at - performance.timeOrigin - started);
+  const records = [...refreshRequests.values()];
+  const during = records.filter(r => r.ended === undefined || r.ended >= started);
+  const reads = during.filter(r => r.route === 'dm');
+  const lastDM = reads.filter(r => r.ended !== undefined && !r.failed && r.status === 200)
+    .sort((a, b) => b.ended - a.ended)[0];
+  const result = { state: sent?.state, pushes: changes.length, lastSeq: Number(changes.at(-1)?.data),
+    firstChangeMs: changeMs(changes[0]), lastChangeMs: changeMs(changes.at(-1)),
+    priorDMs: records.filter(r => r.route === 'dm' && r.ended < started).length,
+    network: {} };
+  for (const route of ['overview', 'dm', 'teams', 'workspace', 'typing', 'message/edit']) {
+    const calls = (route === 'message/edit' ? records : during).filter(r => r.route === route);
+    if (!calls.length) continue;
+    const pending = calls.filter(r => r.ended === undefined);
+    result.network[route] = {
+      calls: calls.length, pending: pending.length,
+      recent: [...calls.filter(r => r.ended !== undefined).slice(-3), ...pending.slice(-3)]
+        .map(r => ({ scoped: r.scoped, startMs: Math.round(r.started - started), status: r.status,
+          endMs: r.ended === undefined ? undefined : Math.round(r.ended - started), failed: r.failed })),
+    };
+  }
+  let timer;
+  await Promise.race([
+    Promise.allSettled([
+      lastDM?.response?.json().then(view => {
+        result.loaded = hasRow(view);
+        if (Number.isSafeInteger(view?.seq)) result.loadedSeq = view.seq;
+      }),
+      list().getByText(body, { exact: true }).count().then(n => { result.inTimeline = n > 0; }),
+      page.evaluate(() => ({ visibility: document.visibilityState, focused: document.hasFocus() }))
+        .then(view => { result.page = view; }),
+      page.evaluate(conv => window.agentnet.api('/api/dm?id=' + encodeURIComponent(conv)), conv)
+        .then(view => { result.stored = hasRow(view); }),
+    ]),
+    new Promise(resolve => { timer = setTimeout(resolve, 1500); }),
+  ]);
+  clearTimeout(timer);
+  console.error('PUSHED_DM_REFRESH_DIAGNOSTIC', JSON.stringify(result));
+}
+
 async function pushedRefresh(message, body) {
   // Zoom's message detail keeps the current row and replaces its navigation.
   // The timeline layouts show the newly delivered row alongside the editor.
   const navigation = zoom ? await message.evaluateHandle(row => row.closest('.zoom-content').previousElementSibling) : null;
+  const start = pushes.length;
+  const started = performance.now();
+  let sent;
   try {
-    await page.evaluate(draft => window.agentnet.api('/api/dm/send', draft), { conv, body });
+    sent = await page.evaluate(draft => window.agentnet.api('/api/dm/send', draft), { conv, body });
     if (navigation) await page.waitForFunction(node => !node.isConnected, navigation);
     else await list().getByText(body, { exact: true }).waitFor({ state: 'attached' });
-  } finally { await navigation?.dispose(); }
+  } catch (error) {
+    if (!zoom) await diagnoseRefresh(body, sent, start, started).catch(() => {});
+    throw error;
+  } finally {
+    await navigation?.dispose();
+  }
 }
 
 async function contextMenu(field) {

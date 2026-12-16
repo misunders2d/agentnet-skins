@@ -1149,3 +1149,18 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
 
 .skin-root:has(> [data-cold-notification]) { position: relative; }
 [data-cold-notification] { position: absolute; inset: 0; z-index: 2; visibility: visible; overflow: auto; padding: 24px; background: var(--canvas); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* MEL-913 inline attachment editing and MEL-930 per-topic Needs you controls. */
+.edit-box { max-width: 100%; }
+.edit-box[data-pending="true"] { opacity: 0.85; }
+.edit-actions { flex-wrap: wrap; }
+.edit-files { margin: 2px 0; }
+.edit-status:empty { display: none; }
+.edit-file-replace { min-height: 36px; padding: 4px 8px; }
+@media (max-width: 760px), (pointer: coarse) { .edit-file-replace { min-height: 44px; min-width: 44px; } }
+.topic-needs { grid-column: 2; display: grid; gap: 6px; margin: 4px 0; }
+.topic-needs[hidden] { display: none; }
+.topic-needs-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--attn-line, var(--line)); border-radius: 8px; background: var(--canvas); }
+.topic-needs-reason { flex: 1 1 160px; font-size: 14px; overflow-wrap: anywhere; }
+.topics-bar .topic-needs-btn { border-color: var(--attn-line, var(--line)); color: var(--attn, var(--text)); font-weight: 600; }
+.choices-list { display: grid; gap: 4px; }

@@ -15,7 +15,7 @@ import { connectMessageFiles, messageContext, messageFileSlot, placeChoices, pla
 import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { avatarPicture, openPictureEditor, pastePictures } from "./pictures.mjs";
-import { moveOneTopic, topicControls } from './topics.mjs';
+import { moveOneTopic, topicControls, topicNeedsYouItems } from './topics.mjs';
 import {personRoots,personTopicEntries,mainPreferences} from './person-topics.mjs';
 import { pendingSends, pendingTopic, sendID, groupedSends } from "./optimistic.mjs";
 import { markup } from './template.mjs';
@@ -126,7 +126,7 @@ const sends = pendingSends(host, () => { if (alive) Zoom.refresh(); });
 const state = { contentRevision:0, reviewOpen:false, scheduleReady:false, scheduleBlocking:false, thread: null, data: null, seq: -1, answering: null, lastSeen: {}, presence: {},
   drafts: {}, draftKey: null, replyReceiver: null, replyReceiverHost: null, receiverCatalog: null, receiverCatalogSeq: 0, receiverBindings: [], sending: false, hub: null, hubUp: null, query: "", singlesOpen: {}, directoryOpen: false,
   dm: null, dmData: null, dmReply: null, dmAgent: null, seenReported: {}, pendingOpen: null, clickedAtStart: null,
-  files: [], opened: [], downloads: {}, contactView: "recent", contactLimit: 20,
+  files: [], opened: [], downloads: {}, pendingTopicDismiss: {}, contactView: "recent", contactLimit: 20,
   version: "", updating: false, newVersion: "", dialogRestore: null, dialogBusy: false, gen: 0, switching: null, capturedFor: null };
 
 
@@ -245,6 +245,58 @@ function fill(parent, ...kids) {
   return parent;
 }
 
+function revisionKeyOf(m) {
+  return typeof m?.revision_key === "string" && m.revision_key ? m.revision_key : "";
+}
+function revisionToken(rev, revKey = "") {
+  const n = Number(rev || 0);
+  return revKey ? n + ":" + revKey : String(n);
+}
+function revisionTokenOf(m) {
+  return revisionToken(m?.revision || 0, revisionKeyOf(m));
+}
+function fileCacheKey(dir, id, idx, rev, revKey = "") {
+  return JSON.stringify([dir || "", id || "", idx, Number(rev || 0), revKey || ""]);
+}
+function sameEditSource(a, b) {
+  return !!a && !!b && a.dir === b.dir && a.revision === b.revision && a.text === b.text && a.files === b.files;
+}
+function isStaleEditError(error) {
+  return error?.status === 409 || /edited elsewhere|review the latest|stale revision|revision.*(changed|mismatch|conflict)/i.test(error?.message || "");
+}
+function isCurrentFileRevision(id, dir, rev, revKey = "") {
+  const view = state.dm ? state.dmData : state.data;
+  const live = view?.messages?.find(x => x.id === id && (x.dir === dir || (state.dm && humanGroup(view) && (x.synced_from || x.via) && dir === "in")));
+  if (!live) return true;
+  return !live.deleted && Number(live.revision || 0) === Number(rev || 0) && revisionKeyOf(live) === (revKey || "");
+}
+function restoreTimelineEdits(edits, container, focused, view) {
+  const matching = [];
+  let restoreFocus;
+  for (const edit of edits) {
+    const { box } = edit;
+    if (container.contains(box)) continue;
+    const row = container.querySelector(box.messageSelector);
+    const bubble = row?.matches(".bubble, .zoom-message") ? row : row?.querySelector(".bubble");
+    const body = bubble?.querySelector(".body") || null;
+    const next = body?.editSource || bubble?.editSource;
+    const previous = box.editSource || box.originalBody?.editSource;
+    if (bubble && box.dataset.stale !== "true" && sameEditSource(next, previous)) {
+      matching.push(edit);
+      continue;
+    }
+    const live = (view?.messages || []).find(x => x.id === box.editMessageId && x.dir === previous?.dir) || null;
+    if (bubble && box.markStaleEdit?.(bubble, live)) {
+      if (box.contains(focused)) restoreFocus = focused.closest("dialog") ? box.querySelector("textarea") : focused;
+    } else {
+      box.cleanupEdit?.();
+    }
+  }
+  const restored = matching.length > 0 && restoreMessageEdits(matching, container, focused);
+  if (!restored && restoreFocus) restoreFocus.focus({ preventScroll: true });
+  return restored || !!restoreFocus;
+}
+
 // el builds an element; string children become text nodes.
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -260,7 +312,140 @@ function el(tag, attrs, ...kids) {
 
 // Every operation keeps the host it started with.
 async function api(path, body, host = currentHost) { return host.api(path, body); }
-const topicUI=topicControls(root,{api,isFresh:()=>!!topicFresh[state.dm||state.thread],chooseRoot:choosePersonTopic,announce:text=>announce(text),choose:id=>{state.messageOpening=null;clearNotificationStatus();if(state.dm){topicSelections[state.dm]=id;topicFresh[state.dm]=false;selectReadTopic();setDMReply(null);renderDMBody(false);markDMRead();if(Zoom.level===3)void Zoom.go(2,{});}else if(id!==state.thread)void openThread(id);},fresh:()=>{state.messageOpening=null;clearNotificationStatus();const id=state.dm||state.thread;topicFresh[id]=true;if(state.dm){topicSelections[id]='';selectReadTopic();renderDMBody(false);markDMRead();}announce('New topic: your next message starts a separate flow.');topicUI.repaint();syncComposer();if(state.dm)dmWriteDialog(state.dmData);else writeDialog(state.data,null);},changed:async()=>{await loadOverview();state.dm?await loadDM(false):await loadThread(false);}});
+function openTopicNeedsItem(item) {
+  if (!item) return;
+  if (item.conv) { void openMessage({ id: item.id, conv: item.conv }); return; }
+  if (item.topic) { void openThread(item.topic, item.id); }
+}
+function liveTopicViewFor(item) {
+  if (item.conv) {
+    if (state.dmData?.id === item.conv) return state.dmData;
+    return topicUI.viewFor?.(item.conv) || null;
+  }
+  if (state.data && (state.data.id === item.topic || state.data.topic?.id === item.topic)) return state.data;
+  return null;
+}
+function liveTopicPendingIDs(item, view) {
+  if (item.conv) {
+    if (!view) return [];
+    if (!item.topic) return view.main_topic?.pending_ids || [];
+    return (view.topics || []).find(t => t.id === item.topic)?.pending_ids || [];
+  }
+  if (view?.topic?.id === item.topic) return view.topic.pending_ids || [];
+  return (state.overview?.threads || []).find(t => t.id === item.topic)?.pending_ids || [];
+}
+function liveTopicExists(item, view) {
+  if (item.conv) {
+    if (!view || view.frozen) return false;
+    if (!item.topic) return true;
+    return (view.topics || []).some(t => t.id === item.topic);
+  }
+  if (!item.peer || !item.topic) return false;
+  if (view) return view.id === item.topic || view.topic?.id === item.topic;
+  return (state.overview?.threads || []).some(t => t.id === item.topic && t.peer === item.peer);
+}
+function findLiveTopicNeedsItem(item, { includeDismissed = false } = {}) {
+  if (!item || !item.id) return null;
+  const view = liveTopicViewFor(item);
+  if (!liveTopicExists(item, view)) return null;
+  const items = topicNeedsYouItems({
+    conv: item.conv || "",
+    peer: item.peer || "",
+    topic: item.topic || "",
+    pendingIDs: liveTopicPendingIDs(item, view),
+    view,
+    overview: state.overview,
+    dismissed: includeDismissed ? null : state.pendingTopicDismiss,
+  });
+  return { live: items.find(x => x.id === item.id) || null, view };
+}
+function prunePendingTopicDismiss() {
+  const keys = Object.keys(state.pendingTopicDismiss);
+  if (!keys.length) return;
+  const ws = wsNow();
+  for (const id of keys) {
+    const d = state.pendingTopicDismiss[id];
+    if (!d || d.ws !== ws) { delete state.pendingTopicDismiss[id]; continue; }
+    if (!d.saved) continue;
+    const found = findLiveTopicNeedsItem(d, { includeDismissed: true });
+    const stillOld = !!found?.live && found.live.version === d.version &&
+      (d.offscreen ? (state.overview?.seq || 0) <= d.seq : (found.view?.seq || 0) <= d.viewSeq);
+    if (!stillOld) delete state.pendingTopicDismiss[id];
+  }
+}
+function resolveTopicNeedsItem(item) {
+  if (!item || !item.canResolve || !item.id) return;
+  const host = currentHost, gen = state.gen, ws = wsNow();
+  const capturedDM = state.dm || "", capturedThread = state.thread || "";
+  const capturedTopicSel = capturedDM ? (topicSelections[capturedDM] || "") : "";
+  const initial = findLiveTopicNeedsItem(item);
+  if (!initial?.live || !initial.live.canResolve || (item.version && initial.live.version !== item.version)) {
+    announce("This request changed and can no longer be marked as handled here.");
+    topicUI.repaint();
+    return;
+  }
+  const expectedVersion = initial.live.version;
+  const target = { ...item, version: expectedVersion, offscreen: !!initial.live.offscreen };
+  dialog({
+    title: "Mark as handled?",
+    ok: "Mark as handled",
+    body: [el("p", {}, "No reply is sent and the request is not run again. A closed status may sync to participants and your other devices. Other pending requests stay untouched.")],
+    run: async () => {
+      if (!alive || host !== currentHost || gen !== state.gen || wsNow() !== ws) throw Error("Workspace changed. Open the request again.");
+      if ((state.dm || "") !== capturedDM || (state.thread || "") !== capturedThread || (capturedDM && (topicSelections[capturedDM] || "") !== capturedTopicSel)) {
+        throw Error("This topic changed. Review the request in its current topic.");
+      }
+      const check = findLiveTopicNeedsItem(target);
+      if (!check?.live || !check.live.canResolve || check.live.version !== expectedVersion) {
+        topicUI.repaint();
+        throw Error("This request changed and can no longer be marked as handled here.");
+      }
+      const token = {};
+      const entry = {
+        id: target.id,
+        conv: target.conv || "",
+        peer: target.peer || "",
+        topic: target.topic || "",
+        version: expectedVersion,
+        seq: state.overview?.seq || 0,
+        viewSeq: check.view?.seq || 0,
+        offscreen: !!check.live.offscreen,
+        ws,
+        token,
+        saved: false,
+      };
+      state.pendingTopicDismiss[target.id] = entry;
+      topicUI.repaint();
+      void (async () => {
+        try {
+          const r = await api("/api/act", { do: "resolve", id: target.id }, host);
+          if (state.pendingTopicDismiss[target.id]?.token === token) entry.saved = true;
+          if (!alive || host !== currentHost || gen !== state.gen || wsNow() !== ws) return;
+          announce(r?.note || "Marked as handled. No reply was sent.");
+          try {
+            await loadOverview();
+            if (alive && host === currentHost && gen === state.gen && wsNow() === ws) {
+              if (state.dm) await loadDM(false);
+              else if (state.thread) await loadThread(false);
+            }
+          } finally {
+            if (alive && host === currentHost && gen === state.gen) {
+              prunePendingTopicDismiss();
+              topicUI.repaint();
+            }
+          }
+        } catch (error) {
+          if (state.pendingTopicDismiss[target.id]?.token === token) delete state.pendingTopicDismiss[target.id];
+          if (alive && host === currentHost && gen === state.gen) {
+            announce(error?.message || "Could not mark as handled. Try again.");
+            topicUI.repaint();
+          }
+        }
+      })();
+    },
+  });
+}
+const topicUI=topicControls(root,{api,isFresh:()=>!!topicFresh[state.dm||state.thread],chooseRoot:choosePersonTopic,announce:text=>announce(text),openItem:openTopicNeedsItem,resolveItem:resolveTopicNeedsItem,choose:id=>{state.messageOpening=null;clearNotificationStatus();if(state.dm){topicSelections[state.dm]=id;topicFresh[state.dm]=false;selectReadTopic();setDMReply(null);renderDMBody(false);markDMRead();if(Zoom.level===3)void Zoom.go(2,{});}else if(id!==state.thread)void openThread(id);},fresh:()=>{state.messageOpening=null;clearNotificationStatus();const id=state.dm||state.thread;topicFresh[id]=true;if(state.dm){topicSelections[id]='';selectReadTopic();renderDMBody(false);markDMRead();}announce('New topic: your next message starts a separate flow.');topicUI.repaint();syncComposer();if(state.dm)dmWriteDialog(state.dmData);else writeDialog(state.data,null);},changed:async()=>{await loadOverview();state.dm?await loadDM(false):await loadThread(false);}});
 cleanups.push(()=>topicUI.stop());
 
 // A time is an RFC 3339 string, or unix seconds (a host's report and its
@@ -311,7 +496,7 @@ function readAllowed(read,t,kind) {
  return !!(alive&&read&&state.readVisit===read&&read.host===currentHost&&read.kind===kind&&t&&read.id===t.id&&currentReadViewShown()&&read.fresh===t&&!read.entering&&!read.loading&&!state.reviewOpen&&!state.messageOpening&&nativeVisible&&root.ownerDocument.visibilityState==='visible'&&root.ownerDocument.hasFocus()&&!root.querySelector('dialog[open], [role="dialog"][aria-modal="true"]'));
 }
 function returnToUnreadReview(){if(!state.reviewReturn||state.reviewReturn!==state.readVisit)return false;state.reviewReturn=null;showList();toggleReview(true);return true;}
-function topicMetadata(t) {return {binding:!state.dm&&directBinding(t).agent?directBinding(t):null,revision:state.contentRevision||0,seq:state.overview?.seq||0,mainUnread:t?.main_topic?.unread||0,unreadTotal:state.overview?.unread_total};}
+function topicMetadata(t) {prunePendingTopicDismiss();return {binding:!state.dm&&directBinding(t).agent?directBinding(t):null,revision:state.contentRevision||0,seq:state.overview?.seq||0,mainUnread:t?.main_topic?.unread||0,mainTitle:t?.main_topic?.title||'',mainRenamed:!!t?.main_topic?.renamed,unreadTotal:state.overview?.unread_total,view:t,overview:state.overview,dismissed:state.pendingTopicDismiss,getOverview:()=>state.overview,getDismissed:()=>state.pendingTopicDismiss,getView:conv=>conv?(state.dmData?.id===conv?state.dmData:null):state.data};}
 function placeUnreadDivider(scroller,read,t,kind) {
  const previous=scroller.querySelector('[data-unread-divider]');
  const first=read?.host===currentHost&&read.kind===kind&&read.id===t?.id&&read.fresh===t&&read.firstUnread
@@ -351,11 +536,11 @@ function syncVisibleRead() {
 }
 function prepareMediaRender(t,kind) {
  const next=new Map();
- for(const m of attentionRows(t,kind))if(!m.deleted)for(const [i,f] of (m.attachments||[]).entries())if(videoFileName(f.name))next.set(m.dir+':'+m.id+':'+(f.index===undefined?i:f.index),JSON.stringify([f.name,f.size,f.openable,f.availability]));
+ for(const m of attentionRows(t,kind))if(!m.deleted)for(const [i,f] of (m.attachments||m.files||[]).entries())if(videoFileName(f.name))next.set(m.dir+':'+m.id+':'+(f.index===undefined?i:f.index),JSON.stringify([m.revision||0,revisionKeyOf(m),f.name,f.size,f.openable,f.availability]));
  for(const [key,item]of videoFiles)if(next.get(key)!==item.signature){item.player.deactivate();item.player.destroy();videoFiles.delete(key);}
 }
 function videoFileSlot(m,file,index,openable) {
- const key=m.dir+':'+m.id+':'+index,signature=JSON.stringify([file.name,file.size,file.openable,file.availability]),old=videoFiles.get(key);
+ const key=m.dir+':'+m.id+':'+index,signature=JSON.stringify([m.revision||0,revisionKeyOf(m),file.name,file.size,file.openable,file.availability]),old=videoFiles.get(key);
  if(old&&old.signature===signature)return old.node;
  old?.player.destroy();const host=currentHost,epoch=mediaEpoch,node=el('span',{class:'file-video'});
  const player=mountVideoFile({root:node,file:{...file,openable},sniffVideo,load:()=>host.file(m.id,index,m.dir),download:async()=>{const f=await host.file(m.id,index,m.dir);if(!alive||host!==currentHost||epoch!==mediaEpoch)return;const url=URL.createObjectURL(new Blob([f.bytes],{type:'application/octet-stream'}));state.opened.push(url);const link=el('a',{href:url,download:file.name,class:'text-btn'},'Download '+file.name);node.append(link);link.click();},allowed:()=>alive&&host===currentHost&&epoch===mediaEpoch&&nativeVisible,onVisibility:host.android?.onVisibility?.bind(host.android)});
@@ -754,10 +939,10 @@ function sentStaged(files) { for (const f of files) f.staged = ""; }
 // discardStaged tells this computer's AgentNet to drop files handed over
 // and no longer sent (removed from a draft). If that fails, it drops them
 // itself within the hour, or when it starts again.
-function discardStaged(files) {
-  const ids = files.map((f) => f.staged).filter(Boolean);
+function discardStaged(files, host = currentHost) {
+  const ids = files.map((f) => f.staged).filter((x) => typeof x === "string" && x);
   sentStaged(files);
-  if (ids.length) api("/api/upload/discard", { ids }).catch(() => {});
+  if (ids.length) api("/api/upload/discard", { ids }, host).catch(() => {});
 }
 
 // fileChips are a message's files: name and size, and Open for one that
@@ -777,9 +962,17 @@ function fileChips(m, files) {
     if(waitsForTap(f))return el("span",{class:"file"},el("span",{class:"file-icon","aria-hidden":"true"},fileExt(f.name)),el("span",{class:"file-text"},el("span",{class:"file-name"},f.name),el("span",{class:"file-size"},size(f.size))),messageFileSlot(el, () => fileFetchSlot(m,f,idx)));
     if(videoFileName(f.name)&&(!sentHere||f.openable===true)&&f.openable!==false&&!['requestable','requested','unavailable'].includes(f.availability))return messageFileSlot(el, () => videoFileSlot(m,f,idx,true));
     // An opened file keeps its Download link when the view is drawn again.
-    const savedDownload = state.downloads[m.dir + ":" + m.id + ":" + idx];
+    const rev = Number(m.revision || 0), revKey = revisionKeyOf(m);
+    for (const viewer of root.querySelectorAll(".file-viewer")) {
+      if (viewer.dataset.fileOpen === m.id + ":" + idx && viewer.dataset.fileDir === m.dir &&
+          ((viewer.dataset.fileRev || "0") !== String(rev) || (viewer.dataset.fileRevKey || "") !== revKey)) {
+        viewer.close();
+        viewer.remove();
+      }
+    }
+    const savedDownload = state.downloads[fileCacheKey(m.dir, m.id, idx, rev, revKey)];
     const slot = el("span", { class: "file-open" }, savedDownload && el("a", { href: savedDownload.url, download: f.name, class: "text-btn file-download" }, "Download " + f.name));
-    const open = el("button", { type: "button", class: "text-btn", "data-file-open": m.id + ":" + idx, "data-file-dir": m.dir, hidden: !!savedDownload, onclick: (e) => openFile(m.id, idx, f.name, e.currentTarget, slot, m.dir) }, "Open");
+    const open = el("button", { type: "button", class: "text-btn", "data-file-open": m.id + ":" + idx, "data-file-dir": m.dir, "data-file-rev": String(rev), ...(revKey ? { "data-file-rev-key": revKey } : {}), hidden: !!savedDownload, onclick: (e) => openFile(m.id, idx, f.name, e.currentTarget, slot, m.dir, rev, revKey) }, "Open");
     // A file sent from here opens only when the backend says a kept copy
     // is openable; without that word it is with the recipient only. A
     // received one opens unless the backend says it is not openable.
@@ -825,21 +1018,22 @@ async function fetchFile(id, i, dir, host = currentHost) {
 
 // openFile shows a received picture in place, or saves any other file
 // under its safe name; its object URL lives until the conversation changes.
-async function openFile(id, i, name, button, slot, dir) {
+async function openFile(id, i, name, button, slot, dir, rev = 0, revKey = "") {
   button.disabled = true;
   button.setAttribute("aria-busy", "true");
   announce("Opening " + name + "…");
   const host = currentHost, gen = state.gen; // the membership this file is in
+  const matchOpener = b => b.dataset.fileOpen === id + ":" + i && b.dataset.fileDir === dir && (b.dataset.fileRev || "0") === String(rev) && (b.dataset.fileRevKey || "") === revKey;
   try {
     const { bytes, image } = await fetchFile(id, i, dir, host);
-    if (gen !== state.gen) return; // that workspace is no longer shown
+    if (gen !== state.gen || !isCurrentFileRevision(id, dir, rev, revKey)) return; // workspace or revision changed
     const url = URL.createObjectURL(new Blob([bytes], { type: image || "application/octet-stream" }));
-    state.opened.push(url);
     if (image) {
       const picture = el("img", { src: url, alt: name, class: "file-preview" });
       await picture.decode();
-      if (!alive || gen !== state.gen) return;
-      const viewer = el("dialog", { class: "file-viewer", "aria-label": name },
+      if (!alive || gen !== state.gen || !isCurrentFileRevision(id, dir, rev, revKey)) { URL.revokeObjectURL(url); return; }
+      state.opened.push(url);
+      const viewer = el("dialog", { class: "file-viewer", "aria-label": name, "data-file-open": id + ":" + i, "data-file-dir": dir, "data-file-rev": String(rev), ...(revKey ? { "data-file-rev-key": revKey } : {}) },
         picture,
         el("div", { class: "file-viewer-actions" },
           el("a", { href: url, download: name, class: "text-btn" }, "Save " + name),
@@ -848,7 +1042,7 @@ async function openFile(id, i, name, button, slot, dir) {
       root.append(viewer);
       viewer.addEventListener("close", () => {
         viewer.remove();
-        const opener = button.isConnected ? button : [...root.querySelectorAll("[data-file-open]")].find(b => b.dataset.fileOpen === id + ":" + i);
+        const opener = button.isConnected ? button : [...root.querySelectorAll("[data-file-open]")].find(matchOpener);
         if (alive && opener) opener.focus({preventScroll: true});
         else if (alive) focusZoomLayer($("zoom"));
       }, {once: true});
@@ -856,10 +1050,11 @@ async function openFile(id, i, name, button, slot, dir) {
     } else {
       // Not a picture: a link the person clicks to save it, where their
       // browser puts downloads. Nothing is claimed about where it went.
+      state.opened.push(url);
       const a = el("a", { href: url, download: name, class: "text-btn file-download" }, "Download " + name);
-      state.downloads[dir + ":" + id + ":" + i] = {url};
+      state.downloads[fileCacheKey(dir, id, i, rev, revKey)] = {url};
       // A pushed view can replace the original opener while decryption awaits.
-      const currentButton = button.isConnected ? button : [...root.querySelectorAll("[data-file-open]")].find(b => b.dataset.fileOpen === id + ":" + i && b.dataset.fileDir === dir);
+      const currentButton = button.isConnected ? button : [...root.querySelectorAll("[data-file-open]")].find(matchOpener);
       const currentSlot = currentButton?.closest(".file")?.querySelector(".file-open");
       if (currentSlot) { fill(currentSlot, a); currentButton.hidden = true; a.focus(); }
     }
@@ -3273,39 +3468,108 @@ function guestActionDialog(g, t, action) {
     } });
 }
 
+function inviteScopeInfo(t, selectedTopic = "") {
+  const roots = personRoots(state.overview, t);
+  const mainRoot = roots.length ? choosePersonMain(roots, t?.peer?.person) : "";
+  const isPersonDM = !!t && !!mainRoot && roots.length > 0;
+  const isSecondaryRoot = isPersonDM && t.id !== mainRoot;
+  const hasMultipleRoots = isPersonDM && roots.length > 1;
+  const peerLabel = t?.peer?.label || t?.peer?.address || "this person";
+  const rootEntry = t && isSecondaryRoot ? personTopicEntries(roots, { [t.id]: t }, mainRoot).find(e => e.conv === t.id && e.topic === "") : null;
+  const topicName = selectedTopic
+    ? (t?.topics?.find(x => x.id === selectedTopic)?.title || "Selected topic")
+    : isSecondaryRoot
+      ? (rootEntry?.title || t?.main_topic?.title || "Main flow")
+      : (t?.main_topic?.renamed && t.main_topic.title ? t.main_topic.title : "Main flow");
+  if (!hasMultipleRoots) {
+    return {
+      topicName, convName: topicName,
+      topicDescription: "Chosen history and future messages stay within this topic, even if it is renamed.",
+      chatLabel: "Whole chat",
+      chatDescription: "They can take part across this chat’s topics.",
+      hasMultipleRoots: false, isSecondaryRoot: false,
+    };
+  }
+  const convName = isSecondaryRoot
+    ? (rootEntry?.title || t?.main_topic?.title || topicName)
+    : (t?.main_topic?.renamed && t.main_topic.title ? t.main_topic.title : "Main flow");
+  return {
+    topicName, convName,
+    topicDescription: "Chosen history and future messages stay within this topic of this conversation, even if it is renamed.",
+    chatLabel: "Whole conversation",
+    chatDescription: isSecondaryRoot
+      ? "They can take part across all topics in this conversation (“" + convName + "”), not other conversations with " + peerLabel + "."
+      : "They can take part across all topics in this conversation, not other conversations with " + peerLabel + ".",
+    hasMultipleRoots: true, isSecondaryRoot,
+  };
+}
+
 function inviteHumanDialog(t, address = "") {
   if (!inviteRights(t).people) { announce("Only current conversation members can invite a human guest here."); return; }
   const transport = currentHost, gen = state.gen, ws = wsNow(), current = () => gen === state.gen && ws === wsNow() && state.dm === t.id;
+  const selectedTopic = topicSelections[t.id] || "";
+  const scopeCopy = inviteScopeInfo(t, selectedTopic);
+  let scope = selectedTopic ? "topic" : "chat";
+  const scopeTopic = choice("radio", "guest-invite-scope", "topic", el("span", {}, el("strong", {}, "Only this topic: " + scopeCopy.topicName), " — ", scopeCopy.topicDescription));
+  const scopeChat = choice("radio", "guest-invite-scope", "chat", el("span", {}, el("strong", {}, scopeCopy.chatLabel), " — ", scopeCopy.chatDescription));
+  scopeTopic.input.checked = scope === "topic";
+  scopeChat.input.checked = scope === "chat";
   const members = humanGroup(t) ? t.members : [state.overview.person, t.peer], addresses = new Set(members.flatMap(p => [p.address, ...(p.devices || []).map(d => d.address)]));
   const host = el("input", { id: "guest-host", type: "text", placeholder: "person/device, e.g. carol/desk", autocomplete: "off", spellcheck: "false", maxlength: "65" });
   host.value = address; // chosen from @ (an exact directory entry), still editable here
   const candidates = directory().current ? directory().members.filter(p => !addresses.has(p.address)) : [];
   const updateNote=el("p",{class:"hint",role:"status"});let checkedHost="";
   const checkHost=async()=>{const chosen=host.value.trim();checkedHost="";updateNote.textContent="Checking their app…";try{const v=await api("/api/dm/guest/check",{conv:t.id,host:chosen},transport);if(current()&&host.value.trim()===chosen){checkedHost=chosen;updateNote.textContent=v.text||"";$("dialog-ok").textContent=v.needs_update?.some(p=>p.role==="guest")?"Invite · waits for update":"Invite person";}}catch(e){if(current()&&host.value.trim()===chosen)updateNote.textContent="Could not check this person’s app. Try again.";}};
-  // Blur must not insert status text between a checkbox pointer-down and up.
-  host.addEventListener("input",()=>{checkedHost="";updateNote.textContent="";});
-  const picks = candidates.map(p => el("button", { type: "button", class: "text-btn", onclick: () => { host.value = p.address;void checkHost(); } }, el("strong", {}, p.label || "Someone"), " · ", el("small", {}, niceGoogleDevice(p.address))));
   const ref = m => m.lid || m.id;
-  const share = t.messages.filter(m => !m.event && !m.excerpt_pid && !m.deleted).slice(-30).map(m => choice("checkbox", "guest-share", ref(m), el("span", {}, dmAuthor(m, t) + ": " + (firstLine(m.body, 70) || "(files only)"), (m.attachments || []).map(f => el("span", { class: "tag" }, f.name + " · " + size(f.size))))));
+  const msgByRef = new Map((t.messages || []).map(m => [ref(m), m]));
+  const shareBox = el("div", { class: "choices-list" });
   const fileConsent = choice("checkbox", "guest-file-consent", "yes", "Share files attached to the earlier messages I select with this person after acceptance.");
-  share.forEach(c => c.input.addEventListener("change", () => { fileConsent.input.checked = false; }));
+  const fileWarning = el("p", { class: "hint", role: "status", "data-invite-file-warning": "", hidden: true });
+  let share = [];
+  const syncFileConsent = () => {
+    const chosen = host.value.trim();
+    const hasRoute = !!chosen && !addresses.has(chosen);
+    const fileCount = share.filter(c => c.input.checked).reduce((n, c) => n + ((msgByRef.get(c.input.value)?.attachments) || []).length, 0);
+    const showFiles = hasRoute && fileCount > 0;
+    fileConsent.row.hidden = !showFiles;
+    fileWarning.hidden = !showFiles || fileConsent.input.checked;
+    fileWarning.textContent = !fileWarning.hidden ? "These messages carry " + plural(fileCount, "file", "files") + ": tick file sharing above, or deselect messages with files." : "";
+  };
+  const rebuildShare = () => {
+    const eligible = (t.messages || []).filter(m => !m.event && !m.excerpt_pid && !m.deleted && (scope === "chat" || (m.topic || "") === selectedTopic)).slice(-30);
+    share = eligible.map(m => choice("checkbox", "guest-share", ref(m), el("span", {}, dmAuthor(m, t) + ": " + (firstLine(m.body, 70) || "(files only)"), (m.attachments || []).map(f => el("span", { class: "tag" }, f.name + " · " + size(f.size))))));
+    share.forEach(c => c.input.addEventListener("change", () => { fileConsent.input.checked = false; syncFileConsent(); }));
+    fileConsent.input.checked = false;
+    fill(shareBox, ...(share.length ? share.map(c => c.row) : [el("p", { class: "hint" }, "No earlier messages.")]));
+    syncFileConsent();
+  };
+  // Blur must not insert status text between a checkbox pointer-down and up.
+  host.addEventListener("input",()=>{checkedHost="";updateNote.textContent="";syncFileConsent();});
+  const picks = candidates.map(p => el("button", { type: "button", class: "text-btn", onclick: () => { host.value = p.address; syncFileConsent(); void checkHost(); } }, el("strong", {}, p.label || "Someone"), " · ", el("small", {}, niceGoogleDevice(p.address))));
+  scopeTopic.input.addEventListener("change", () => { if (scopeTopic.input.checked) { scope = "topic"; rebuildShare(); } });
+  scopeChat.input.addEventListener("change", () => { if (scopeChat.input.checked) { scope = "chat"; rebuildShare(); } });
   const note = el("input", { id: "guest-note", type: "text", maxlength: "200", autocomplete: "off" });
-  fileConsent.input.addEventListener("change", () => { if (fileConsent.input.checked && $("dialog-error").textContent === "Selected context includes files. Confirm file sharing, or deselect those messages.") $("dialog-error").textContent = ""; });
+  fileConsent.input.addEventListener("change", () => {
+    syncFileConsent();
+    if (fileConsent.input.checked && $("dialog-error").textContent === "Selected context includes files. Confirm file sharing, or deselect those messages.") $("dialog-error").textContent = "";
+  });
+  rebuildShare();
   if(address)void checkHost();
   dialog({ title: "Bring in human", body: [updateNote,
+    el("fieldset", { class: "choices", "data-invite-scope": "" }, el("legend", {}, "Where can they take part?"), scopeTopic.row, scopeChat.row),
     humanGroup(t) && el("p", {class:"hint"}, "Current group members shared with the guest: " + joinedNames(members.map(p => p.label || p.address)) + ". This is guest participation, not permanent membership. Guests cannot invite or manage members."),
     el("p", {}, "Selected earlier messages and files are shared after they join. They’ll also receive new messages while they’re here."),
     el("label", { for: "guest-host", class: "field-label" }, "Person’s address"), host, el("button",{type:"button",class:"text-btn",onclick:()=>void checkHost()},"Check app compatibility"), el("div", { class: "agent-actions" }, picks),
-    el("fieldset", { class: "choices" }, el("legend", {}, "Earlier context to share after acceptance"), share.length ? share.map(c => c.row) : el("p", { class: "hint" }, "No earlier messages."), el("p", { class: "hint" }, "None unless selected. Unselected earlier text and files remain private.")), fileConsent.row,
+    el("fieldset", { class: "choices" }, el("legend", {}, "Earlier context to share after acceptance"), shareBox, el("p", { class: "hint" }, "None unless selected. Unselected earlier text and files remain private.")), fileConsent.row, fileWarning,
     el("label", { for: "guest-note", class: "field-label" }, "Optional note"), note,
     el("p", {class:"hint"}, humanGroup(t) ? "Current members can remove this guest; the guest can leave. No group membership or task permission is granted. Already shared copies remain." : "Either original person can remove them; they can leave. Already shared copies remain.")], ok: "Invite person",
     run: async () => {
       if (!current()) throw new Error("Conversation or workspace changed. Reopen the invitation there.");
       const address = host.value.trim(), selected = share.filter(c => c.input.checked).map(c => c.input.value);
       if (!address || addresses.has(address)) throw new Error("Choose the exact address of someone outside this conversation.");
-      if (t.messages.some(m => selected.includes(ref(m)) && (m.attachments || []).length) && !fileConsent.input.checked) throw new Error("Selected context includes files. Confirm file sharing, or deselect those messages.");
+      if ((t.messages || []).some(m => selected.includes(ref(m)) && (m.attachments || []).length) && !fileConsent.input.checked) throw new Error("Selected context includes files. Confirm file sharing, or deselect those messages.");
       if(checkedHost!==address){await checkHost();if(checkedHost!==address)throw Error("Could not check this person’s app. Try again.");}
-      await api("/api/dm/guest/invite", { conv: t.id, host: address, share: selected, note: note.value }, transport);
+      await api("/api/dm/guest/invite", { conv: t.id, ...(scope === "topic" ? { topic: selectedTopic } : {}), host: address, share: selected, note: note.value }, transport);
       if (current()) { announce("Human invited. No earlier context or files leave before acceptance."); await loadDM(); }
     } });
 }
@@ -3620,30 +3884,21 @@ function choice(type, name, value, label) {
 function inviteDialog(t) {
   if (!inviteRights(t).assistants) { announce("Invite an assistant while joined to its exact topic."); return; }
   const guest = dmHumanGuest(t), parent = guest && guestAuthor(t), topic = parent?.topic;
+  const selectedTopic = guest ? (topic || "") : (topicSelections[t.id] || "");
+  const scopeCopy = inviteScopeInfo(t, selectedTopic);
+  let scope = guest || selectedTopic ? "topic" : "chat";
+  const scopeTopic = choice("radio", "agent-invite-scope", "topic", el("span", {}, el("strong", {}, "Only this topic: " + scopeCopy.topicName), " — ", scopeCopy.topicDescription));
+  const scopeChat = choice("radio", "agent-invite-scope", "chat", el("span", {}, el("strong", {}, scopeCopy.chatLabel), " — ", scopeCopy.chatDescription));
+  scopeTopic.input.checked = scope === "topic";
+  scopeChat.input.checked = scope === "chat";
+  if (guest) { scopeTopic.input.disabled = true; scopeChat.input.disabled = true; }
   const me = state.overview.person;
   const transport = currentHost, gen = state.gen, ws = wsNow();
   let catalogHost = "", catalog = [], catalogError = "", catalogSeq = 0;
   const named = el("select", { id: "invite-agent", "aria-label": "Agent on selected host" }, el("option", { value: "" }, "Choose a configured agent"));
   const catalogStatus = el("p", { class: "hint", role: "status" }, "Choose a computer, then a configured agent.");
   const modelStatus=el("div");
-  const showModel=()=>fill(modelStatus,ownModelReport(catalogHost,named.value));
-  named.addEventListener("change",showModel);
   const current = () => gen === state.gen && wsNow() === ws && state.dm === t.id && (!guest || inviteRights(state.dmData).assistants && guestAuthor(state.dmData)?.pid === parent.pid && guestAuthor(state.dmData)?.topic === topic);
-  const loadCatalog = async address => {
-    const seq = ++catalogSeq;
-    catalogHost = address; catalog = []; catalogError = ""; named.disabled = true;
-    fill(named, el("option", { value: "" }, "Choose a configured agent"));
-    showModel();
-    catalogStatus.textContent = "Loading agents on " + address + "…";
-    try {
-      const records = await readAgentCatalog(address, transport);
-      if (!current() || seq !== catalogSeq) return;
-      catalog = records;
-      fill(named, el("option", { value: "" }, "Choose a configured agent"), records.filter(a=>a.harness).map(a => el("option", { value: a.id, title: a.id + " · " + a.host }, catalogLabel(a, records))));
-      catalogStatus.textContent = "Agent names are supplied by this computer. Its owner still decides which tasks may run. Only the earlier messages you choose are shared.";
-    } catch (e) { if (current() && seq === catalogSeq) { catalogError = e.message; catalogStatus.textContent = "Named agents unavailable: " + e.message + " Update or configure an agent on this device."; } }
-    finally { if (current() && seq === catalogSeq) {named.disabled = false;showModel();} }
-  };
   // A browser device runs no agent. External hosts come from this workspace's
   // current directory; listing does not verify a real-world owner or grant trust.
   const browser = transport?.platform === "browser" || !!state.overview.device;
@@ -3659,27 +3914,67 @@ function inviteDialog(t) {
   const memberAddresses = new Set(humanGroup(t) ? devices.map(d=>d.address) : [me.address, t.peer.address, ...(me.devices || []).map(d => d.address), ...(t.peer.devices || []).map(d => d.address)]);
   const external = new Set(!guest && directory().current ? directory().members.filter(m => !memberAddresses.has(m.address)).map(m => m.address) : []);
   for (const address of external) hosts.push(choice("radio", "agent-host", address, "External host · " + address));
-  hosts.forEach(c => c.input.addEventListener("change", () => { if (c.input.checked) loadCatalog(c.input.value); }));
-  const shareable = m => !m.event && (guest ? !m.deleted && m.topic === topic && (!m.excerpt_pid || m.excerpt_pid === parent.pid) : !m.excerpt_pid);
-  const share = t.messages.filter(shareable).slice(-30)
-    .map((m) => choice("checkbox", "agent-share", m.id, el("span", {}, dmAuthor(m, t) + ": " + (firstLine(m.body, 70) || "(files only)"),
-      (m.attachments || []).map(f => el("span", { class: "tag" }, f.name + " · " + size(f.size))))));
+  const msgByID = new Map((t.messages || []).map(m => [m.id, m]));
+  const shareBox = el("div", { class: "choices-list" });
   const fileConsent = choice("checkbox", "agent-file-consent", "yes", "Let this assistant read files attached to the messages I select.");
-  share.forEach(c => c.input.addEventListener("change", () => { fileConsent.input.checked = false; }));
+  const fileWarning = el("p", { class: "hint", role: "status", "data-invite-file-warning": "", hidden: true });
+  let share = [];
+  const syncFileConsent = () => {
+    const hasHost = hosts.some(c => c.input.checked);
+    const hasRoute = hasHost && !!named.value && !named.disabled;
+    const fileCount = share.filter(c => c.input.checked).reduce((n, c) => n + ((msgByID.get(c.input.value)?.attachments) || []).length, 0);
+    const showFiles = hasRoute && fileCount > 0;
+    fileConsent.row.hidden = !showFiles;
+    fileWarning.hidden = !showFiles || fileConsent.input.checked;
+    fileWarning.textContent = !fileWarning.hidden ? "These messages carry " + plural(fileCount, "file", "files") + ": tick file sharing above, or deselect messages with files." : "";
+  };
+  const shareable = m => !m.event && (guest ? !m.deleted && (m.topic || "") === selectedTopic && (!m.excerpt_pid || m.excerpt_pid === parent.pid) : !m.excerpt_pid && (scope === "chat" || (m.topic || "") === selectedTopic));
+  const rebuildShare = () => {
+    share = (t.messages || []).filter(shareable).slice(-30)
+      .map((m) => choice("checkbox", "agent-share", m.id, el("span", {}, dmAuthor(m, t) + ": " + (firstLine(m.body, 70) || "(files only)"),
+        (m.attachments || []).map(f => el("span", { class: "tag" }, f.name + " · " + size(f.size))))));
+    share.forEach(c => c.input.addEventListener("change", () => { fileConsent.input.checked = false; syncFileConsent(); }));
+    fileConsent.input.checked = false;
+    fill(shareBox, ...(share.length ? share.map(c => c.row) : [el("p", { class: "hint" }, "No messages yet.")]));
+    syncFileConsent();
+  };
+  const showModel=()=>{fill(modelStatus,ownModelReport(catalogHost,named.value));syncFileConsent();};
+  named.addEventListener("change",showModel);
+  const loadCatalog = async address => {
+    const seq = ++catalogSeq;
+    catalogHost = address; catalog = []; catalogError = ""; named.disabled = true;
+    fill(named, el("option", { value: "" }, "Choose a configured agent"));
+    showModel();
+    catalogStatus.textContent = "Loading agents on " + address + "…";
+    try {
+      const records = await readAgentCatalog(address, transport);
+      if (!current() || seq !== catalogSeq) return;
+      catalog = records;
+      fill(named, el("option", { value: "" }, "Choose a configured agent"), records.filter(a=>a.harness).map(a => el("option", { value: a.id, title: a.id + " · " + a.host }, catalogLabel(a, records))));
+      catalogStatus.textContent = "Agent names are supplied by this computer. Its owner still decides which tasks may run. Only the earlier messages you choose are shared.";
+    } catch (e) { if (current() && seq === catalogSeq) { catalogError = e.message; catalogStatus.textContent = "Named agents unavailable: " + e.message + " Update or configure an agent on this device."; } }
+    finally { if (current() && seq === catalogSeq) {named.disabled = false;showModel();} }
+  };
+  hosts.forEach(c => c.input.addEventListener("change", () => { if (c.input.checked) loadCatalog(c.input.value); syncFileConsent(); }));
+  scopeTopic.input.addEventListener("change", () => { if (scopeTopic.input.checked) { scope = "topic"; rebuildShare(); } });
+  scopeChat.input.addEventListener("change", () => { if (scopeChat.input.checked) { scope = "chat"; rebuildShare(); } });
+  fileConsent.input.addEventListener("change", syncFileConsent);
   const tasks = guest ? [] : humanGroup(t) ? [...new Map(devices.filter(d=>d.fingerprint).map(d=>[d.fingerprint,choice("checkbox","agent-tasks",d.fingerprint,(d.person===me.person?"You":d.label)+" on "+d.address)])).values()] : [[me, "You"], [t.peer, t.peer.label]].filter(([p]) => p.fingerprint)
     .map(([p, label]) => choice("checkbox", "agent-tasks", p.fingerprint, label));
   const note = el("input", { id: "agent-note", type: "text", maxlength: "200", autocomplete: "off" });
   const picked = (cs) => cs.filter((c) => c.input.checked).map((c) => c.input.value);
+  rebuildShare();
   dialog({
     title: "Add an assistant to " + (humanGroup(t) ? "this group" : "this DM"),
     body: [el("p", {}, guest ? "Your own assistant joins only this topic and leaves when your guest participation ends. Choose only context already shared with you." : humanGroup(t) ? "The agent stays as a member after its owner accepts. Every member can ask it; its owner decides what runs. Choosing an agent already here shares more messages with the same membership." : "It joins only if its owner accepts, on their computer. You both see the invitation, what it may be shown and who may give it tasks."),
+      el("fieldset", { class: "choices", "data-invite-scope": "" }, el("legend", {}, "Where can they take part?"), scopeTopic.row, scopeChat.row),
       el("fieldset", { class: "choices" }, el("legend", {}, "Whose agent"), hosts.map((c) => c.row)),
       !guest && el("p", { class: "hint" }, "External hosts are listed by this workspace's server, not verified real-world owners. Choose an exact named agent; its host must prove support and its owner must accept."),
       el("label", { for: "invite-agent", class: "field-label" }, "Assistant on that host"), named, catalogStatus, modelStatus,
       el("fieldset", { class: "choices" }, el("legend", {}, "Earlier messages it may be shown"),
-        share.length ? share.map((c) => c.row) : el("p", { class: "hint" }, "No messages yet."),
+        shareBox,
         el("p", { class: "hint" }, "None unless you choose. Only selected messages and their available attached files become visible to this agent. Unselected history and files are excluded; unavailable bytes are reported as missing. No private agent session is copied.")),
-      fileConsent.row,
+      fileConsent.row, fileWarning,
       !guest && el("fieldset", { class: "choices" }, el("legend", {}, "Tasks without asking its owner each time"), tasks.map((c) => c.row),
         el("p", { class: "hint" }, humanGroup(t) ? "Every current member can ask the same agent. Its owner approves questions and tasks. If the agent is already here, this only shares more selected messages; it grants no new task permission." : "Either of you can ask it questions or give it tasks. A task from someone not chosen here waits for its owner to accept it.")),
       el("label", { for: "agent-note", class: "field-label" }, "A note for its owner (optional)"), note],
@@ -3701,7 +3996,7 @@ function inviteDialog(t) {
         const selected=catalog.find(a=>a.id===agentID);
         if (!fresh.some(a => a.id === agentID && a.harness === selected.harness && a.host_key === selected.host_key)) throw new Error("That agent or host key changed. Refresh agents; nothing was invited.");
       }
-      if (t.messages.some(m => picked(share).includes(m.id) && (m.attachments || []).length) && !fileConsent.input.checked) throw new Error("Selected messages include files. Confirm file access, or deselect those messages.");
+      if ((t.messages || []).some(m => picked(share).includes(m.id) && (m.attachments || []).length) && !fileConsent.input.checked) throw new Error("Selected messages include files. Confirm file access, or deselect those messages.");
       if (guest) {
         const [latest, overview] = await Promise.all([api("/api/dm?id=" + encodeURIComponent(t.id), undefined, transport), api("/api/overview", undefined, transport)]);
         const own = overview.person, device = [own, ...(own?.devices || [])].find(d => d?.address === host), original = ownDevices.find(d => d.address === host);
@@ -3709,7 +4004,8 @@ function inviteDialog(t) {
         if (own?.person !== me.person || !device || !original || device.fingerprint !== original.fingerprint || !runsAgentIn(overview, host)) throw new Error("Your agent host is no longer current. Reopen this invitation.");
         if (picked(share).some(id => !latest.messages.some(m => m.id === id && shareable(m)))) throw new Error("Selected context is no longer available in this topic. Reopen this invitation.");
       }
-      await api("/api/dm/agent/invite", { conv: t.id, host, ...(agentID ? { agent_id: agentID } : {}), ...(guest ? {topic} : {}), share: picked(share), tasks_from: picked(tasks), note: note.value }, transport);
+      const useTopic = guest || scope === "topic";
+      await api("/api/dm/agent/invite", { conv: t.id, host, ...(agentID ? { agent_id: agentID } : {}), ...(useTopic ? { topic: selectedTopic } : {}), share: picked(share), tasks_from: picked(tasks), note: note.value }, transport);
       if (!current()) return;
       announce(humanGroup(t) && t.agents?.some(a=>["active","invited"].includes(a.state)&&a.host.address===host&&(a.agent_id||"")===agentID) ? "Shared more messages with the agent already here." : "Invited. Its owner accepts or declines it on their computer.");
       await loadDM();
@@ -4327,7 +4623,9 @@ function editOutcome(m) {
   return typeof text === "string" ? el("span", { class: "edited", role: "status" }, " · " + text) : null;
 }
 
-const shownText = (m) => (m.deleted ? "" : m.edited && typeof m.text === "string" ? m.text : m.body);
+const shownText = (m) => (m.deleted ? "" : m.edited ? (typeof m.text === "string" ? m.text : "") : (m.body || ""));
+const messageAttachments = (m) => (Array.isArray(m.attachments) ? m.attachments : Array.isArray(m.files) ? m.files : []);
+const editSourceOf = (m) => ({ dir: m.dir, revision: revisionTokenOf(m), revisionKey: revisionKeyOf(m), text: shownText(m), files: JSON.stringify(messageAttachments(m).map(f => [f.name || "", f.size || 0])) });
 // A reactor is {id, label} (a person, or a device address): two people with
 // one label stay two entries; the label alone is never an identity. An
 // assistant's own reaction (assistant: true, with host, agent_id, pid) is
@@ -4349,13 +4647,13 @@ const quickEmoji = ["👍", "❤️", "😂", "🎉", "👀", "✅",
 const canDo = (m, what) => !m.excerpt_pid && !(state.dm && (dmVisitor() || dmHumanGuest())) && Array.isArray(m.can) && m.can.includes(what);
 const controlRef = (m, conv) => (conv ? { conv, id: m.id, dir: m.dir } : { id: m.id, dir: m.dir });
 
-async function control(what, body, done, countReaction = false) {
-  const host = currentHost, gen = state.gen; // the membership the message is in
+async function control(what, body, done, countReaction = false, hostOverride = null) {
+  const host = hostOverride || currentHost, gen = state.gen; // the membership the message is in
   try {
     const r = await api("/api/message/" + what, body, host);
     if (countReaction) recordReaction(body.emoji);
     announce(r.note || "Done.");
-    if (gen !== state.gen) { if (done) done(null); return; }
+    if (gen !== state.gen || host !== currentHost) { if (done) done(null); return; }
     if (state.dm) await loadDM(false); else await loadThread(false);
     if (done) done(null);
   } catch (e) {
@@ -4443,9 +4741,10 @@ function messageMenu(m, conv, bubble, body = bubble) {
       message:{id:m.id, topic:m.topic, body:shownText(m)}, current, freshID:sendID(),
       moved:() => { announce("Message moved."); void refetch(false); }});
   }}, "Move to topic…"));
-  if(canMarkPersonal(m,conv))for(const [label,fromHere] of [["Mark unread",false],["Mark unread from here",true]])items.push(el("button",{type:"button",onclick:e=>{e.currentTarget.closest("details").open=false;void markPersonalUnread(m,conv,fromHere);}},label));
-  if (canDo(m, "edit")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; editInPlace(m, conv, bubble); } }, "Edit"));
-  if (canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
+  const frozen = conv && state.dmData?.id === conv && state.dmData.frozen;
+  if(!frozen && canMarkPersonal(m,conv))for(const [label,fromHere] of [["Mark unread",false],["Mark unread from here",true]])items.push(el("button",{type:"button",onclick:e=>{e.currentTarget.closest("details").open=false;void markPersonalUnread(m,conv,fromHere);}},label));
+  if (!frozen && canDo(m, "edit")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; editInPlace(m, conv, bubble); } }, "Edit"));
+  if (!frozen && canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
   const quoteRoot = body?.querySelector("[data-quote-root]");
   let fragment;
   const canQuote = () => alive && !!conv && state.dmData?.id === conv && !state.dmData.frozen &&
@@ -4484,47 +4783,379 @@ function messageMenu(m, conv, bubble, body = bubble) {
   return details;
 }
 
-// editInPlace replaces the bubble's text with a box: Save sends a revision,
-// Cancel keeps everything. A question or task says that its agent keeps
-// what it already got.
-function editInPlace(m, conv, bubble) {
-  const p = bubble.querySelector(".body");
-  if (!p || bubble.querySelector(".edit-box")) return;
+function editOverLimit(draftFiles) {
+  const lim = fileLimits();
+  const maxCount = lim?.max_count || 8;
+  if (draftFiles.length > maxCount) return "A message takes at most " + maxCount + " files.";
+  const added = draftFiles.filter(f => f.kind === "new");
+  if (!added.length) return "";
+  if (!lim) return "Files cannot be attached here.";
+  const big = added.find(f => f.size > lim.max_file);
+  if (big) return big.name + " is larger than " + size(lim.max_file) + (state.overview?.device ? ", this browser's limit: send it from a computer with AgentNet." : ".");
+  if (lim.max_message && added.reduce((n, f) => n + f.size, 0) > lim.max_message) {
+    return "Together these files are more than " + size(lim.max_message) + ", this browser's limit for one message: attach fewer at a time.";
+  }
+  return "";
+}
+
+// editInPlace replaces the bubble's text and attachments with an inline editor:
+// Save sends a revision (MEL-913: text + optional ordered files list, base_rev and base_revision_key),
+// Cancel keeps everything. A question or task says that its agent keeps what it got.
+function editInPlace(m, conv, bubble, rebased = null) {
+  if (!bubble || bubble.querySelector(".edit-box") || !canDo(m, "edit")) return;
+  if (conv && state.dmData?.id === conv && state.dmData.frozen) return;
+  const host = currentHost, gen = state.gen, ws = wsNow();
+  const current = () => alive && currentHost === host && state.gen === gen && wsNow() === ws;
+  const p = bubble.querySelector(".body") || null;
+  const existingFilesEl = bubble.querySelector(".files, .zoom-files") || null;
+  const origEditSource = editSourceOf(m);
   const box = el("div", { class: "edit-box" });
+  let currentBubble = bubble;
+  const activeBubble = () => box.closest(".bubble, .zoom-message") || currentBubble;
   box.originalBody = p;
+  box.originalFiles = existingFilesEl;
+  box.editSource = origEditSource;
+  if (rebased) bubble.editSource = origEditSource;
+  box.editMessageId = m.id;
+  box.editDraftId = JSON.stringify([conv || "", m.dir || "", m.id || "", origEditSource.revision]);
   box.messageSelector = bubble.matches("[data-mid]") ? '[data-mid="' + CSS.escape(m.id) + '"]' : "#m-" + CSS.escape(m.id);
   const ta = el("textarea", { rows: "3", "aria-label": "New text" });
   const decoded = decodeMentions(replyText(shownText(m))); // edited as @Name; each untouched mention keeps its exact reference
-  let spans = decoded.spans, edited = decoded.text;
-  ta.value = decoded.text;
+  let spans = rebased?.textEdited ? rebased.spans.map(s => ({ ...s })) : decoded.spans;
+  let edited = rebased?.textEdited ? rebased.text : decoded.text;
+  ta.value = edited;
+  const origFiles = messageAttachments(m);
+  const baseRev = Number(m.revision || 0);
+  const baseRevisionKey = revisionKeyOf(m);
+  const canAttach = !!fileLimits() && typeof host.stage === "function";
+  let editFileSeq = 0, saving = false, stale = false, editSaved = false, replaceKey = null;
+  let draftFiles = origFiles.map((f, i) => ({ kind: "keep", key: ++editFileSeq, keep: i, name: f.name || "file", size: f.size || 0 }));
+  if (rebased?.newFiles?.length) {
+    for (const item of rebased.newFiles) {
+      draftFiles.push({
+        kind: "new",
+        key: ++editFileSeq,
+        file: item.file,
+        name: item.name || item.file.name || "file",
+        size: item.file.size,
+        url: rasterTypes.includes(item.file.type) ? URL.createObjectURL(item.file) : "",
+        staged: "",
+      });
+    }
+  }
   const err = el("p", { class: "error", role: "alert" });
+  const status = el("p", { class: "hint edit-status", role: "status" });
+  const fileList = el("ul", { class: "attach-list edit-files", "aria-label": "Message attachments" });
+  const addInput = el("input", { type: "file", multiple: true, hidden: true, tabindex: "-1", "aria-hidden": "true" });
+  const replaceInput = el("input", { type: "file", hidden: true, tabindex: "-1", "aria-hidden": "true" });
+  const makeNewItem = (file, pasted = false) => {
+    const name = pasted && (!file.name || /^image\.(png|jpe?g|gif|webp)$/i.test(file.name))
+      ? "pasted-image-" + stamp() + "." + ((file.type.split("/")[1] || "png").replace("jpeg", "jpg")) : file.name || "file";
+    return { kind: "new", key: ++editFileSeq, file, name, size: file.size, url: rasterTypes.includes(file.type) ? URL.createObjectURL(file) : "", staged: "" };
+  };
+  const cleanupEdit = () => {
+    for (const f of draftFiles) { if (f.url) { URL.revokeObjectURL(f.url); f.url = ""; } }
+    discardStaged(draftFiles.filter(f => f.kind === "new"), host);
+  };
+  box.cleanupEdit = cleanupEdit;
+  const filesChanged = () => draftFiles.length !== origFiles.length || draftFiles.some((f, i) => f.kind !== "keep" || f.keep !== i);
+  const hasUnsavedDraft = () => ta.value !== decoded.text || filesChanged();
+  const findLiveMessage = () => {
+    const view = conv ? (state.dmData?.id === conv ? state.dmData : null) : (!state.dm ? state.data : null);
+    if (!view || !Array.isArray(view.messages)) return { view: null, live: null };
+    return { view, live: view.messages.find(x => x.id === m.id && x.dir === m.dir) || null };
+  };
+  const canReload = (live) => {
+    if (!live || live.deleted || !canDo(live, "edit")) return false;
+    if (conv && state.dmData?.id === conv && state.dmData.frozen) return false;
+    return true;
+  };
+  const checkRevision = () => {
+    const { view, live } = findLiveMessage();
+    if (view) {
+      if (conv && view.frozen) return { stale: true, live, reason: "This conversation is frozen. Copy any text you need, then close this draft." };
+      if (!live || live.deleted || !canDo(live, "edit")) return { stale: true, live, reason: "This message changed or can no longer be edited. Copy any text you need, then close this draft." };
+      if (!sameEditSource(editSourceOf(live), origEditSource)) {
+        return { stale: true, live, reason: "This message changed since you opened the editor. Review the latest message and reload before saving." };
+      }
+      return { stale: false, live, reason: "" };
+    }
+    const liveBubble = activeBubble();
+    const bubbleSource = liveBubble?.querySelector(".body")?.editSource || liveBubble?.editSource;
+    if (bubbleSource && !sameEditSource(bubbleSource, origEditSource)) {
+      return { stale: true, live, reason: "This message changed since you opened the editor. Review the latest message and reload before saving." };
+    }
+    return { stale: false, live, reason: "" };
+  };
+  const addEditFiles = (list, pasted = false) => {
+    if (saving || stale) return;
+    if (!canAttach) { err.textContent = "Files cannot be attached here."; return; }
+    let empty = false;
+    for (const file of list) {
+      if (!file || !file.size) { empty = true; continue; }
+      draftFiles.push(makeNewItem(file, pasted));
+    }
+    err.textContent = editOverLimit(draftFiles) || (empty ? "Folders and empty files can’t be attached." : "");
+    renderEditFiles();
+  };
+  addInput.addEventListener("change", () => {
+    const list = [...(addInput.files || [])];
+    addInput.value = "";
+    if (list.length) addEditFiles(list, false);
+  });
+  replaceInput.addEventListener("change", () => {
+    const file = replaceInput.files?.[0];
+    replaceInput.value = "";
+    const targetKey = replaceKey;
+    replaceKey = null;
+    if (!file || targetKey === null || saving || stale) return;
+    if (!file.size) { err.textContent = "Folders and empty files can’t be attached."; return; }
+    const idx = draftFiles.findIndex(x => x.key === targetKey);
+    if (idx < 0) return;
+    const prev = draftFiles[idx];
+    if (prev.url) URL.revokeObjectURL(prev.url);
+    if (prev.staged) discardStaged([prev], host);
+    draftFiles[idx] = makeNewItem(file, false);
+    err.textContent = editOverLimit(draftFiles);
+    renderEditFiles();
+  });
+  const attachBtn = canAttach ? el("button", { type: "button", class: "btn edit-attach", "aria-label": "Add files or images", onclick: () => { if (!saving && !stale) addInput.click(); } }, "Add files") : null;
+  function renderEditFiles() {
+    const locked = saving || stale;
+    fileList.hidden = !draftFiles.length;
+    fill(fileList, ...draftFiles.map(f => el("li", { class: "attach-chip", "data-edit-file": f.kind === "keep" ? "keep:" + f.keep : "new:" + f.key },
+      f.url ? el("img", { src: f.url, alt: "", class: "attach-thumb" }) : el("span", { class: "file-icon", "aria-hidden": "true" }, fileExt(f.name)),
+      el("span", { class: "file-text" },
+        el("span", { class: "file-name" }, f.name),
+        el("span", { class: "file-size" }, (f.kind === "new" ? "New · " : "") + size(f.size))),
+      canAttach && el("button", { type: "button", class: "text-btn edit-file-replace", disabled: locked, "aria-label": "Replace " + f.name, onclick: () => { if (saving || stale) return; replaceKey = f.key; replaceInput.value = ""; replaceInput.click(); } }, "Replace"),
+      el("button", { type: "button", class: "icon-btn remove-file", disabled: locked, "aria-label": "Remove " + f.name, onclick: () => {
+        if (saving || stale) return;
+        if (f.url) URL.revokeObjectURL(f.url);
+        if (f.staged) discardStaged([f], host);
+        draftFiles = draftFiles.filter(x => x.key !== f.key);
+        err.textContent = editOverLimit(draftFiles);
+        renderEditFiles();
+      } }, "×"))));
+    if (attachBtn) attachBtn.disabled = locked;
+  }
   ta.addEventListener("input", () => {
+    if (stale) return;
     const r = shiftMentions(spans, edited, ta.value);
     spans = r.kept; edited = ta.value;
     if (r.dropped.length) err.textContent = r.dropped.map(s => "@" + s.name).join(", ") + " is no longer an exact mention; the text stays.";
   });
-  const cancel = () => { box.replaceWith(box.originalBody); };
+  ta.addEventListener("paste", e => {
+    if (saving || stale || !canAttach) return;
+    const items = [...(e.clipboardData?.items || [])];
+    const files = items.filter(it => it.kind === "file").map(it => it.getAsFile()).filter(Boolean);
+    if (!files.length) return;
+    e.preventDefault();
+    addEditFiles(files, true);
+  });
+  box.addEventListener("dragover", e => {
+    if (!canAttach || saving || stale) return;
+    const t = e.dataTransfer;
+    if (!t || (!t.files.length && ![...(t.items || [])].some(i => i.kind === "file") && ![...t.types].includes("Files"))) return;
+    e.preventDefault();
+    t.dropEffect = "copy";
+  });
+  box.addEventListener("drop", e => {
+    const t = e.dataTransfer;
+    const hasFiles = !!t && (t.files.length > 0 || [...(t.items || [])].some(i => i.kind === "file") || [...t.types].includes("Files"));
+    if (!hasFiles) return;
+    e.preventDefault();
+    if (saving || stale) return;
+    if (!canAttach) { err.textContent = "Files cannot be attached here."; return; }
+    const files = t.files.length ? [...t.files] : [...(t.items || [])].filter(i => i.kind === "file").map(i => i.getAsFile()).filter(Boolean);
+    if (files.length) addEditFiles(files, false);
+  });
+  const restoreOriginal = () => {
+    cleanupEdit();
+    delete box.dataset.pending;
+    delete box.dataset.stale;
+    delete activeBubble()?.dataset.editPending;
+    if (box.originalFiles) box.originalFiles.hidden = false;
+    if (box.originalBody) box.replaceWith(box.originalBody);
+    else box.remove();
+  };
+  const cancel = () => { if (!saving) restoreOriginal(); };
+  const saveBtn = el("button", { type: "button", class: "btn primary" }, "Save");
+  const reloadBtn = el("button", { type: "button", class: "btn edit-reload", "data-edit-reload-latest": "", hidden: true }, "Reload latest");
+  const cancelBtn = el("button", { type: "button", class: "btn", onclick: cancel }, "Cancel");
+  const enterStale = (live, reason) => {
+    stale = true;
+    box.dataset.stale = "true";
+    delete box.dataset.pending;
+    delete activeBubble()?.dataset.editPending;
+    status.textContent = "";
+    discardStaged(draftFiles.filter(f => f.kind === "new"), host);
+    ta.readOnly = true;
+    saveBtn.disabled = true;
+    cancelBtn.disabled = false;
+    reloadBtn.hidden = !canReload(live);
+    reloadBtn.disabled = false;
+    err.textContent = reason || (canReload(live)
+      ? "This message changed since you opened the editor. Review the latest message and reload before saving."
+      : "This message changed or can no longer be edited. Copy any text you need, then close this draft.");
+    renderEditFiles();
+  };
+  box.markStaleEdit = (nextBubble, live) => {
+    if (editSaved) return false;
+    if (!stale && !saving && !hasUnsavedDraft()) return false;
+    currentBubble = nextBubble;
+    box.querySelector(".format-link[open]")?.close();
+    box.originalBody = null;
+    box.originalFiles = null;
+    enterStale(live);
+    nextBubble.append(box);
+    return true;
+  };
+  reloadBtn.addEventListener("click", () => {
+    if (saving || reloadBtn.disabled) return;
+    reloadBtn.disabled = true;
+    status.textContent = "Reloading latest message…";
+    void (async () => {
+      try {
+        if (!current()) { err.textContent = "Workspace changed. Reopen this edit there."; status.textContent = ""; return; }
+        let { live: latest } = findLiveMessage();
+        if (!latest || sameEditSource(editSourceOf(latest), origEditSource)) {
+          if (conv && state.dm === conv) await loadDM(false);
+          else if (!conv && !state.dm && state.thread) await loadThread(false);
+          if (!current()) return;
+          latest = findLiveMessage().live;
+        }
+        if (!canReload(latest)) {
+          status.textContent = "";
+          reloadBtn.hidden = true;
+          err.textContent = "This message can no longer be edited. Copy any text you need, then close this draft.";
+          return;
+        }
+        const carried = {
+          textEdited: ta.value !== decoded.text,
+          text: ta.value,
+          spans: spans.map(s => ({ ...s })),
+          newFiles: draftFiles.filter(f => f.kind === "new" && f.file).map(f => ({ file: f.file, name: f.name })),
+        };
+        const targetRow = box.closest(".msg, .zoom-message") || root.querySelector(box.messageSelector);
+        const targetBubble = targetRow?.matches(".bubble, .zoom-message") ? targetRow : targetRow?.querySelector(".bubble") || activeBubble();
+        restoreOriginal();
+        if (targetBubble?.isConnected) editInPlace(latest, conv, targetBubble, carried);
+      } catch (e) {
+        status.textContent = "";
+        err.textContent = e?.message || "Could not reload the latest message.";
+        reloadBtn.disabled = false;
+      }
+    })();
+  });
+  saveBtn.addEventListener("click", () => {
+    if (saving || stale || saveBtn.disabled) return;
+    if (!current()) { err.textContent = "Workspace changed. Reopen this edit there."; return; }
+    const preCheck = checkRevision();
+    if (preCheck.stale) { enterStale(preCheck.live, preCheck.reason); return; }
+    const encoded = encodeMentions(ta.value, spans).trim();
+    const limitErr = editOverLimit(draftFiles);
+    if (limitErr) { err.textContent = limitErr; return; }
+    if (!encoded && !draftFiles.length) {
+      err.textContent = origFiles.length ? "Add text or at least one file, or delete the message." : "Write the new text first.";
+      return;
+    }
+    const changedFiles = filesChanged();
+    const includeFiles = changedFiles || (!encoded && draftFiles.length > 0);
+    const finalText = withQuoteOf(shownText(m), encoded);
+    saving = true;
+    saveBtn.disabled = true;
+    cancelBtn.disabled = true;
+    box.dataset.pending = "true";
+    activeBubble().dataset.editPending = "true";
+    err.textContent = "";
+    const newCount = includeFiles ? draftFiles.filter(f => f.kind === "new" && !f.staged).length : 0;
+    status.textContent = newCount ? "Uploading " + plural(newCount, "file", "files") + "…" : "Saving edit…";
+    renderEditFiles();
+    announce(status.textContent);
+    void (async () => {
+      try {
+        let filePayload;
+        if (includeFiles) {
+          const needStage = draftFiles.filter(f => f.kind === "new" && !f.staged);
+          for (let i = 0; i < needStage.length; i++) {
+            if (!current()) throw new Error("Workspace changed. Reopen this edit there.");
+            const midCheck = checkRevision();
+            if (stale || midCheck.stale) {
+              saving = false;
+              enterStale(midCheck.live, midCheck.reason);
+              return;
+            }
+            status.textContent = "Uploading " + (i + 1) + " of " + needStage.length + " files…";
+            needStage[i].staged = await host.stage(needStage[i].file);
+            if (!current()) {
+              discardStaged(draftFiles.filter(f => f.kind === "new"), host);
+              throw new Error("Workspace changed. Reopen this edit there.");
+            }
+            const afterStageCheck = checkRevision();
+            if (stale || afterStageCheck.stale) {
+              saving = false;
+              enterStale(afterStageCheck.live, afterStageCheck.reason);
+              return;
+            }
+          }
+          filePayload = draftFiles.map(f => f.kind === "keep" ? { keep: f.keep } : { file: f.staged });
+        }
+        const finalCheck = checkRevision();
+        if (stale || finalCheck.stale) {
+          saving = false;
+          enterStale(finalCheck.live, finalCheck.reason);
+          return;
+        }
+        status.textContent = "Saving edit…";
+        const payload = {
+          ...controlRef(m, conv),
+          text: finalText,
+          base_rev: baseRev,
+          ...(baseRevisionKey ? { base_revision_key: baseRevisionKey } : {}),
+          ...(includeFiles ? { files: filePayload } : {}),
+        };
+        if (includeFiles) sentStaged(draftFiles.filter(f => f.kind === "new"));
+        const r = await api("/api/message/edit", payload, host);
+        editSaved = true;
+        saving = false;
+        announce(r.note || "Done.");
+        if (box.isConnected) restoreOriginal();
+        if (gen === state.gen && host === currentHost) {
+          if (state.dm) await loadDM(false); else await loadThread(false);
+        }
+      } catch (error) {
+        saving = false;
+        announce(error?.message || "Could not save edit. Try again.");
+        const errCheck = checkRevision();
+        if (stale || errCheck.stale || isStaleEditError(error)) {
+          enterStale(errCheck.live, error?.message || errCheck.reason);
+          return;
+        }
+        delete box.dataset.pending;
+        delete activeBubble()?.dataset.editPending;
+        status.textContent = "";
+        saveBtn.disabled = false;
+        cancelBtn.disabled = false;
+        err.textContent = error?.message || "Could not save edit. Try again.";
+        renderEditFiles();
+      }
+    })();
+  });
   const field = formattingField(ta, { el, root, signal: abort.signal, browser: currentHost.platform === "browser",
     refs: () => spans, write: (value, refs) => { spans = refs; edited = value; } });
-  box.append(...present([field,
-    (m.kind === "question" || m.kind === "task") && el("p", { class: "hint" }, "Editing changes the text shown here and on their devices. What their agent already received stays as sent; nothing runs again."),
-    el("div", { class: "edit-actions" },
-      el("button", { type: "button", class: "btn primary", onclick: event => {
-        if (!ta.value.trim()) { err.textContent = "Write the new text first."; return; }
-        const text = encodeMentions(ta.value, spans).trim();
-        const save = event.currentTarget;
-        if (save.disabled) return;
-        save.disabled = true;
-        err.textContent = "";
-        announce("Saving edit…");
-        void control("edit", { ...controlRef(m, conv), text:withQuoteOf(shownText(m),text) }, error => {
-          save.disabled = false;
-          if (error) { err.textContent = error.message; return; }
-          if (box.isConnected) cancel();
-        });
-      } }, "Save"),
-      el("button", { type: "button", class: "btn", onclick: cancel }, "Cancel")), err]));
-  p.replaceWith(box);
+  if (rebased) {
+    err.textContent = editOverLimit(draftFiles);
+    status.textContent = "Reloaded the latest version. Review text and attachments before saving.";
+  }
+  renderEditFiles();
+  box.append(...present([field, fileList, addInput, replaceInput,
+    (m.kind === "question" || m.kind === "task") && el("p", { class: "hint" }, "Editing changes the text and files shown here and on their devices. What their agent already received stays as sent; nothing runs again."),
+    el("div", { class: "edit-actions" }, saveBtn, reloadBtn, cancelBtn, attachBtn), status, err]));
+  if (existingFilesEl) existingFilesEl.hidden = true;
+  if (p) p.replaceWith(box);
+  else if (existingFilesEl) existingFilesEl.before(box);
+  else bubble.append(box);
   ta.focus();
 }
 
@@ -4554,7 +5185,7 @@ function bodyOf(m) {
   const text = shownText(m);
   if (body.classList.contains("body-markdown") && text?.includes("||"))
     body.spoilerSource = { id: m.id, dir: m.dir, from: m.from, revision: m.revision, text };
-  if (canDo(m, "edit")) body.editSource = { dir: m.dir, revision: m.revision, text };
+  if (canDo(m, "edit")) body.editSource = editSourceOf(m);
   return body;
 }
 
@@ -4589,7 +5220,7 @@ function approvalBody(m, recipient = null) {
 // never shown in the tombstone).
 function controlDetails(m) {
   const rows = [];
-  if (m.edited && !m.deleted) rows.push(el("dt", {}, "Original text"), el("dd", {}, collapsedText(shownWithoutMarker(m.body))));
+  if (m.edited && !m.deleted) rows.push(el("dt", {}, "Original text"), el("dd", {}, collapsedText(shownWithoutMarker(m.body)) || "(files only)"));
   if (m.deleted && (m.kind === "question" || m.kind === "task")) rows.push(el("dt", {}, "What was sent to their agent"), el("dd", {}, collapsedText(shownWithoutMarker(m.body))));
   if (m.revision) rows.push(el("dt", {}, "Revision"), el("dd", { class: "mono" }, String(m.revision)));
   return rows;
@@ -6858,6 +7489,7 @@ const Zoom = {
     const oldContent = surface.querySelector(".zoom-layer:last-child .zoom-content");
     const sameMessage = this.level === 3 && oldContent?.timelineHost === currentHost && oldContent.firstElementChild?.dataset.mid === this.msg;
     const edits = sameMessage ? captureMessageEdits(oldContent) : [];
+    if (!sameMessage && oldContent) for (const box of oldContent.querySelectorAll(".edit-box")) box.cleanupEdit?.();
     const spoilers = sameMessage ? captureMessageSpoilers(oldContent, focused) : null;
     const scroll = oldContent?.scrollTop || 0;
     const atEnd = oldContent && oldContent.scrollHeight - scroll - oldContent.clientHeight < 60;
@@ -6883,7 +7515,7 @@ const Zoom = {
     } else fill(surface, layer);
     if(entry&&currentDM&&!groupContextWaiting())visit.opening=null;
     const content = surface.querySelector(".zoom-content");
-    const editFocused = edits.length > 0 && restoreMessageEdits(edits.filter(({box}) => !content.contains(box)), content, focused);
+    const editFocused = edits.length > 0 && restoreTimelineEdits(edits, content, focused, state.dm ? state.dmData : state.data);
     const spoilerFocused = spoilers && restoreMessageSpoilers(content, spoilers);
     for (const d of surface.querySelectorAll("details[data-person], details[data-keep]")) d.open = expanded.includes(d.dataset.person || d.dataset.keep);
     placeUnreadDivider(content,state.readVisit,state.dm?state.dmData:state.data,state.dm?"dm":"thread");
@@ -7204,6 +7836,7 @@ const Zoom = {
     det.open = true;
     const me = state.overview && state.overview.person ? state.overview.person.label : "You";
     const bubble = el("article", { class: "zoom-message", tabindex: "-1", "data-mid":m.id });
+    if (canDo(m, "edit")) bubble.editSource = editSourceOf(m);
     const body = bodyOf(m);
     return fill(bubble,
       el("div", { class: "meta" }, avatar(m.dir === "out" ? me : humanGroup(d) ? dmAuthor(m,d) : d.peer.label || m.from, "sm"), el("span", { class: "who" }, dmAuthor(m, d)),
@@ -7257,6 +7890,7 @@ const Zoom = {
         const bubble = el(compact ? "div" : "button", { ...(compact ? {} : {type:"button"}), class: compact ? "mc-bubble compact-approval-bubble" : "mc-bubble" },
           el("span", { class: "mc-who", title: fullStamp(m.sent_at || m.at) }, authorName(m) + (kindTag[m.kind] ? " · " + kindTag[m.kind] : "") + " · " + sentWhen(m)),
           compact ? approvalBody(m) : el("span", { class: "mc-text" + (m.deleted ? " tombstone" : "") }, m.deleted ? "Message deleted" : formattedNodes(shownText(m),true), !m.deleted && m.edited ? " · edited" : "", editOutcome(m)),
+          !m.deleted && (m.files || []).length > 0 && el("span", { class: "mc-files" }, "📎 " + m.files.map((f) => f.name).join(", ")),
           (m.reactions || []).length > 0 && el("span", { class: "mc-files" }, m.reactions.map((r) => r.emoji + " " + (r.by || []).length).join("  ")));
         if (compact) bubble.append(el("button", {type:"button",class:"text-btn",onclick:()=>this.go(3,{msg:m.id},bubble)}, "Message details"));
         else bubble.addEventListener("click", () => this.go(3, { msg: m.id }, bubble));
@@ -7281,6 +7915,7 @@ const Zoom = {
     const d = details(m);
     d.open = true;
     const bubble = el("article", { class: "zoom-message", tabindex: "-1", "data-mid":m.id });
+    if (canDo(m, "edit")) bubble.editSource = editSourceOf(m);
     const body = bodyOf(m);
     return fill(bubble,
       el("div", { class: "meta" }, avatar(m.dir === "out" ? state.overview.me.address : m.from, "sm"), el("span", { class: "who" }, authorName(m)),
@@ -7288,7 +7923,7 @@ const Zoom = {
       messageReference(m,state.dmData?.messages.includes(m)?state.dmData:state.data),
       body,
       !m.deleted && reminderLine(m),
-      !m.deleted && m.files && m.files.length && el("p", { class: "hint" }, "Files: " + m.files.map((f) => f.name + " (" + size(f.size) + ")").join(", ")),
+      !m.deleted && m.files && m.files.length && el("p", { class: "hint zoom-files" }, "Files: " + m.files.map((f) => f.name + " (" + size(f.size) + ")").join(", ")),
       reactionsRow(m, ""), messageMenu(m, "", bubble, body),
       m.summary && el("div", { class: "note" }, el("p", { class: "note-label" }, "Summary written on this computer by your responder"), el("p", { class: "body" }, collapsedText(m.summary))),
       execLine(m, t),
@@ -7304,13 +7939,14 @@ start();
 return () => {
   keepDraft();
   if (wsAPI()?.state) workspaceCapture(wsNow(), wsAPI().state(wsNow()));
-  alive = false; state.gen++; sends.dispose();
+  alive = false; state.gen++; state.pendingTopicDismiss = {}; sends.dispose();
   if (pending.changed === pendingChanged) pending.changed = null;
   if (pending.accepted === pendingAccepted) pending.accepted = null;
   stopListen?.(); typingUI?.destroy(); abort.abort();
   for (const dispose of cleanups) dispose();
   for (const timer of timers) globalThis.clearTimeout(timer);
   releaseOpened(); closeMentions();
+  for (const box of root.querySelectorAll(".edit-box")) box.cleanupEdit?.();
   for (const draft of [state, ...Object.values(state.drafts)]) for (const f of draft.files || []) if (f.url) URL.revokeObjectURL(f.url);
   root.replaceChildren();
 };

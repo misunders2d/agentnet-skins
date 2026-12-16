@@ -51,7 +51,7 @@ async function open(touch = false) {
   page = await context.newPage();
   page.setDefaultTimeout(12000);
   page.on('pageerror', error => errors.push(error.stack || error.message));
-  if (touch) pushes = await trackPushes(page); // a hold waits until these stop
+  if (touch || !zoom) pushes = await trackPushes(page); // also diagnoses missed timeline updates
   await page.goto(pageURL);
   await page.goto(new URL('/?skin=' + id, pageURL).href);
   await page.getByRole('button', { name: 'Use this skin', exact: true }).click();
@@ -102,15 +102,51 @@ async function pressFormat(field, keys, before, after, direction = 'forward') {
   });
 }
 
+// Read only on failure. The assertion below must observe the pushed row on its own.
+async function diagnoseRefresh(body, sent, start, lastDM, reads) {
+  const hasRow = view => (view?.messages || []).some(m => m.body === body);
+  const changes = pushes.slice(start).filter(p => p.event === 'change');
+  const result = { state: sent?.state, pushes: changes.length, lastSeq: Number(changes.at(-1)?.data),
+    reads, lastStatus: lastDM?.status() };
+  let timer;
+  await Promise.race([
+    Promise.allSettled([
+      lastDM?.json().then(view => { result.loaded = hasRow(view); }),
+      list().getByText(body, { exact: true }).count().then(n => { result.inTimeline = n > 0; }),
+      page.evaluate(conv => window.agentnet.api('/api/dm?id=' + encodeURIComponent(conv)), conv)
+        .then(view => { result.stored = hasRow(view); }),
+    ]),
+    new Promise(resolve => { timer = setTimeout(resolve, 1500); }),
+  ]);
+  clearTimeout(timer);
+  console.error('PUSHED_DM_REFRESH_DIAGNOSTIC', JSON.stringify(result));
+}
+
 async function pushedRefresh(message, body) {
   // Zoom's message detail keeps the current row and replaces its navigation.
   // The timeline layouts show the newly delivered row alongside the editor.
   const navigation = zoom ? await message.evaluateHandle(row => row.closest('.zoom-content').previousElementSibling) : null;
+  const start = pushes.length;
+  let sent, lastDM, reads = 0;
+  const capture = response => {
+    const url = new URL(response.url());
+    if (url.pathname === '/api/dm' && url.searchParams.get('id') === conv) {
+      lastDM = response;
+      reads++;
+    }
+  };
+  if (!zoom) page.on('response', capture);
   try {
-    await page.evaluate(draft => window.agentnet.api('/api/dm/send', draft), { conv, body });
+    sent = await page.evaluate(draft => window.agentnet.api('/api/dm/send', draft), { conv, body });
     if (navigation) await page.waitForFunction(node => !node.isConnected, navigation);
     else await list().getByText(body, { exact: true }).waitFor({ state: 'attached' });
-  } finally { await navigation?.dispose(); }
+  } catch (error) {
+    if (!zoom) await diagnoseRefresh(body, sent, start, lastDM, reads).catch(() => {});
+    throw error;
+  } finally {
+    page.off('response', capture);
+    await navigation?.dispose();
+  }
 }
 
 async function contextMenu(field) {

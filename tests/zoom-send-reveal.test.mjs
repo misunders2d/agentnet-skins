@@ -24,6 +24,7 @@ test('Zoom reveals the current pending send once, without moving other chats or 
  const view={id:'chat',peer:'peer',messages:[]},dmLoadViews=new WeakMap([[view,{host:currentHost}]]),topicSelections={chat:'one'};
  const state={draftKey:'current',data:view,dm:${mode==='dm'?"'chat'":'null'},dmData:view,dmAgent:null,files:[],overview:{me:{address:'self/fixture'}},readVisit:null};
  const retireVisibleRead=()=>{},syncVisibleRead=()=>{},placeUnreadDivider=()=>{},focusZoomLayer=()=>{},groupContextWaiting=()=>false;
+ const olderHistory={anchor:()=>null,restore:()=>false};
  const grow=()=>{},setDMReply=()=>{},setAnswering=()=>{},setDMAgent=()=>{},renderPending=()=>{},keepDraft=()=>{},syncComposer=()=>{};
  const fill=(node,child)=>node.replaceChildren(child);const rows=[];
  const Zoom={generation:1,navigating:null,level:2,person:${mode==='dm'?"'person'":'null'},dm:'chat',peer:'peer',revealEnd:false,query:'',layer(){const layer=document.createElement('div');layer.className='zoom-layer';const content=document.createElement('div');content.className='zoom-content';for(const value of rows){const p=document.createElement('p');p.className='row';p.textContent=value;content.append(p)}layer.append(content);return layer}};

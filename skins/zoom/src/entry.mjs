@@ -11,7 +11,7 @@ import { reactionChoices, recordReaction, humanReactionOrder } from "./reaction-
 import {collectiveOptions, parseCollective, collectiveHref} from './collective-mentions.mjs';
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
-import { connectMessageFiles, messageContext, messageFileSlot, placeChoices, placeMessageRows } from "./choices.mjs";
+import { connectMessageFiles, historyPaging, messageContext, messageFileSlot, placeChoices, placeMessageRows } from "./choices.mjs";
 import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { avatarPicture, openPictureEditor, pastePictures } from "./pictures.mjs";
@@ -123,6 +123,11 @@ function openPersonMain(p,dms) {
  if(main){void choosePersonTopic(main,'');return true;}return false;
 }
 const sends = pendingSends(host, () => { if (alive) Zoom.refresh(); });
+const olderHistory = historyPaging({
+  el, current: () => alive && state.dm === state.dmData?.id ? state.dmData : null,
+  host: () => currentHost, send: (id, owner) => api("/api/dm/history/older", { id }, owner),
+  redraw: () => { if (alive) renderDMBody(false); },
+});
 const state = { contentRevision:0, reviewOpen:false, scheduleReady:false, scheduleBlocking:false, thread: null, data: null, seq: -1, answering: null, lastSeen: {}, presence: {},
   drafts: {}, draftKey: null, replyReceiver: null, replyReceiverHost: null, receiverCatalog: null, receiverCatalogSeq: 0, receiverBindings: [], sending: false, hub: null, hubUp: null, query: "", singlesOpen: {}, directoryOpen: false,
   dm: null, dmData: null, dmReply: null, dmAgent: null, seenReported: {}, pendingOpen: null, clickedAtStart: null,
@@ -527,7 +532,7 @@ function syncVisibleRead() {
  if(visibleRead&&(visibleRead.read!==read||visibleRead.scroller!==scroller))retireVisibleRead();
  if(!visibleRead){
   const host=currentHost,watcher=watchVisibleRows(scroller,{reserveTop:messageTopReserve,reserve:()=>0,allowed:()=>host===currentHost&&state.readVisit===read&&readAllowed(read,state.dm?state.dmData:state.data,kind)&&viewReadyForRead(),onChange:ids=>{if(state.readVisit!==read||host!==currentHost)return;read.visible=ids;void markPersonalRead(state.dm?state.dmData:state.data,kind);reportSeen();}});
-  const scroll=()=>watcher.evaluate(),resize=new root.ownerDocument.defaultView.ResizeObserver(()=>{if(read.entryPinned)placeReadEntry(read,scroller);scroll();});
+  const scroll=()=>{ if (state.dm && Zoom.level === 2) olderHistory.scroll(scroller); watcher.evaluate(); },resize=new root.ownerDocument.defaultView.ResizeObserver(()=>{if(read.entryPinned)placeReadEntry(read,scroller);scroll();});
   scroller.addEventListener('scroll',scroll,{passive:true});visibleRead={read,scroller,watcher,resize,scroll};
  }
  visibleRead.resize.disconnect();visibleRead.resize.observe(scroller);for(const node of nodes)visibleRead.resize.observe(node);
@@ -7491,6 +7496,8 @@ const Zoom = {
     const edits = sameMessage ? captureMessageEdits(oldContent) : [];
     if (!sameMessage && oldContent) for (const box of oldContent.querySelectorAll(".edit-box")) box.cleanupEdit?.();
     const spoilers = sameMessage ? captureMessageSpoilers(oldContent, focused) : null;
+    const historyView = this.level === 2 && currentDM ? state.dmData : null;
+    const olderAnchor = historyView && olderHistory.anchor(oldContent, historyView);
     const scroll = oldContent?.scrollTop || 0;
     const atEnd = oldContent && oldContent.scrollHeight - scroll - oldContent.clientHeight < 60;
     const expanded = [...surface.querySelectorAll(".zoom-layer:last-child details[open]")].map(d => d.dataset.person || d.dataset.keep).filter(Boolean);
@@ -7519,7 +7526,9 @@ const Zoom = {
     const spoilerFocused = spoilers && restoreMessageSpoilers(content, spoilers);
     for (const d of surface.querySelectorAll("details[data-person], details[data-keep]")) d.open = expanded.includes(d.dataset.person || d.dataset.keep);
     placeUnreadDivider(content,state.readVisit,state.dm?state.dmData:state.data,state.dm?"dm":"thread");
-    content.scrollTop = this.level === 2 && (atEnd || this.revealEnd) ? content.scrollHeight : scroll;
+    if (!historyView || !olderHistory.restore(content, olderAnchor, historyView)) {
+      content.scrollTop = this.level === 2 && (atEnd || this.revealEnd) ? content.scrollHeight : scroll;
+    }
     this.revealEnd = false;
     syncVisibleRead();
     if (typing) {
@@ -7802,7 +7811,7 @@ const Zoom = {
         inviteRights(d).assistants && el("button",{type:"button",class:"text-btn",onclick:()=>inviteDialog(d)},"Add agent or share more…")),
       selectedModelReports(),
       $("compose-error").textContent && el("p",{class:"error",role:"alert"},$("compose-error").textContent),
-      el("ol", { class: "mini-chat" }, withDays(groupedSends(messages), ({m, compact: groupPart}) => {
+      el("ol", { class: "mini-chat" }, olderHistory.row(d), withDays(groupedSends(messages), ({m, compact: groupPart}) => {
         // Keep a queued send in the preview until it has a stored message ID.
         if (m._local || m.queued_send && m.queued_send.state !== "needs_review") return el("li", {class:"mc mine",id:"m-"+m.id}, el("div", {class:"mc-stack"}, el("div",{class:"mc-bubble"},m.pid && el("span",{class:"mc-who","data-agent-recipient":"",title:m.pid},"To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")),!groupPart && el("span",{class:"mc-text"},collapsedText(shownWithoutMarker(m.body))), el("span",{class:"mc-files"},(m.attachments || m.files || []).map(f=>f.name).join(", "))),el("p",{class:"narr",role:"status"},m.state_text), m._failed && el("button",{type:"button",onclick:m._retry},"Retry")));
         if (m.event) return el("li", { class: "event-line" }, el("span", {}, m.event), el("time", { datetime: m.sent_at || m.at, title: fullStamp(m.sent_at || m.at) }, sentWhen(m)));

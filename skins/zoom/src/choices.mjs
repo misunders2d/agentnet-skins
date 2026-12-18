@@ -142,3 +142,68 @@ function reviveFiles(old, row) {
 export function connectMessageFiles(view) {
   for (const slot of view?.querySelectorAll("[data-message-file-slot]") || []) slot.mount();
 }
+
+// Keep the request bound to the view that offered it. An older response
+// must not cover a page already delivered by a host change event.
+export function historyPaging({ el, current, host, send, redraw }) {
+  const offsets = new WeakMap();
+  const displayed = new WeakMap();
+  let operation;
+  const oldest = view => view?.messages?.[0]?.id;
+  const matching = (view, owner) => operation && operation.owner === owner &&
+    operation.id === view?.id && operation.oldest === oldest(view) &&
+    operation.from === view?.history_older;
+
+  async function request(view, owner) {
+    if (current()?.id !== view.id || host() !== owner) return;
+    if (matching(view, owner) && operation.state === "loading") return;
+    const next = { owner, id: view.id, oldest: oldest(view), from: view.history_older, state: "loading" };
+    operation = next;
+    redraw();
+    try {
+      next.state = (await send(view.id, owner)).history_older;
+    } catch {
+      next.state = "failed";
+    }
+    if (operation === next && matching(current(), host())) redraw();
+  }
+
+  return {
+    row(view) {
+      const owner = host(), status = matching(view, owner) ? operation.state : view.history_older;
+      if (!status) return null;
+      const label = status === "unavailable" ? "Earlier messages are no longer on the server." :
+        status === "loading" ? "Loading earlier messages…" :
+        status === "failed" ? "Couldn't load earlier messages." : "";
+      return el("li", { class: "hint", "data-part": "older-history", "data-state": status },
+        label && el("span", { role: "status" }, label),
+        (status === "available" || status === "failed") && el("button", {
+          type: "button", class: "btn", onclick: () => request(view, owner),
+        }, status === "failed" ? "Try again" : "Earlier messages"));
+    },
+    scroll(scroller) {
+      const top = scroller.scrollTop, previous = offsets.get(scroller);
+      offsets.set(scroller, top);
+      if (previous !== undefined && top < previous &&
+          top <= Math.max(80, Math.min(480, scroller.clientHeight * 0.75))) {
+        scroller.querySelector('[data-part="older-history"][data-state="available"] button')?.click();
+      }
+    },
+    anchor(scroller, view) {
+      if (!scroller) return null;
+      const prior = displayed.get(scroller), owner = host();
+      displayed.set(scroller, { owner, id: view.id, oldest: oldest(view) });
+      if (!prior?.oldest || prior.owner !== owner || prior.id !== view.id ||
+          prior.oldest === oldest(view) || !view.messages?.some(m => m.id === prior.oldest)) return null;
+      const row = scroller.querySelector('[id^="m-"]');
+      return row ? { id: row.id, offset: row.getBoundingClientRect().top - scroller.getBoundingClientRect().top } : null;
+    },
+    restore(scroller, anchor, view) {
+      displayed.set(scroller, { owner: host(), id: view.id, oldest: oldest(view) });
+      const row = anchor && scroller.querySelector("#" + CSS.escape(anchor.id));
+      if (row) scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset;
+      offsets.set(scroller, scroller.scrollTop);
+      return !!row;
+    },
+  };
+}

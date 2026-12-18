@@ -5,7 +5,7 @@ import { nativeRequestItem } from "./native-request.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
-import { connectMessageFiles, messageContext, messageFileSlot, placeMessageRows } from "./choices.mjs";
+import { connectMessageFiles, historyPaging, messageContext, messageFileSlot, placeMessageRows } from "./choices.mjs";
 import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
 import { avatarPicture, openPictureEditor, pastePictures, sniffVideo } from "./pictures.mjs";
 import { moveOneTopic, topicControls, topicNeedsYouItems } from './topics.mjs';
@@ -121,6 +121,11 @@ let nativeVisible=host.android?.visible?.()!==false,contentRevision=0,scheduleUI
 const schedulePush=new Set(),videoFiles=new Map();
 const narrowView=root.ownerDocument.defaultView.matchMedia('(max-width: 760px)');
 const sends = pendingSends(host, () => { if (alive) renderBody(false); });
+const olderHistory = historyPaging({
+  el, current: () => alive && state.dm === state.dmData?.id ? state.dmData : null,
+  host: () => currentHost, send: (id, owner) => api("/api/dm/history/older", { id }, owner),
+  redraw: () => { if (alive) renderDMBody(false); },
+});
 const state = { thread: null, data: null, seq: -1, answering: null, lastSeen: {}, presence: {},
   drafts: {}, draftKey: null, replyReceiver: null, replyReceiverHost: null, receiverCatalog: null, receiverCatalogSeq: 0, receiverBindings: [], sending: false, hub: null, hubUp: null, query: "", singlesOpen: {}, directoryOpen: false,
   dm: null, dmData: null, dmReply: null, dmAgent: null, seenReported: {}, pendingOpen: null, clickedAtStart: null,
@@ -3079,15 +3084,18 @@ function renderDMBody(scrollToEnd) {
   if (!base) return;
   const t = { ...base, messages: sends.merge("dm:" + base.id, base.messages) };
   const tl = $("timeline");
+  const olderAnchor = olderHistory.anchor(tl, base);
   const atEnd = tl.scrollHeight - tl.scrollTop - tl.clientHeight < 60;
   const anchor=!scrollToEnd&&!atEnd?visibleAnchor(tl):null;
   if(topicSelections[t.id]&&!(t.topics||[]).some(x=>x.id===topicSelections[t.id])&&!pendingTopic(t.messages,topicSelections[t.id]))topicSelections[t.id]="";
   const shown=t.messages.filter(m=>(m.topic||'')===(topicSelections[t.id]||''));
   topicUI.update({conv:t.id},t.topics,topicSelections[t.id],null,topicMetadata(t));
   pruneVideos(shown);
-  fillTimeline(tl, "dm:"+t.id+":"+(topicSelections[t.id]||""), t, shown.length ? withDays(shown, (m, prev) => dmMsg(m, t, prev))
+  fillTimeline(tl, "dm:"+t.id+":"+(topicSelections[t.id]||""), t, olderHistory.row(base), shown.length ? withDays(shown, (m, prev) => dmMsg(m, t, prev))
     : el("li", { class: "hint empty-list" }, "No messages yet. What you write here goes to " + (humanGroup(t) ? "the current members of " + t.title : t.peer.label) + " only."));
-  if (scrollToEnd || atEnd) tl.scrollTop = tl.scrollHeight;else restoreAnchor(tl,anchor);
+  if (!olderHistory.restore(tl, olderAnchor, base)) {
+    if (scrollToEnd || atEnd) tl.scrollTop = tl.scrollHeight;else restoreAnchor(tl,anchor);
+  }
   updateVisible(base,"dm");
   reportSeen();
 }
@@ -7231,7 +7239,7 @@ function start() {
     refetch(false);
   });
   // What the person has in front of them, reported when it changes.
-  on($("timeline"), "scroll", reportSeen);
+  on($("timeline"), "scroll", () => { if (state.dm) olderHistory.scroll($("timeline")); reportSeen(); });
   on($('timeline'),'scroll',()=>state.readVisit?.watcher?.evaluate());
   on(window,'resize',()=>state.readVisit?.watcher?.evaluate());
   on(root,'focusin',()=>state.readVisit?.watcher?.evaluate());

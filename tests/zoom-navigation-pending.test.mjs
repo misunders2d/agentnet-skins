@@ -19,6 +19,7 @@ test('Zoom replaces the old screen before held chat reads, with bound retry and 
  const root=document.getElementById('root'),$=id=>document.getElementById(id);let currentHost={},alive=true;
  const state={gen:1,readVisit:null,dm:null,data:null,dmData:null,overview:{dms:[{id:'one',title:'Exact chosen chat'}],threads:[{id:'one',title:'Exact chosen chat'}]}};
  const dmLoadViews=new WeakMap(),topicSelections={},topicFresh={},requests=[];
+ const olderHistory={anchor:()=>null,restore:()=>false};
  const fill=(node,...children)=>{node.replaceChildren(...children.flat().filter(Boolean));return node};
  const el=(tag,attrs,...children)=>{const node=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(k.startsWith('on'))node.addEventListener(k.slice(2),v);else if(v!==undefined)node.setAttribute(k==='class'?'class':k,v)}for(const c of children.flat())if(c!==false&&c!=null)node.append(c);return node};
  const retireVisibleRead=()=>{},retireViewMedia=()=>{},retireSchedule=()=>{},toggleReview=()=>{},motion=()=>false,syncVisibleRead=()=>{},syncScheduleControls=()=>{},placeUnreadDivider=()=>{},refreshThread=()=>{},groupContextWaiting=()=>false,personKey=p=>p.person,directChatKey=t=>t.peer;

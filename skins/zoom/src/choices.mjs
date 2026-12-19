@@ -169,11 +169,12 @@ export function historyPaging({ el, current, host, send, redraw }) {
   }
 
   return {
-    row(view) {
+    row(view, directory) {
       const owner = host(), status = matching(view, owner) ? operation.state : view.history_older;
       if (!status) return null;
+      const waiting = directory?.current === false && directory.status !== "not_listed";
       const label = status === "unavailable" ? "Earlier messages are no longer on the server." :
-        status === "loading" ? "Loading earlier messages…" :
+        status === "loading" ? (waiting ? "Waiting for connection to load earlier messages…" : "Loading earlier messages…") :
         status === "failed" ? "Couldn't load earlier messages." : "";
       return el("li", { class: "hint", "data-part": "older-history", "data-state": status },
         label && el("span", { role: "status" }, label),

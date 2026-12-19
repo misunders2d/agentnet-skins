@@ -3184,7 +3184,7 @@ function renderDMBody(scrollToEnd) {
   const shown=t.messages.filter(m=>(m.topic||'')===(topicSelections[t.id]||''));
   topicUI.update({conv:t.id},t.topics,topicSelections[t.id],flatTopicScope(t),topicMetadata(t));
   prepareMediaRender(base,"dm");
-  fillTimeline(tl, "dm:"+t.id+":"+(topicSelections[t.id]||""), t, olderHistory.row(base), shown.length ? withDays(groupedSends(shown), ({m, compact}, prev) => dmMsg(m, t, prev, compact), r => r.m)
+  fillTimeline(tl, "dm:"+t.id+":"+(topicSelections[t.id]||""), t, olderHistory.row(base, state.overview?.directory), shown.length ? withDays(groupedSends(shown), ({m, compact}, prev) => dmMsg(m, t, prev, compact), r => r.m)
     : el("li", { class: "hint empty-list" }, "No messages yet. What you write here goes to " + (humanGroup(t) ? "the current members of " + t.title : t.peer.label) + " only."));
   if (!olderHistory.restore(tl, olderAnchor, base) && (scrollToEnd || atEnd)) tl.scrollTop = tl.scrollHeight;
   syncVisibleRead();

@@ -581,7 +581,7 @@ function syncScheduleControls(parent) {
 function unreadAuthor(m,chat) {return chat?m.send_group_author||m.claimed_key:m.from_key||(m.dir==='out'?state.overview?.me?.fingerprint:undefined);}
 async function openUnreadRow(row) {
  const request=++unreadRequest,host=currentHost,gen=state.gen,previous=state.readVisit,chat=row.kind==='chat';
- const current=()=>alive&&host===currentHost&&gen===state.gen&&request===unreadRequest&&state.reviewOpen&&state.readVisit===previous;
+ const current=()=>alive&&host===currentHost&&gen===state.gen&&request===unreadRequest&&unreadListShown()&&state.readVisit===previous;
  try{
   if((!chat&&row.kind!=='device')||!row.id||!row.lid||!row.author||(chat?!row.conv:!row.peer||!row.thread))throw Error('That unread destination is no longer available.');
   const view=await api((chat?'/api/dm?id=':'/api/thread?id=')+encodeURIComponent(chat?row.conv:row.thread),undefined,host);
@@ -598,7 +598,9 @@ async function openUnreadRow(row) {
 // Requests holds decisions only (owner, 2026-12-20): exact unread messages
 // are browsed under Chats, in its Unread filter, below the unread chats.
 const unreadRoot=el('div',{class:'unread-review-slot'});$('conv-list').after(unreadRoot);
-function syncUnreadList(){unreadUI?.show(!state.reviewOpen&&state.contactView==='unread'&&!(state.query||'').trim());}
+function unreadListShown(){return !state.reviewOpen&&state.contactView==='unread'&&!(state.query||'').trim();}
+// Leaving Unread (another filter, a search, Requests) cancels an exact jump still loading.
+function syncUnreadList(){const on=unreadListShown();if(!on)++unreadRequest;unreadUI?.show(on);}
 function showUnreadChats(){selectSection('chats');state.contactView='unread';rerenderContacts();syncUnreadList();}
 const unreadUI=unreadReview(unreadRoot,{api:(path,body)=>api(path,body,host),onChoose:openUnreadRow});
 cleanups.push(()=>{retireVisibleRead();retireViewMedia();retireSchedule();unreadUI.stop();contentSubscribers.clear();});

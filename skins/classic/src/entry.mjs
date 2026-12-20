@@ -149,7 +149,7 @@ function handleBack() {
     if (mentionView) { closeMentions(); return true; }
     if (!$('review').hidden) { toggleReview(false); return true; }
     if (root.classList.contains('show-conv')) { void backOneLevel(); return true; }
-    if (state.contactView === 'people') { selectSection('chats'); return true; }
+    if (state.contactView === 'people' || state.contactView === 'agents') { selectSection('chats'); return true; }
     return false;
 }
 if (host.onBack) cleanups.push(host.onBack(handleBack));
@@ -494,7 +494,7 @@ function messageTopReserve(){return 0;}
 function viewReadyForRead(){return true;}
 const narrowView = root.ownerDocument.defaultView.matchMedia('(max-width: 760px)');
 function currentReadViewShown(){return root.classList.contains('show-conv') || !narrowView.matches;}
-function refreshUnreadBack(){ $('back').textContent='Back to Review';}
+function refreshUnreadBack(){ $('back').textContent='Back to Unread';}
 // Entry-owned view lifetimes; the shared modules retain their own contracts.
 let visibleRead = null, nativeVisible = currentHost.android?.visible?.() !== false;
 const videoFiles = new Map(), contentSubscribers = new Set();
@@ -514,7 +514,7 @@ function retireSchedule() {
 function readAllowed(read,t,kind) {
  return !!(alive&&read&&state.readVisit===read&&read.host===currentHost&&read.kind===kind&&t&&read.id===t.id&&currentReadViewShown()&&read.fresh===t&&!read.entering&&!read.loading&&!state.reviewOpen&&!state.messageOpening&&nativeVisible&&root.ownerDocument.visibilityState==='visible'&&root.ownerDocument.hasFocus()&&!root.querySelector('dialog[open], [role="dialog"][aria-modal="true"]'));
 }
-function returnToUnreadReview(){if(!state.reviewReturn||state.reviewReturn!==state.readVisit)return false;state.reviewReturn=null;showList();toggleReview(true);return true;}
+function returnToUnreadReview(){if(!state.reviewReturn||state.reviewReturn!==state.readVisit)return false;state.reviewReturn=null;showList();showUnreadChats();return true;}
 function topicMetadata(t) {prunePendingTopicDismiss();return {binding:!state.dm&&directBinding(t).agent?directBinding(t):null,revision:state.contentRevision||0,seq:state.overview?.seq||0,mainUnread:t?.main_topic?.unread||0,mainTitle:t?.main_topic?.title||'',mainRenamed:!!t?.main_topic?.renamed,unreadTotal:state.overview?.unread_total,view:t,overview:state.overview,dismissed:state.pendingTopicDismiss,getOverview:()=>state.overview,getDismissed:()=>state.pendingTopicDismiss,getView:conv=>conv?(state.dmData?.id===conv?state.dmData:null):state.data};}
 // Ordinary entry follows Telegram's separate unread-bar/end placement.
 // Exact navigation still owns its target. Native read state never chooses scroll.
@@ -587,7 +587,7 @@ async function openUnreadRow(row) {
   const view=await api((chat?'/api/dm?id=':'/api/thread?id=')+encodeURIComponent(chat?row.conv:row.thread),undefined,host);
   if(!current())return;
   const message=(view.messages||[]).find(m=>m.id===row.id&&m.dir===row.dir),author=message&&unreadAuthor(message,chat);
-  if(view.id!==(chat?row.conv:row.thread)||!chat&&view.peer!==row.peer||!message||message.deleted||(!author||author!==row.author)||(message.lid||message.id)!==row.lid||chat&&(message.topic||'')!==(row.topic||''))throw Error('That unread message changed. Refresh Review and choose it again.');
+  if(view.id!==(chat?row.conv:row.thread)||!chat&&view.peer!==row.peer||!message||message.deleted||(!author||author!==row.author)||(message.lid||message.id)!==row.lid||chat&&(message.topic||'')!==(row.topic||''))throw Error('That unread message changed. Refresh Unread and choose it again.');
   leaveReadVisit();if(chat){topicSelections[view.id]=row.topic||'';topicFresh[view.id]=false;}
   const visit=enterReadVisit(chat?'dm':'thread',view.id,true);visit.target=row.id;
   toggleReview(false);
@@ -595,7 +595,11 @@ async function openUnreadRow(row) {
   if(alive&&host===currentHost&&state.readVisit===visit){state.reviewReturn=visit;refreshUnreadBack();syncVisibleRead();}
  }catch(e){if(current())announce(e.message);}
 }
-const unreadRoot=el('section',{class:'unread-review'});$('review').append(unreadRoot);
+// Requests holds decisions only (owner, 2026-12-20): exact unread messages
+// are browsed under Chats, in its Unread filter, below the unread chats.
+const unreadRoot=el('div',{class:'unread-review-slot'});$('conv-list').after(unreadRoot);
+function syncUnreadList(){unreadUI?.show(!state.reviewOpen&&state.contactView==='unread'&&!(state.query||'').trim());}
+function showUnreadChats(){selectSection('chats');state.contactView='unread';rerenderContacts();syncUnreadList();}
 const unreadUI=unreadReview(unreadRoot,{api:(path,body)=>api(path,body,host),onChoose:openUnreadRow});
 cleanups.push(()=>{retireVisibleRead();retireViewMedia();retireSchedule();unreadUI.stop();contentSubscribers.clear();});
 if(typeof host.android?.onVisibility==='function')cleanups.push(host.android.onVisibility(visible => {
@@ -707,7 +711,7 @@ async function loadOverview() {
   const o = await api("/api/overview");
   if (gen !== state.gen) return o; // answered for a workspace no longer shown: nothing of it is drawn
   state.overview = o;paintReminderChanges();updateChatsBadge();
-  for (const id of ["profile-btn", "new-btn", "conversation-details"]) $(id).disabled = false;
+  for (const id of ["new-btn", "conversation-details"]) $(id).disabled = false;
   if (!state.version) state.version = o.version;
   else if (o.version && o.version !== state.version) updated(o.version);
   $("demo").hidden = !o.demo;
@@ -720,8 +724,8 @@ async function loadOverview() {
   renderOffline(o);
   $("release").hidden = !o.release;
   fill($("release"), o.release && ["Update available · " + o.release + ". ", el("a", {href: "https://github.com/misunders2d/agentnet/releases", target: "_blank", rel: "noopener noreferrer"}, "Release notes")]);
-  $("profile-btn").classList.toggle("update-available", !!o.release);
-  $("profile-btn").title = o.release ? "Your profile and devices · Update available" : "Your profile and devices";
+  $("settings-btn").classList.toggle("update-available", !!o.release);
+  $("settings-btn").title = o.release ? "Settings · Update available" : "Settings";
   renderNotify(o.notify);
   renderProfile(o);
   renderReview(o.review);
@@ -2629,7 +2633,7 @@ function renderHub() {
 
 // Back returns to the view actually entered from, including Activity.
 async function backOneLevel() {
-  if(state.reviewReturn===state.readVisit&&state.reviewReturn){state.reviewReturn=null;showList();toggleReview(true);return;}
+  if(state.reviewReturn===state.readVisit&&state.reviewReturn){state.reviewReturn=null;showList();showUnreadChats();return;}
   const previous = backPath.pop();
   returning = true;
   try {
@@ -4376,7 +4380,8 @@ function renderReview(items) {
   const conversations = (state.overview.needs_you || []).filter(c => ["agent_needs_human", "agent_interrupted"].includes(c.reason));
   const invitations = [...new Map((state.overview.needs_you || []).filter(c => c.reason === "agent_invite" && c.role === "human" && !c.stale).map(c => [c.pid, c])).values()];
   const n = decisions.length + conversations.length + invitations.filter(c => !c.decide_on).length;
-  const total = typeof state.overview.alert_total==='number'?state.overview.alert_total:n + reports.length + security.length + (state.overview.links || []).filter((l) => l.state === "pending").length;
+  // Decisions only: unread messages are counted on Chats, not here.
+  const total = n + reports.length + security.length + (state.overview.links || []).filter((l) => l.state === "pending").length;
   $("review-count").textContent = total;
   $("review-count").hidden = !total;
   $("review-word").textContent = n ? "Needs you" : security.length ? "Notices" : reports.length ? "Reports" : "Nothing needs you";
@@ -4432,19 +4437,15 @@ function toggleReview(open) {
   const btn = $("review-btn");
   const show = open ?? btn.getAttribute("aria-expanded") !== "true";
   const wasOpen=state.reviewOpen;
-  state.reviewOpen=show;if(show)retireViewMedia();unreadUI.show(show);visibleRead?.watcher.evaluate();
+  state.reviewOpen=show;if(show)retireViewMedia();syncUnreadList();visibleRead?.watcher.evaluate();
   btn.setAttribute("aria-expanded", show);
   btn.classList.toggle("selected", show);
   btn.setAttribute("aria-current", show ? "page" : "false");
-  for (const name of ["chats", "people"]) {
-    const active = !show && (name === "people" ? state.contactView === "people" : state.contactView !== "people");
-    $("nav-" + name).classList.toggle("selected", active);
-    $("nav-" + name).setAttribute("aria-current", active ? "page" : "false");
-  }
+  markRail(show ? "" : railOf(state.contactView));
   $("review").hidden = !show;
   $("conv-list").hidden = show;
   $("search").hidden = show;
-  $("section-title").textContent = show ? "Requests" : state.contactView === "people" ? "People" : "Chats";
+  $("section-title").textContent = show ? "Requests" : sectionTitle(state.contactView);
   if (show) {
     if(state.readVisit)state.readVisit.opening=false;
     root.classList.remove("show-conv");
@@ -4526,13 +4527,30 @@ function groupedChatRows(o, threads) {
   ];
 }
 
+// The Agents place: every conversation with an agent, newest first, and the
+// way to set up this computer's assistants (Settings → Assistants).
+function agentRows(threads) {
+  const agents = contactsOf(threads).filter(c => c.binding.agent)
+    .sort((a, b) => new Date(b.lastAt || 0) - new Date(a.lastAt || 0) || contactName(a).localeCompare(contactName(b)));
+  return [
+    el("li", { class: "result-head" }, el("span", {}, "Agent conversations"), el("button", { type: "button", class: "text-btn", onclick: () => showSettings("device") }, "Set up assistants…")),
+    ...agents.map(contactRow),
+    !agents.length && el("li", { class: "hint empty-list" }, "No agent conversations yet. Start one with +, or set up this computer's assistants in Settings."),
+  ];
+}
+
 function contactControls() {
   const modes = narrowView.matches ? { recent: "Recent", unread: "Unread" } : { grouped: "Grouped", recent: "Recent", unread: "Unread" };
+  modes.people = "People"; // People is a way to browse Chats (owner, 2026-12-20)
   const selected = !narrowView.matches && state.contactView === "recent" && groupedChats ? "grouped" : state.contactView;
   return el("div", { role: "group", "aria-label": "Browse conversations", class: "contact-modes" },
     Object.entries(modes).map(([key, label]) =>
       el("button", { type: "button", "data-chat-layout": key, "aria-pressed": String(selected === key),
+        onblur: (e) => { if (e.relatedTarget) chosenListMode = ""; },
         onclick: () => {
+          chosenListMode = key; chosenListAt = Date.now();
+          if (key === "people") { selectSection("people"); $("conv-list").querySelector('[data-chat-layout="people"]')?.focus(); return; }
+          if (state.contactView === "people") { $("section-title").textContent = "Chats"; $("search").placeholder = "Search conversations"; }
           if (key !== "unread" && !narrowView.matches) {
             groupedChats = key === "grouped";
             try { localStorage.setItem(chatLayoutKey, groupedChats ? "grouped" : "recent"); } catch {}
@@ -4549,13 +4567,22 @@ function moreContacts(total) {
     onclick: () => { state.contactLimit += 20; rerenderContacts(); } }, "Show more · " + (total - state.contactLimit) + " remaining");
 }
 
+// A redraw (teams arriving, a push) keeps focus on the chosen list filter.
+let chosenListMode = "", chosenListAt = 0; // only just after a press: later redraws never pull focus
 function renderThreads(threads) {
   rerenderContacts = rerender;
-  const list = $("conv-list");
+  syncUnreadList();
+  const list = $("conv-list"), active = list.getRootNode().activeElement;
+  const focusedMode = active?.closest?.("[data-chat-layout]")?.dataset.chatLayout || (!active || active === list.ownerDocument.body) && Date.now() - chosenListAt < 3000 && chosenListMode || "";
+  drawThreads(threads, list);
+  if (focusedMode) list.querySelector('[data-chat-layout="' + focusedMode + '"]')?.focus();
+}
+function drawThreads(threads, list) {
   if (state.query.trim()) return renderSearch(threads);
-  const labels = { recent: "Recent", unread: "Unread", people: "People" };
+  const labels = { recent: "Recent", unread: "Unread", people: "People", agents: "Agents" };
   $("list-title").textContent = labels[state.contactView];
-  const tabs = state.contactView !== "people" && el("li", { class: "contact-tabs" }, contactControls());
+  if (state.contactView === "agents") { fill(list, ...linkNotices().map(n => el("li", {}, n)), ...agentRows(threads)); return; }
+  const tabs = el("li", { class: "contact-tabs" }, contactControls());
   if (!narrowView.matches && groupedChats && state.contactView === "recent") {
     fill(list, tabs, ...linkNotices().map(n => el("li", {}, n)), ...groupedChatRows(state.overview || {}, threads));
     return;
@@ -6950,21 +6977,28 @@ function announceChanges(o, first) {
 
 // Main navigation belongs to this skin. Identity and every action still come
 // from the same provider on both platforms.
+// Four places (owner, 2026-12-20): Chats, Agents, Requests, Settings. People
+// is a way to browse Chats, so the Chats rail item stays selected for it.
+function railOf(view) { return view === "agents" ? "agents" : "chats"; }
+function sectionTitle(view) { return view === "people" ? "People" : view === "agents" ? "Agents" : "Chats"; }
+function markRail(active) {
+  for (const name of ["chats", "agents"]) {
+    $("nav-" + name).classList.toggle("selected", name === active);
+    $("nav-" + name).setAttribute("aria-current", name === active ? "page" : "false");
+  }
+}
 function selectSection(section) {
   leaveReadVisit();
   backPath.length = 0;
   keepDraft();
   if (section === "people") loadTeams();
-  state.contactView = section === "people" ? "people" : "recent";
+  state.contactView = section === "people" || section === "agents" ? section : "recent";
   state.contactLimit = 20;
   state.query = "";
   $("search").value = "";
-  $("section-title").textContent = section === "people" ? "People" : "Chats";
-  $("search").placeholder = section === "people" ? "Find people or devices" : "Search conversations";
-  for (const name of ["chats", "people"]) {
-    $("nav-" + name).classList.toggle("selected", name === section);
-    $("nav-" + name).setAttribute("aria-current", name === section ? "page" : "false");
-  }
+  $("section-title").textContent = sectionTitle(state.contactView);
+  $("search").placeholder = section === "people" ? "Find people or devices" : section === "agents" ? "Search agents and conversations" : "Search conversations";
+  markRail(railOf(state.contactView));
   toggleReview(false);
   root.classList.remove("show-conv");
   rerender();
@@ -6977,7 +7011,7 @@ async function editProfilePicture(current, src) {
 
 function renderProfile(o) {
   const p = o.person;
-  fill($("profile-initial"), p?.picture_url ? el("img", { src: p.picture_url, alt: "", class: "profile-picture-image" }) : (p ? p.label : o.me.address).charAt(0).toUpperCase());
+  if ($("profile-initial")) fill($("profile-initial"), p?.picture_url ? el("img", { src: p.picture_url, alt: "", class: "profile-picture-image" }) : (p ? p.label : o.me.address).charAt(0).toUpperCase());
   fill($("profile-card"), p ? el("div", { class: "profile-card" }, avatar(p.label),
     el("div", {}, el("h3", {}, p.label), p.email && el("p", { class: "hint" }, p.email + " · verified by this workspace"), el("p", { class: "hint" }, "One person, " + plural(devicesOf(p).length, "device", "devices")),
       p.person && el("p", { class: "hint", title: "Person ID: " + p.person }, "@" + p.person.slice(0, 8))))
@@ -7375,7 +7409,7 @@ function start() {
     dialog({ title: peer, body: [state.dmData ? deviceDisclosure(t.peer) : el("p", { class: "mono" }, state.data.key?.pinned || "Key not checked yet"), members, guests, past, actions, el("div",{class:"detail-actions"},linkButtons()), chatControls.length > 0 && el("div", { class: "detail-actions" }, chatControls), routing, remove], ok: "Close", run: async () => {} });
   });
   $("nav-chats").addEventListener("click", () => selectSection("chats"));
-  $("nav-people").addEventListener("click", () => selectSection("people"));
+  $("nav-agents").addEventListener("click", () => selectSection("agents"));
   // Phones (owner decision 2026-12-04): no "⋯" beside each message. A 200 ms
   // touch hold (as in Comic) or the context menu opens the message's actions;
   // the summary stays in the tab order and shows when it has focus. An open
@@ -7424,12 +7458,12 @@ function start() {
     // A finger still down owns its menu; after the lift, focus landing in the held message is not focus moving away.
     root.addEventListener("focusin", (e) => { if (!hold.keeps(msgKey(e.target))) closeOthers(e.target); }, on);
   }
-  // MEL-824: the active Chats or People item hides/shows the desktop list column
+  // MEL-824: the active Chats or Agents item hides/shows the desktop list column
   // (a capture listener on the rail, so it runs before the handlers above).
-  const listColumn = listPanel({ grid: root.querySelector(".app"), side: root.querySelector(".side"), toggles: [$("nav-chats"), $("nav-people")], reveals: [$("review-btn")], shows: [$("review")],
+  const listColumn = listPanel({ grid: root.querySelector(".app"), side: root.querySelector(".side"), toggles: [$("nav-chats"), $("nav-agents")], reveals: [$("review-btn")], shows: [$("review")],
     key: manifest.id + ".listPanel", storage: () => root.ownerDocument.defaultView.localStorage, signal: abort.signal });
-  $("profile-btn").addEventListener("click", showSettings);
-  $("settings-btn").addEventListener("click", () => showSettings("appearance"));
+  // Profile is the first Settings section, so Settings opens on it.
+  $("settings-btn").addEventListener("click", () => showSettings("profile"));
   $("settings-tabs").addEventListener("keydown", (e) => {
     const tabs = [...root.querySelectorAll("[data-settings]")];
     const i = tabs.indexOf((root.getRootNode().activeElement || null));
@@ -7542,6 +7576,7 @@ function start() {
     const saved = wsAPI()?.state(wsNow())[skinKey];
     if (saved) {
       for (const k of viewKeys) if (saved[k] !== undefined) state[k] = saved[k];
+      markRail(railOf(state.contactView)); $("section-title").textContent = sectionTitle(state.contactView);
       if (saved.thread) await openThread(saved.thread,undefined,undefined,false); else if (saved.dm) await openDM(saved.dm,undefined,false);
       // Ordinary entry chooses unread/end; saved pixels cannot override it.
       return;

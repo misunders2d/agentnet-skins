@@ -682,7 +682,9 @@ const runsAgent = (addr) => runsAgentIn(state.overview, addr);
 const whoText = (addr) => whoTextIn(state.overview, addr);
 // namedState: the host's status line ("Delivered to <address>") names the peer
 // instead of showing its routing address in the normal flow.
-const namedState = (text, peer) => typeof text === "string" && peer && text.includes(peer) ? text.split(peer).join(whoText(peer)) : text;
+// A plain "Delivered to <that peer>" is just "Delivered": who it went to is
+// the chat itself (owner, 2026-12-20: less technical detail on every message).
+const namedState = (text, peer) => typeof text === "string" && peer && text.trim() === "Delivered to " + peer ? "Delivered" : typeof text === "string" && peer && text.includes(peer) ? text.split(peer).join(whoText(peer)) : text;
 function who(addr) {
   const w = whoParts(state.overview, addr);
   return el("span", { class: "who", title: addr }, w.name, (w.key || w.device) && el("span", { class: "who-agent" }, " · " + [w.key, w.device].filter(Boolean).join(" · ")));
@@ -2449,13 +2451,12 @@ function personRow(p, dms) {
       el("span", { class: "conv-top" }, el("span", { class: "conv-name person-name" }, p.label),
         last && el("span", { class: "conv-time" }, when(last.last_at))),
       p.email && el("span", { class: "person-email" }, p.email),
-      el("span", { class: "person-tags" }, el("span", { class: "kind-tag", title: p.person ? "Person ID: " + p.person : undefined }, "Person")), // the raw ID stays in the person's details, not the list
       el("span", { class: "conv-bottom" },
         el("span", { class: "conv-last" }, last ? collapsedText(last.last) || "No messages yet" : "No DM yet"),
         p.state === "conflict" && el("span", { class: "conv-flag danger" }, "Frozen"),
         held > 0 && el("span", { class: "conv-flag calm" }, held + " held"),
         unread > 0 && el("span", { class: "conv-flag unread" }, unread + " new")),
-      el("span", { class: "conv-sub" }, plural(devicesOf(p).length, "device", "devices")),
+      devicesOf(p).length > 1 && el("span", { class: "conv-sub" }, plural(devicesOf(p).length, "device", "devices")),
       (p.agents || []).map((a) => el("span", { class: "conv-sub agent-link" }, agentLinkText(a, p)))));
   return el("li", { class: "contact-item" + (current ? " open" : "") }, head);
 }
@@ -2640,7 +2641,8 @@ async function backOneLevel() {
 function setHubBack() {
   state.hub = state.hubUp = ownerOf();
   const x = hubOf(state.hub);
-  $("hub-back").hidden = !x || !!(state.dmData && flatTopicScope(state.dmData));
+  // The way back names the person or device: shown only when it holds more than this one chat.
+  $("hub-back").hidden = !x || x.count <= 1 || !!(state.dmData && flatTopicScope(state.dmData));
   if (x) $("hub-back").textContent = "‹ " + x.label + (x.count > 1 ? " · " + plural(x.count, x.person ? "DM" : "conversation", x.person ? "DMs" : "conversations") : "");
 }
 
@@ -6683,7 +6685,7 @@ function kindHint() {
   $("compose-hint").textContent = state.answering
     ? "Your reply answers this " + state.answering.kind + " and takes it over from your responder. Ctrl+Enter sends."
     : {
-      message: "A message never runs anything. Ctrl+Enter sends.",
+      message: "",
       question: "Their responder may answer automatically if they approved you.",
       task: "A task runs only if they accept it, once or by standing permission for your key.",
     }[kindValue()];

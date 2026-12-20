@@ -159,10 +159,10 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }
 .count.reports { background: var(--line); color: var(--muted); font-weight: 500; }
 .review #reports { margin-top: 12px; }
 .review #report-list { display: grid; gap: 6px; }
-.result-head { padding: 10px 8px 4px; font-size: 14px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.result-head { padding: 10px 8px 4px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .result { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; border: 0; background: none; border-radius: 10px; padding: 8px; min-width: 0; }
 .result:hover, .result:focus-visible { background: var(--hover); }
-.result-kind { flex: none; font-size: 14px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
+.result-kind { flex: none; font-size: 14px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
 .result-main { flex: 1; min-width: 0; display: grid; }
 .result-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-main .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -193,7 +193,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }
 .machine, .release { color: var(--muted); font-size: 14px; }
 .notify-line { font-size: 14px; color: var(--text); }
 .notify-line::before { content: "🔔 "; }
-.notify-line .text-btn { font-weight: 700; }
+.notify-line .text-btn { font-weight: 600; }
 .machine-more summary { cursor: pointer; }
 .machine-detail { display: grid; gap: 2px; padding: 4px 0 0 14px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .machine-detail p { margin: 0; }
@@ -243,7 +243,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }
 .meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 14px; padding: 0 4px; }
 .meta .who { font-size: 14px; }
 .meta time { color: var(--muted); font-size: 13px; }
-.tag { font-size: 14px; font-weight: 700; letter-spacing: .02em; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
+.tag { font-size: 14px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
 .tag.unread { background: var(--accent); color: var(--accent-ink); }
 
 .bubble {
@@ -470,11 +470,11 @@ dialog .check input { margin-top: 4px; width: 16px; height: 16px; accent-color: 
 @media (max-width: 480px) { .join { padding: 16px; } .join-card { padding: 22px 16px; } }
 
 /* People and human DMs. */
-.kind-tag { flex: none; font-size: 14px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
+.kind-tag { flex: none; font-size: 14px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
 .person-setup { padding: 8px; display: grid; gap: 8px; justify-items: start; }
 .person-setup p { margin: 0; color: var(--muted); font-size: 14px; }
 .person-me { padding: 2px 8px 6px; }
-.person-name { font-weight: 700; }
+.person-name { font-weight: 600; }
 
 /* Zoom: people, apart from device contacts (no lines join them). */
 .person-cards { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
@@ -711,7 +711,7 @@ button.reaction { cursor: pointer; }
 
 /* storage */
 .storage-block { margin: 12px 0; }
-.storage-block h4 { font-size: 14px; font-weight: 700; margin: 0 0 6px; }
+.storage-block h4 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
 .storage-areas { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
 .storage-area { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
 .storage-area.off { color: var(--muted); }

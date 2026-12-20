@@ -124,7 +124,9 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
   ledger=scheduleSaves(host,changed,owner);
   function update(repaint=true){
     if(!active())return;
-    const c=context(),why=eligibility();createButton.disabled=busy||!!why;createButton.title=why;hint.textContent=why;
+    const c=context(),why=eligibility();createButton.disabled=busy||!!why;createButton.title=why;
+    // Where scheduling can never apply (agent, device or follow-up chats), no Schedule button and no explanation under the message box.
+    const never=!c.supported||!c.conv||!c.ordinary||!!c.followup;menu.hidden=never;hint.textContent=never?'':why;
     listButton.disabled=busy||!c.supported||!c.conv||!c.ordinary||!!c.followup;
     listButton.title=listButton.disabled?(why||'Choose an ordinary human chat.') : '';
     entryButton.disabled=listButton.disabled;entryButton.title=listButton.title;

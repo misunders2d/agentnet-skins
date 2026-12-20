@@ -16,8 +16,9 @@ const tokens=block=>Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9a
 
 test('MEL-894: every standalone edit outcome names the unconfirmed phase',()=>{for(const s of standalone){const ctx={el:(t,a,...c)=>c.join('')};vm.createContext(ctx);vm.runInContext(declaration(read(s,'src/entry.mjs'),'editOutcome')+'\nthis.f=editOutcome;',ctx);assert.equal(ctx.f({edited:true,edit_execution:'unconfirmed'})," · Couldn’t confirm whether the agent received the edit",s);}});
 
+// A plain delivery to the chat's own peer says only "Delivered" (owner, 2026-12-20: less detail on every message).
 test('Delivery lines name the person, not the raw device address',()=>{for(const s of standalone){const src=read(s,'src/entry.mjs'),ctx={whoText:a=>a==='alice/pixel'?'Pixel':a};vm.createContext(ctx);vm.runInContext(constLine(src,'namedState')+'\nthis.f=namedState;',ctx);
- assert.equal(ctx.f('Delivered to alice/pixel','alice/pixel'),'Delivered to Pixel',s);assert.equal(ctx.f('Sent',undefined),'Sent',s);assert.match(src,/namedState\(deviceSendText\(m\), t\?\.peer\)/,s);}});
+ assert.equal(ctx.f('Delivered to alice/pixel','alice/pixel'),'Delivered',s);assert.equal(ctx.f('Waiting for alice/pixel to update','alice/pixel'),'Waiting for Pixel to update',s);assert.equal(ctx.f('Sent',undefined),'Sent',s);assert.match(src,/namedState\(deviceSendText\(m\), t\?\.peer\)/,s);}});
 
 test('Placeholders use the muted ink and search keeps its focus ring',()=>{for(const s of standalone){const css=read(s,'src/style.css');assert.match(css,/textarea::placeholder, input::placeholder \{ color: var\(--muted\); opacity: 1; \}/,s);assert.doesNotMatch(css,/\.search input:focus \{[^}]*outline: none/,s);}});
 

@@ -5,10 +5,10 @@
       "id": "classic",
       "name": "Classic",
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "api": 1,
       "agentnet": "v0.11.31",
-      "digest": "365dd6c725b1aba1df1febeb3ec32ff0445091d30af004918184781a0108c90e",
+      "digest": "7ac7203b02dc5e5d33e2be124b9dbafdf1e69cb09d243bf6b5692efc8ca8f2f4",
       "files": [
         {
           "path": "skin.json",
@@ -17,8 +17,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "a5ba4c6d77e7a89c57869a092a5498107121e28aba91165181b522aac4605107",
-          "size": 533624
+          "sha256": "d2103975b950e998727ab811b5c77296da8dea5272e4e5231d8e193420f1fa17",
+          "size": 533760
         },
         {
           "path": "composer-followup.mjs",
@@ -32,8 +32,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "7d09901d946cef9938527327652869d0a325a22275769314a87cd7456bf4b0ce",
-          "size": 74212
+          "sha256": "f076b6510754427f2a1eabb00c2c6b7876e3ded3b597995d4b56bd05ed2fb63b",
+          "size": 74139
         },
         {
           "path": "template.mjs",
@@ -162,8 +162,8 @@
         },
         {
           "path": "schedule.mjs",
-          "sha256": "6756877f6ffefdf6620aef49501aae436d5c835b37d2745404d2ba1ee2e58db1",
-          "size": 32469
+          "sha256": "21313afaf8855338fd7709c2b0ce344f2f943144cdff3e150980b2ff0e67ff4b",
+          "size": 32699
         },
         {
           "path": "schedule-model.mjs",

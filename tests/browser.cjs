@@ -206,7 +206,10 @@ const ui=classic;
   await ui.search().fill('Vitalii');await ui.searchHit().waitFor();await ui.search().fill('');
   // Four places (owner, 2026-12-20): the rail is Chats, Agents, Requests, Settings; People is a Chats filter.
   check(JSON.stringify(await page.locator('.nav-rail').evaluate(r=>[...r.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.querySelector('.nav-label')?.textContent.trim()).filter(Boolean)))==='["Chats","Agents","Requests","Settings"]',tag+' rail is Chats, Agents, Requests, Settings');
-  await page.locator('#conv-list [data-chat-layout="people"]').click();await page.getByText('Reading teams…',{exact:true}).waitFor({state:'hidden'});check(await page.locator('#nav-chats').getAttribute('aria-current')==='page'&&await page.locator('#section-title').textContent()==='People',tag+' People browses Chats');{const f=await page.locator('#conv-list [data-chat-layout="people"]').evaluate(b=>{const a=b.getRootNode().activeElement;return{ok:a===b&&b.getAttribute('aria-pressed')==='true',active:a?(a.tagName+'#'+a.id+'.'+a.className+' '+(a.getAttribute('data-chat-layout')||'')+' '+(a.textContent||'').slice(0,30)):'none',pressed:b.getAttribute('aria-pressed')};});check(f.ok,tag+' People keeps focus and shows pressed '+JSON.stringify(f));}await shot(tag+'-people');
+  await page.locator('#conv-list [data-chat-layout="people"]').click();await page.getByText('Reading teams…',{exact:true}).waitFor({state:'hidden'});check(await page.locator('#nav-chats').getAttribute('aria-current')==='page'&&await page.locator('#section-title').textContent()==='People',tag+' People browses Chats');{/* Teams arriving redraw the list: query the live People button each time,
+     so a replaced element is never mistaken for lost focus. */
+   const probe=()=>{const r=document.querySelector('#skin')?.shadowRoot,b=r?.querySelector('#conv-list [data-chat-layout="people"]'),a=r?.activeElement;return{ok:!!b&&a===b&&b.getAttribute('aria-pressed')==='true',active:a?(a.tagName+'#'+a.id+' '+(a.getAttribute('data-chat-layout')||'')+' '+(a.textContent||'').slice(0,30)):'none',pressed:b?.getAttribute('aria-pressed')};};
+   const ok=await page.waitForFunction('('+probe+')().ok',null,{timeout:3000}).then(()=>true,()=>false);const f=ok?{ok}:await page.evaluate(probe);check(f.ok,tag+' People keeps focus and shows pressed '+JSON.stringify(f));}await shot(tag+'-people');
   await page.locator('#nav-agents').click();await page.locator('#conv-list').getByText('Agent conversations',{exact:true}).waitFor();check(await page.locator('#nav-agents').getAttribute('aria-current')==='page'&&await page.locator('#section-title').textContent()==='Agents',tag+' Agents place lists agent conversations');await shot(tag+'-agents');
   await page.locator('#nav-chats').click();await page.locator('#conv-list [data-chat-layout="recent"]').waitFor();
   check(await page.locator('#conv-list [data-chat-layout="people"]').count()===1,tag+' People filter sits with the chat filters');
@@ -214,11 +217,18 @@ const ui=classic;
    const unread=page.locator('section.unread-review');await page.locator('#conv-list [data-chat-layout="unread"]').click();await unread.waitFor();
    check(await page.locator('#review section.unread-review').count()===0,tag+' Requests holds no unread list');
    await page.locator('#review-btn').click();await page.locator('#review').waitFor();check(await unread.isHidden(),tag+' Requests hides the unread list');await shot(tag+'-activity');await page.locator('#review-btn').click();
-   await unread.waitFor();const row=unread.locator('li button').first();
-   if(await row.count()){await row.click();await page.locator('#composer').waitFor();
-    if(await page.locator('#back').isVisible()){check((await page.locator('#back').textContent()).trim()==='Back to Unread',tag+' an exact unread jump returns to Unread');await page.locator('#back').click();await unread.waitFor();check(await page.locator('#conv-list [data-chat-layout="unread"]').getAttribute('aria-pressed')==='true',tag+' Back lands on Chats → Unread');result.checks.push(tag+': exact unread jump and Back to Unread');}
-    else result.checks.push(tag+': exact unread jump (no Back control at this width)');}
-   else result.checks.push(tag+': no unread rows in this world; jump not exercised');
+   await unread.waitFor();
+   /* Deterministic exact jump: mark a real saved incoming DM message unread through
+      the act API, require its row, open it, and return with Back. No empty-list skip. */
+   const pick=await page.evaluate(async conv=>{const dm=await window.agentnet.api('/api/dm?id='+conv);const m=(dm.messages||[]).filter(x=>x.dir==='in'&&!x.deleted&&!x.event&&!x.topic_event&&x.kind==='message').pop();if(!m)return null;await window.agentnet.api('/api/act',{do:'unread',id:m.id,ids:[m.id]});return m.id;},seed.dm_vitalii);
+   check(!!pick,tag+' world has a saved incoming DM message to mark unread');
+   await page.locator('#conv-list [data-chat-layout="recent"]').click();await unread.waitFor({state:'hidden'});await page.locator('#conv-list [data-chat-layout="unread"]').click();await unread.waitFor();
+   const key=await page.evaluate(async id=>{for(let i=0;i<50;i++){const u=await window.agentnet.api('/api/unread?limit=200');const r=(u.rows||u.items||[]).find(x=>x.id===id);if(r)return r.key;await new Promise(f=>setTimeout(f,100));}return '';},pick);
+   check(!!key,tag+' the marked message is listed as unread');
+   const row=unread.locator('li[data-unread-key="'+key+'"] button');await row.waitFor();await row.click();
+   await page.locator('#m-'+pick+'.flash').waitFor();check(await page.locator('#m-'+pick).isVisible(),tag+' Unread opens the exact marked message');
+   if(width===390){const back=page.locator('#back');check((await back.textContent()).trim()==='Back to Unread',tag+' an exact unread jump offers Back to Unread');await back.click();await unread.waitFor();check(await page.locator('#conv-list [data-chat-layout="unread"]').getAttribute('aria-pressed')==='true',tag+' Back lands on Chats → Unread');result.checks.push(tag+': exact unread jump opens the marked message and Back returns to Unread');}
+   else result.checks.push(tag+': exact unread jump opens the marked message');
    if(await page.locator('#back').isVisible())await page.locator('#back').click();await page.locator('#conv-list [data-chat-layout="recent"]').click();await unread.waitFor({state:'hidden'});}
   await ui.thread();await ui.main?.();await shot(tag+'-thread');
   { // A draft survives moving between the four places.

@@ -21,12 +21,14 @@ test('reminders resolve either stored direction through the actual entry adapter
  }
 });
 
-for(const skin of ['classic'])test(skin+' Outbox gets its own navigation slot',()=>{
+// Outbox is a filter of the chat list (owner, 2026-12-20): it sits with Grouped/Recent/Unread, not in the rail.
+for(const skin of ['classic'])test(skin+' Outbox is a filter of the chat list',()=>{
  const source=fs.readFileSync(path.join(root,'skins',skin,'src/entry.mjs'),'utf8'),declaration=source.match(/function setupOutboxNav\(\) \{[\s\S]*?\n\}/)[0];
- const nodes=new Map();let placed,badges=0;
- const wrap={before(button){placed={before:this,button};nodes.set('nav-outbox',button);}},review={closest(selector){assert.equal(selector,'.review-wrap');return wrap;},before(button){placed={before:this,button};nodes.set('nav-outbox',button);}};
- nodes.set('review-btn',review);const setup=new Function('$','el','updateOutboxBadge','outboxIcon',declaration+';return setupOutboxNav;')(id=>nodes.get(id),(tag,props,...children)=>({tag,props,children}),()=>badges++,()=>({tag:'svg'}));
- setup();assert.equal(placed.before,wrap,'Outbox belongs beside the Activity wrapper, never inside its navigation slot');assert.equal(placed.button.props.id,'nav-outbox');assert.equal(placed.button.children[0].tag,'svg','the Outbox item is built with its icon');assert.equal(badges,1);setup();assert.equal(badges,1,'mount setup remains idempotent');
+ let badges=0,renders=0;const state={overview:{}};
+ const setup=new Function('el','updateOutboxBadge','state','rerenderContacts','let outboxFilter=null;'+declaration+';return ()=>{setupOutboxNav();return outboxFilter;};')((tag,props,...children)=>({tag,props,children}),()=>badges++,state,()=>renders++);
+ const button=setup();assert.equal(button.props.id,'nav-outbox');assert.equal(button.props['data-chat-layout'],'outbox');assert.equal(button.children[0],'Outbox');assert.equal(badges,1);assert.equal(renders,1,'the chat list redraws with the filter');
+ assert.equal(setup(),button,'mount setup remains idempotent');assert.equal(badges,1);
+ assert.match(source,/\}, label\)\), outboxFilter\);/,'the Browse conversations group carries the Outbox filter');
 });
 
 test('standalone global Outbox keeps compact schedules, exact drafts and personal reminders',{skip:!process.env.AGENTNET_CHROMIUM},async t=>{
@@ -84,11 +86,12 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
    assert.deepEqual(await page.evaluate(()=>{const button=app.querySelector('.topics-actions > .an-hit');return button?{border:getComputedStyle(button).borderTopStyle,height:getComputedStyle(button).minHeight}:null;}),{border:'solid',height:'44px'},'actual Schedule control uses the skin button treatment and target size');
    if(width===390){
     const nav=await page.locator('#nav-outbox').evaluate(outbox=>{
-     const root=outbox.closest('.command-nav,.nav-rail'),activity=root.querySelector('#review-btn'),wrap=activity.closest('.review-wrap');
-     return{siblings:outbox.parentElement===root&&wrap.parentElement===root&&outbox.nextElementSibling===wrap,targets:[...root.querySelectorAll('button')].map(b=>{const r=b.getBoundingClientRect();return{id:b.id,x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height};}).filter(r=>r.width&&r.height)};
-    });assert(nav.siblings,skin+' Outbox and Activity must have separate navigation slots');assert.equal(nav.targets.length,6);
+     const root=outbox.closest('.contact-modes');
+     return{inList:!!root&&!outbox.closest('.command-nav,.nav-rail'),min:matchMedia('(pointer: coarse)').matches?44:32,targets:[...root.querySelectorAll('button')].map(b=>{const r=b.getBoundingClientRect();return{id:b.id,x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height};}).filter(r=>r.width&&r.height)};
+    });assert(nav.inList,skin+' Outbox is a filter of the chat list, not a rail item');assert(nav.targets.length>=3);
+    // Chat-list filters follow the skin's target rule: 44px on touch, 32px with a mouse.
     // Match the existing keyboard geometry check's one-pixel border rounding.
-    for(const r of nav.targets)assert(r.width>=44&&r.height>=44&&r.x>=-1&&r.right<=width+1&&r.y>=-1&&r.bottom<=844+1,skin+' visible44px navigation target '+JSON.stringify(r));
+    for(const r of nav.targets)assert(r.width>=nav.min&&r.height>=nav.min&&r.x>=-1&&r.right<=width+1&&r.y>=-1&&r.bottom<=844+1,skin+' visible chat-list filter target '+JSON.stringify(r));
     for(let i=0;i<nav.targets.length;i++)for(let j=i+1;j<nav.targets.length;j++){const a=nav.targets[i],b=nav.targets[j];assert(Math.min(a.right,b.right)-Math.max(a.x,b.x)<=.5||Math.min(a.bottom,b.bottom)-Math.max(a.y,b.y)<=.5,skin+' navigation targets overlap');}
    }
    // Measure text fragments, not only grid boxes: inherited nowrap can

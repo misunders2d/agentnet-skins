@@ -8,7 +8,7 @@
       "version": "1.15.0",
       "api": 1,
       "agentnet": "v0.11.31",
-      "digest": "7ac7203b02dc5e5d33e2be124b9dbafdf1e69cb09d243bf6b5692efc8ca8f2f4",
+      "digest": "ee946aadcc4ea3f99dc38c3b002cead7556be928a3f3e83836deca369e581a9d",
       "files": [
         {
           "path": "skin.json",
@@ -17,8 +17,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "d2103975b950e998727ab811b5c77296da8dea5272e4e5231d8e193420f1fa17",
-          "size": 533760
+          "sha256": "ac2508f901b605ef51834b30669554eeab9c55553bdc34f267a17599e74f7ae1",
+          "size": 533863
         },
         {
           "path": "composer-followup.mjs",
@@ -32,12 +32,12 @@
         },
         {
           "path": "style.css",
-          "sha256": "f076b6510754427f2a1eabb00c2c6b7876e3ded3b597995d4b56bd05ed2fb63b",
-          "size": 74139
+          "sha256": "6e195594387b1f1b8ca724530c50802e17a7ba4132a52d1fb555f4031aa6b7c1",
+          "size": 74270
         },
         {
           "path": "template.mjs",
-          "sha256": "3ffc2654887f6fb527dab7ae91ef6e5390091d4f2764f4687b7f7826ff790db5",
+          "sha256": "dc507097136bfee5f408e17915548aba7752fea531d29b90d6b0ce0e4d32de38",
           "size": 14153
         },
         {
@@ -82,8 +82,8 @@
         },
         {
           "path": "topics.mjs",
-          "sha256": "97202ce1faf258747fc64ba3f3ae52b300583ef514c603172cb8df3e9aec256d",
-          "size": 34992
+          "sha256": "3852be104a046196840cbe2a20671c02d12b71d98aceb514047ae762114bad2c",
+          "size": 35431
         },
         {
           "path": "person-topics.mjs",

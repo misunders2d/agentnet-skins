@@ -113,7 +113,7 @@ async function rootWait(predicate,args={}){const root=await page.locator(rootCla
   }else await page.keyboard.press('Escape');
   await shot('chat');await tap(page.locator('#back'),'Back');await page.locator('#conv-list').waitFor();
  }
- await tap(page.locator('#nav-people'),'People');await tap(page.locator('#review-btn'),'Activity');await page.locator('#review').waitFor();await shot('activity');await page.locator('#review-btn').tap();
+ await tap(page.locator('#nav-people'),'People');await tap(page.locator('#review-btn'),'Requests');await page.locator('#review').waitFor();await shot('activity');await page.locator('#review-btn').tap();
  result.checks.push('390 touch: '+result.taps.length+' taps, each 44px or more, uncovered and effective');
  assert.deepEqual(errors,[]);assert.deepEqual(result.failures,[],m.id+': failed touch checks');result.pass=true;
  fs.writeFileSync(path.join(evidence,m.id+'-touch.json'),JSON.stringify(result,null,2),{mode:0o600});console.log('PASS '+m.id+' touch: '+result.taps.length+' taps');

@@ -571,6 +571,7 @@ input[type="datetime-local"] { font: inherit; padding: 6px 10px; border: 1px sol
 .contact-modes { display: flex; gap: 4px; }
 .contact-modes button { flex: 1; min-height: 40px; padding: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
 .contact-modes button[aria-pressed="true"] { background: var(--sunken); color: var(--text); font-weight: 600; }
+.contact-modes .outbox-filter { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .more-contacts { margin: 12px; }
 
 .classic-root[data-theme="dark"] {

@@ -360,6 +360,8 @@ export function topicControls(root,{api,choose,chooseRoot,fresh,changed,announce
   const mainTopicObj=mainView?.main_topic;
   const mainLabel=(mainTopicObj?.renamed&&mainTopicObj.title?mainTopicObj.title:meta.mainRenamed&&meta.mainTitle?meta.mainTitle:'').slice(0,40)||(root.clientWidth<700?'Main':'Main flow');
   const mainNeeds=mainConv?topicNeedsYouItems({conv:mainConv,topic:'',pendingIDs:mainTopicObj?.pending_ids||[],view:mainView,overview:liveOverview(),dismissed:liveDismissed()}):[];
+  // A chat with only its main topic shows just New topic (owner, 2026-12-20: no topics bar until a 2nd topic).
+  if(!isFresh()&&!current&&!entries.length&&!mainNeeds.length&&!((meta.unreadTotal??0)>(mainUnread||0))){const fb=put('new','New topic',fresh);fb.setAttribute('aria-label','New topic');fb.setAttribute('aria-pressed','false');for(const id of barNodes.keys())if(!keep.has(id))barNodes.delete(id);placeChoices(bar,nodes);return;}
   const main=scope.conv||person?put('main',mainLabel+needsBadge(mainNeeds.length)+(mainUnread?' · '+mainUnread+' unread':''),()=>{barStable.release();person?chooseRoot(person.main,''):choose('');}):null;
   if(main){main.setAttribute('aria-pressed',String(person?scope.conv===person.main&&!current&&!isFresh():!current&&!isFresh()));main.dataset.needsYou=mainNeeds.length?String(mainNeeds.length):'';}
   if(person){const selected=entries.find(t=>t.conv===scope.conv&&t.topic===current);picked=selected?[{...selected,id:selected.key}]:[];}

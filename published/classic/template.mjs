@@ -28,7 +28,7 @@ export const markup = `
   <button id="nav-people" class="nav-item" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v2"/></svg><span class="nav-label">People</span></button>
         <div class="review-wrap">
           <button type="button" id="review-btn" class="review-btn" aria-expanded="false" aria-controls="review">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM8 9h8M8 13h5"/></svg><span class="nav-label">Activity</span><span id="review-word" class="sr-only">Needs you</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM8 9h8M8 13h5"/></svg><span class="nav-label">Requests</span><span id="review-word" class="sr-only">Needs you</span>
             <span class="review-counts">
               <span id="review-reports" class="count reports" hidden></span>
               <span id="review-count" class="count">0</span>

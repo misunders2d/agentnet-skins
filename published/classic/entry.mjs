@@ -1268,7 +1268,7 @@ function outboxReminders() {
  return [...(canRemind()?projectedReminders():[])].sort((a,b)=>(Number(b.overdue)-Number(a.overdue))||a.due.localeCompare(b.due)).map(r=>({id:r.message,title:collapsedText(r.title)||'A message',chat:r.conv?outboxChatText(r.conv):whoText(r.from),when:dueText(r.due),detail:'From '+whoText(r.from),overdue:r.overdue,open:()=>openReminder(r),change:()=>remindDialog({id:r.message,body:r.title||''},r),done:()=>remindAct('/api/remind/done',r.message),cancel:()=>remindAct('/api/remind/cancel',r.message)}));
 }
 function outboxChanged(open) {
- const nav=$('nav-outbox');if(nav){nav.classList.toggle('selected',open);nav.setAttribute('aria-current',open?'page':'false');}
+ const nav=outboxFilter;if(nav){nav.classList.toggle('selected',open);nav.setAttribute('aria-current',open?'page':'false');nav.setAttribute('aria-pressed',String(open));}
  if(!alive)return;
  if(open){if(typeof retireViewMedia==='function')retireViewMedia();else releaseVideos();}
  if(typeof visibleRead!=='undefined')visibleRead?.watcher.evaluate();
@@ -1279,7 +1279,7 @@ function outboxOptions() {
  return {outboxRoot:root,onOutboxChange:outboxChanged,chatText:outboxChatText,getDrafts:outboxDrafts,resumeDraft:resumeOutboxDraft,getReminders:outboxReminders,getReminderStatus:()=>[...reminderFlights().keys()].map(reminderStatus),openOriginalSave:async conv=>{const host=currentHost,gen=state.gen;await openDM(conv);if(!alive||host!==currentHost||gen!==state.gen||state.dm!==conv)return;if(typeof syncScheduleControls==='function')syncScheduleControls();await scheduleUI?.openCreate();}};
 }
 function updateOutboxBadge() {
- const button=$('nav-outbox'),badge=$('outbox-due');if(!button||!badge)return;
+ const button=outboxFilter,badge=button?.querySelector('#outbox-due');if(!button||!badge)return;
  const count=projectedReminders().filter(r=>r.overdue).length;badge.hidden=!count;badge.textContent=String(count);button.setAttribute('aria-label','Outbox'+(count?', '+count+' reminders due':''));
 }
 function updateChatsBadge() {
@@ -1339,10 +1339,13 @@ function holdGesture({ resolve, show, hide, focus, schedule, cancel }) {
     keeps(key) { return !!press || (key != null && guard?.key === key); },
   };
 }
+// Outbox is a filter of the chat list (owner, 2026-12-20): it sits with
+// Grouped, Recent and Unread above the chats, not in the rail.
+let outboxFilter=null;
 function setupOutboxNav() {
- if($('nav-outbox'))return;
- const button=el('button',{type:'button',id:'nav-outbox',class:'nav-item','aria-current':'false',onclick:()=>{keepDraft();if(typeof syncScheduleControls==='function')syncScheduleControls();else if(!scheduleUI)setupSchedule();void scheduleUI?.openOutbox('scheduled');}},outboxIcon(),el('span',{class:'nav-label'},'Outbox'),el('span',{id:'outbox-due',class:'an-outbox-due',hidden:true}));
- ($('review-btn').closest('.review-wrap') || $('review-btn')).before(button);updateOutboxBadge();
+ if(outboxFilter)return;
+ outboxFilter=el('button',{type:'button',id:'nav-outbox',class:'outbox-filter','data-chat-layout':'outbox','aria-pressed':'false','aria-current':'false',onclick:()=>{keepDraft();if(typeof syncScheduleControls==='function')syncScheduleControls();else if(!scheduleUI)setupSchedule();void scheduleUI?.openOutbox('scheduled');}},'Outbox',el('span',{id:'outbox-due',class:'an-outbox-due',hidden:true}));
+ if(typeof rerenderContacts==='function'&&state.overview)rerenderContacts();updateOutboxBadge();
 }
 
 
@@ -3394,7 +3397,7 @@ function storageSendActions(m, conv) {
   return retry || storage ? [retry, storage] : null;
 }
 function deviceSendText(m) {
-  return storageFailureText(m) || (m.delivery_uncertain ? "Delivery unconfirmed; local retries stopped" : m.send_stopped && ["failed","not_delivered"].includes(m.state) ? "Not sent; local sending stopped" : m.state_text);
+  return storageFailureText(m) || (m.delivery_uncertain ? "Delivery unconfirmed; local retries stopped" : m.send_stopped && ["failed","not_delivered"].includes(m.state) ? "Not sent; local sending stopped" : m.dir === "out" && m.state === "delivered" ? "Delivered" : m.state_text);
 }
 
 function deliveryText(m) {
@@ -4441,7 +4444,7 @@ function toggleReview(open) {
   $("review").hidden = !show;
   $("conv-list").hidden = show;
   $("search").hidden = show;
-  $("section-title").textContent = show ? "Activity" : state.contactView === "people" ? "People" : "Chats";
+  $("section-title").textContent = show ? "Requests" : state.contactView === "people" ? "People" : "Chats";
   if (show) {
     if(state.readVisit)state.readVisit.opening=false;
     root.classList.remove("show-conv");
@@ -4538,7 +4541,7 @@ function contactControls() {
           state.contactLimit = 20;
           rerenderContacts();
           $("conv-list").querySelector('[data-chat-layout="' + key + '"]')?.focus();
-        } }, label)));
+        } }, label)), outboxFilter);
 }
 
 function moreContacts(total) {
@@ -5414,7 +5417,7 @@ function deleteDialog(m, conv) {
 function reportText(m) {
   try {
     const v = JSON.parse(m.body);
-    if (v && v.v === 2 && Array.isArray(v.items)) return plural(v.items.length || v.count || 0, "request", "requests") + " waiting on " + (v.host || m.from) + " at " + when(v.at) + ". See Activity for what they are" + (v.items.some((x) => x.actionable) ? " and to decide them from here." : ".");
+    if (v && v.v === 2 && Array.isArray(v.items)) return plural(v.items.length || v.count || 0, "request", "requests") + " waiting on " + (v.host || m.from) + " at " + when(v.at) + ". See Requests for what they are" + (v.items.some((x) => x.actionable) ? " and to decide them from here." : ".");
   } catch (e) { /* the older count text */ }
   return collapsedText(shownText(m));
 }
@@ -6389,7 +6392,7 @@ function renderTarget() {
     }
     const guestNames = dmHumanGuest(d) ? (d.guests || []).filter(g => g.state === "active" && !g.host_here).map(g => g.host.label) : (d.guests || []).filter(g => g.can_send && !g.host_here).map(g => g.host.label);
     const audience = joinedNames(dmHumanGuest(d) ? guestAudienceNames(d) : [d.peer.label, ...guestNames]);
-    set(audience, (state.dmReply ? "· replying to “" + firstLine(state.dmReply.body, 40) + "”" : topicFresh[d.id] ? "· starts a new topic" : "· same conversation") + (guestNames.length ? " · includes accepted guests" : dmHumanGuest(d) ? " · conversation message" : d.audience_pending ? " · private here; other devices may still be updating" : " · private between original people"), guestNames.length || dmHumanGuest(d) ? "Send" : "Send to " + d.peer.label);
+    set(audience, (state.dmReply ? "· replying to “" + firstLine(state.dmReply.body, 40) + "”" : topicFresh[d.id] ? "· starts a new topic" : "") + (guestNames.length ? " · includes accepted guests" : dmHumanGuest(d) ? " · conversation message" : d.audience_pending ? " · private here; other devices may still be updating" : ""), guestNames.length || dmHumanGuest(d) ? "Send" : "Send to " + d.peer.label);
     return;
   }
   const t = state.data;
@@ -6668,7 +6671,7 @@ function kindHint() {
       return;
     }
     if (!a && dmHumanGuest()) { $("compose-hint").textContent = guestAuthor() ? "Chat and files. Ctrl+Enter sends." : (state.dmData.guests || []).some(g => g.host_here && g.state === "invited") ? "Join before sending. Your draft stays here." : "Sending is unavailable here. Your draft stays here."; return; }
-    $("compose-hint").textContent = humanGroup() && !a ? (state.dmData.frozen ? "Current group audience unavailable. Saved messages remain; nothing can be sent here now." : "Messages go to the current group members; nothing runs them. Ctrl+Enter sends.") : !a ? "A DM message is for the person; nothing runs it. Ctrl+Enter sends."
+    $("compose-hint").textContent = humanGroup() && !a ? (state.dmData.frozen ? "Current group audience unavailable. Saved messages remain; nothing can be sent here now." : "") : !a ? ""
       : kindValue() === "task" ? (taskFree(a) ? "It runs on " + a.host.address + " without asking " + (a.host_here ? "you" : a.host.label) + " first."
         : a.host.label + " accepts it first, unless they already allow tasks from your key.") + " Ctrl+Enter sends."
         : (humanGroup() ? "Current group members see what you ask and what it answers. It runs on "

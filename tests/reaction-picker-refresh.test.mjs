@@ -111,7 +111,7 @@ const server=http.createServer((req,res)=>{
  if(url.pathname==='/'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#skin{height:100dvh}</style><div id="skin"></div><script type="module" src="/boot.mjs"></script>');}
  if(url.pathname==='/rows'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><title>Message row fixture</title>');}
  if(url.pathname==='/boot.mjs'){res.setHeader('Content-Type','text/javascript');return res.end(boot);}
- const match=url.pathname.match(/^\/skin\/(classic|holonet|zoom)\/(.+)$/);if(!match){res.writeHead(404);return res.end();}
+ const match=url.pathname.match(/^\/skin\/(classic)\/(.+)$/);if(!match){res.writeHead(404);return res.end();}
  const root=path.join(collection,match[1]),file=path.resolve(root,match[2]);if(!file.startsWith(root+path.sep)){res.writeHead(403);return res.end();}
  try{res.setHeader('Content-Type',file.endsWith('.mjs')?'text/javascript':file.endsWith('.css')?'text/css':'application/json');res.end(fs.readFileSync(file));}catch{res.writeHead(404);res.end();}
 });
@@ -120,26 +120,13 @@ test('MEL-900 retains a pressed message through a pushed update',async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  try{
-  for(const skin of ['classic','holonet','zoom']){
+  for(const skin of ['classic']){
    const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
    try{
     await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);
     await page.waitForFunction(()=>window.ready);
     await page.evaluate(()=>{fixture.addVideo();fixture.open('c'.repeat(64));});
-    const zoom=skin==='zoom';
-    if(zoom){
-     const preview=page.getByRole('button',{name:/Exact reaction target/});
-     await preview.waitFor();
-     const search=page.locator('.zoom-search');
-     await search.fill('search fixture');
-     await search.press('Escape');
-     const initial=await preview.elementHandle();
-     await page.evaluate(()=>fixture.incoming('New while browsing'));
-     await page.getByText('New while browsing',{exact:true}).waitFor();
-     assert(await initial.evaluate(n=>n.isConnected),'Zoom replaced the unchanged preview row');
-     await preview.tap();
-    }
-    const row=page.locator(zoom?'#zoom .zoom-message':'#timeline .msg.in').filter({hasText:'Exact reaction target'});
+    const row=page.locator('#timeline .msg.in').filter({hasText:'Exact reaction target'});
     const body=row.locator('.body').first(),menu=row.locator('.msg-menu');
     const video=await row.locator('.file-video, .inline-video').elementHandle();
     await body.scrollIntoViewIfNeeded();
@@ -147,22 +134,22 @@ test('MEL-900 retains a pressed message through a pushed update',async()=>{
     const {x,y}=await held.evaluate(n=>{
      const r=n.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};
     });
-    await page.evaluate(zoom=>{
+    await page.evaluate(()=>{
      const root=document.querySelector('#skin').shadowRoot;
-     const timeline=root.querySelector(zoom?'#zoom':'#timeline');
+     const timeline=root.querySelector('#timeline');
      timeline.tabIndex=-1;
      root.addEventListener('pointerup',()=>{
       // Some browsers dispatch the compatibility mousedown after touch release.
       const mouseDown=new MouseEvent('mousedown',{bubbles:true,cancelable:true,composed:true,button:0});
       if(timeline.dispatchEvent(mouseDown))timeline.focus({preventScroll:true});
      },{capture:true,once:true});
-    },zoom);
+    });
     const cdp=await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
     try{
      const reads=await page.evaluate(()=>{const before=fixture.dmReads;fixture.incoming('New during hold');return before;});
      await page.waitForFunction(n=>fixture.dmReads>n,reads);
-     if(!zoom)await page.getByText('New during hold',{exact:true}).waitFor();
+     await page.getByText('New during hold',{exact:true}).waitFor();
      await menu.locator('.menu-items button').first().waitFor();
      assert(await held.evaluate(n=>n.isConnected),skin+' disconnected the pressed message');
      assert(await video.evaluate(n=>n.isConnected),skin+' moved the video out of the retained message');
@@ -172,7 +159,7 @@ test('MEL-900 retains a pressed message through a pushed update',async()=>{
      await cdp.detach();
     }
     assert(await menu.evaluate(n=>n.open),skin+' lost actions on release');
-    if(!zoom){
+    {
      await page.keyboard.press('Escape');
      const pointer=await page.context().newCDPSession(page);
      const position=await body.evaluate(n=>{const r=n.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};});
@@ -223,7 +210,7 @@ test('MEL-895 copies the full address from link and message actions',async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  try{
-  for(const skin of ['classic','holonet','zoom']){
+  for(const skin of ['classic']){
    const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
    try{
     await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);
@@ -231,7 +218,6 @@ test('MEL-895 copies the full address from link and message actions',async()=>{
     await page.evaluate(()=>fixture.open('c'.repeat(64)));
     const full='https://example.invalid/full-path?input='+('a'.repeat(90)),second='https://second.example/another?ok=1';
     await page.evaluate(([full,second])=>fixture.incoming('[Open short label]('+full+') and [Another link]('+second+') ||[Spoiler link](https://private.example)||'),[full,second]);
-    if(skin==='zoom')await page.getByRole('button',{name:/Open short label/}).tap();
     const link=page.getByRole('link',{name:'Open short label',exact:true});
     const actions=page.getByRole('group',{name:'Link actions',exact:true});
     await link.click({button:'right'});
@@ -271,8 +257,8 @@ test('MEL-905 quotes the selected occurrence and keeps the signed display parent
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  try{
-  for(const skin of ['classic','holonet','zoom']){
-   const page=await browser.newPage({viewport:{width:skin==='zoom'?390:1280,height:844},isMobile:skin==='zoom',hasTouch:skin==='zoom',reducedMotion:'reduce'});
+  for(const skin of ['classic']){
+   const page=await browser.newPage({viewport:{width:1280,height:844},isMobile:false,hasTouch:false,reducedMotion:'reduce'});
    page.setDefaultTimeout(10000);
    const errors=[];
    page.on('pageerror',error=>errors.push(error.message));
@@ -281,11 +267,7 @@ test('MEL-905 quotes the selected occurrence and keeps the signed display parent
     await page.waitForFunction(()=>window.ready);
     const original="Again **here** and **here**, ||here||\n\nhttps://example.test/"+'folder/'.repeat(12)+"\n\nexample.test/…\n\n~~~text\nSame\nSame\n~~~";
     await page.evaluate(body=>{fixture.open('c'.repeat(64));fixture.incoming(body);},original);
-    const target='2'.repeat(32),row=page.locator(skin==='zoom'?'#zoom .zoom-message':'#m-'+target);
-    if(skin==='zoom'){
-     await page.locator('#m-'+target+' .mc-bubble').tap();
-     await row.waitFor().catch(error=>{throw Error(errors.join('\n')||error.message,{cause:error});});
-    }
+    const target='2'.repeat(32),row=page.locator('#m-'+target);
     const projections=await row.evaluate(async(row,{skin,original})=>{
      const {selectedQuote}=await import('/skin/'+skin+'/message-markdown.mjs');
      const body=row.querySelector('[data-quote-root]');
@@ -317,9 +299,9 @@ test('MEL-905 quotes the selected occurrence and keeps the signed display parent
     });
     await page.keyboard.press('Enter');
     await row.getByRole('button',{name:'Quote',exact:true}).click();
-    const input=skin==='zoom'?page.locator('#write-body'):page.locator('#body');
+    const input=page.locator('#body');
     await input.fill('Reply to the second occurrence');
-    await (skin==='zoom'?page.getByRole('dialog').getByRole('button',{name:'Send',exact:true}):page.locator('#send')).click();
+    await page.locator('#send').click();
     await page.waitForFunction(()=>fixture.writes.length===1);
     const sent=await page.evaluate(()=>fixture.writes[0].body);
     assert.equal(sent.quote,target);
@@ -328,19 +310,12 @@ test('MEL-905 quotes the selected occurrence and keeps the signed display parent
      fixture.addReply(body,quote);
      fixture.writes[0].resolve({id:fixture.writes[0].body.id,state:'queued'});
     },sent);
-    if(skin==='zoom'){
-     await page.locator('#m-'+'3'.repeat(32)+' .mc-bubble').tap();
-    }
-    const stored=page.locator(skin==='zoom'?'#zoom .zoom-message':'#m-'+'3'.repeat(32));
+    const stored=page.locator('#m-'+'3'.repeat(32));
     await stored.getByRole('button',{name:'here',exact:true}).waitFor();
     assert.equal(await stored.locator('[data-quote-root]').textContent(),'Reply to the second occurrence');
     const bad=sent.body.replace(target,'1'.repeat(32)).replace('/15/4','/0/5')+' mismatched';
     await page.evaluate(({bad,target})=>fixture.addReply(bad,target),{bad,target});
-    if(skin==='zoom'){
-     await page.keyboard.press('Escape');
-     await page.locator('#m-'+'4'.repeat(32)+' .mc-bubble').tap();
-    }
-    const refused=page.locator(skin==='zoom'?'#zoom .zoom-message':'#m-'+'4'.repeat(32));
+    const refused=page.locator('#m-'+'4'.repeat(32));
     await refused.getByRole('button',{name:/Reply to: Again here and here/}).waitFor();
     await refused.locator('blockquote').getByText('here',{exact:true}).waitFor();
     assert.deepEqual(errors,[]);
@@ -353,15 +328,14 @@ test('MEL-910 moves one reviewed message and leaves it in place on refusal',asyn
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  try{
-  for(const skin of ['classic','holonet','zoom']){
+  for(const skin of ['classic']){
    const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
    page.setDefaultTimeout(10000);
    try{
     await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);
     await page.waitForFunction(()=>window.ready);
     await page.evaluate(()=>{fixture.addTopic();fixture.open('c'.repeat(64));});
-    if(skin==='zoom')await page.getByRole('button',{name:/Exact reaction target/}).tap();
-    const row=page.locator(skin==='zoom'?'#zoom .zoom-message':'#timeline .msg.in').filter({hasText:'Exact reaction target'});
+    const row=page.locator('#timeline .msg.in').filter({hasText:'Exact reaction target'});
     const retained=await row.elementHandle();
     const reads=await page.evaluate(()=>{const before=fixture.dmReads;fixture.addTopic('8','Pushed destination');fixture.refresh();return before;});
     await page.waitForFunction(n=>fixture.dmReads>n,reads);
@@ -401,7 +375,7 @@ test('a new topic stays selected from local acceptance through commit',async()=>
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  try{
-  for(const skin of ['classic','holonet','zoom']){
+  for(const skin of ['classic']){
    const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
    page.setDefaultTimeout(10000);
    try{
@@ -409,10 +383,9 @@ test('a new topic stays selected from local acceptance through commit',async()=>
     await page.waitForFunction(()=>window.ready);
     await page.evaluate(()=>fixture.open('c'.repeat(64)));
     await page.getByRole('button',{name:'New topic',exact:true}).click();
-    const editor=page.locator(skin==='zoom'?'#write-body':'#body');
+    const editor=page.locator('#body');
     await editor.fill('First message in a queued topic');
-    if(skin==='zoom')await page.locator('#dialog-ok').click();
-    else await page.locator('#composer').evaluate(form=>form.requestSubmit());
+    await page.locator('#composer').evaluate(form=>form.requestSubmit());
     await page.waitForFunction(()=>fixture.writes.length===1);
     await page.evaluate(()=>fixture.keepTopic());
     await page.waitForFunction(()=>fixture.queuedTopicRead);
@@ -420,16 +393,10 @@ test('a new topic stays selected from local acceptance through commit',async()=>
     const main=page.getByRole('button',{name:/^Main(?: flow)?$/});
     assert.equal(await main.getAttribute('aria-pressed'),'false',skin+' left the queued topic');
     assert.equal(await page.getByRole('button',{name:'Mark done',exact:true}).count(),0);
-    const detail=page.getByRole('button',{name:/First message in a queued topic/});
-    if(skin==='zoom')assert.equal(await detail.count(),0,'the queued placeholder has no stored message details');
     await page.evaluate(()=>fixture.commitTopic());
     const topic=page.getByRole('button',{name:'Kept topic',exact:true,pressed:true});
     await topic.waitFor();
     await page.getByRole('button',{name:'Mark done',exact:true}).waitFor();
-    if(skin==='zoom'){
-     await detail.click();
-     await page.locator('.zoom-message[data-mid="'+'9'.repeat(32)+'"]').waitFor();
-    }
    }finally{await page.close();}
   }
  }finally{await browser.close();await new Promise(r=>server.close(r));}
@@ -439,7 +406,7 @@ test('MEL-911 cold Android notification shows the exact stored message before th
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  try{
-  for(const skin of ['classic','holonet','zoom'])for(const history of [100,1000]){
+  for(const skin of ['classic'])for(const history of [100,1000]){
    const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
    const id='1'.repeat(32),conv='c'.repeat(64);
    try{
@@ -474,7 +441,7 @@ test('MEL-911 cold Android notification shows the exact stored message before th
     assert.equal(await page.evaluate(()=>fixture.acks.length),0);
     await page.evaluate(()=>{fixture.holdChat=false;fixture.releaseChat();});
     await preview.waitFor({state:'hidden'});
-    const landing=page.locator(skin==='zoom'?'#zoom .zoom-message':'#m-'+id);
+    const landing=page.locator('#m-'+id);
     await landing.getByText('Same ID in another chat',{exact:true}).waitFor();
     assert.equal(await landing.getByRole('button',{name:'Reply',exact:true}).count(),0);
     assert.equal(await landing.locator('.msg-menu button').filter({hasText:'Move to topic…'}).count(),0);
@@ -488,7 +455,7 @@ test('MEL-911 Android foreground restores the selected stored conversation befor
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  try{
-  for(const skin of ['classic','holonet','zoom']){
+  for(const skin of ['classic']){
    const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
    page.setDefaultTimeout(5000);
    try{
@@ -517,7 +484,7 @@ test('MEL-911 Android foreground restores the selected stored conversation befor
 
 test('same-host same-conversation background refresh retains open reaction picker and usable Close',async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});const failures=[];
- try{for(const skin of ['classic','holonet'])for(const width of [390,1280]){
+ try{for(const skin of ['classic'])for(const width of [390,1280]){
   const page=await browser.newPage({viewport:{width,height:850},isMobile:width===390,hasTouch:true,reducedMotion:'reduce'});page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',e=>errors.push(String(e)));
   try{
    await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);await page.waitForFunction(()=>window.ready);await page.evaluate(()=>fixture.open('c'.repeat(64)));
@@ -547,7 +514,7 @@ test('MEL-911 cold preview and controls follow the latest outstanding notificati
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  try{
-  for(const skin of ['classic','holonet','zoom'])for(const newestFirst of [false,true]){
+  for(const skin of ['classic'])for(const newestFirst of [false,true]){
    const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
    try{
     await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin+'&android=1&cold=1');

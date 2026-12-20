@@ -6,7 +6,7 @@ const fs=require('node:fs'),http=require('node:http'),path=require('node:path'),
 const {Readable}=require('node:stream');
 const {chromium}=require(process.env.AGENTNET_PLAYWRIGHT||'playwright');
 const evidence=path.resolve(process.env.AGENTNET_CLASSIC_EVIDENCE||'/tmp/agentnet-classic-evidence');
-const pkg=path.resolve(process.env.AGENTNET_SKIN_PACKAGE),manifest=JSON.parse(fs.readFileSync(path.join(pkg,'skin.json'),'utf8')),family=process.env.AGENTNET_SKIN_FAMILY||manifest.id;
+const pkg=path.resolve(process.env.AGENTNET_SKIN_PACKAGE),manifest=JSON.parse(fs.readFileSync(path.join(pkg,'skin.json'),'utf8'));
 const bootstrap=`import {mount,unmount} from '/copied-package/entry.mjs';
 const raw=window.fetch.bind(window), Source=window.EventSource;
 const root=document.querySelector('#surface').attachShadow({mode:'open'}),css=document.createElement('link'),box=document.createElement('div');
@@ -54,36 +54,7 @@ let server,browser,page;const errors=[],errorStacks=[];
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  browser=await chromium.launch({executablePath:process.env.AGENTNET_CHROMIUM||undefined,headless:true,args:['--no-sandbox']});page=await browser.newPage();page.on('pageerror',e=>{errors.push(e.message);errorStacks.push(e.stack||e.message);});
  await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.ready);
- if(family==='zoom'){
-  // Zoom adapter: the same checks through Zoom's ladder and write dialog
-  // (its hidden composer keeps the draft the dialog edits).
-  const z=page.locator('#zoom'),write=()=>z.getByRole('button',{name:'Write in this DM…',exact:true}),value=id=>page.evaluate(id=>document.querySelector('#surface').shadowRoot.querySelector('#'+id)?.value,id);
-  const vitalii=async()=>{await z.locator('.ladder .rung').nth(0).click();await z.locator('.person-card').filter({hasText:'Vitalii'}).click();await z.locator('.mini-chat').waitFor();assert.equal(await z.locator('.zoom-message').count(),0,'A person card opens their DM as a chat, not its latest message');}; // a person card opens their DM as a chat (v0.8.26: it no longer zooms to the latest message)
-  const draft=async(text,file)=>{await write().click();await page.locator('#write-body').fill(text);if(file)await page.locator('#write-files').setInputFiles(file);await page.locator('#dialog-cancel').click();};
-  const shows=async text=>{await write().click();await page.waitForFunction(text=>document.querySelector('#surface').shadowRoot.querySelector('#write-body')?.value===text,text);await page.locator('#dialog-cancel').click();};
-  await vitalii();await draft('Saved contract-only draft');
-  await page.evaluate(()=>unmountClassic());await page.evaluate(()=>mountOther());
-  await vitalii();await write().click();assert.equal(await page.locator('#write-body').inputValue(),'','Second membership must not inherit first draft');await page.locator('#write-body').fill('Other workspace draft');await page.locator('#dialog-cancel').click();await page.evaluate(()=>unmountClassic());await page.evaluate(()=>mountClassic());await z.locator('.mini-chat').waitFor();await shows('Saved contract-only draft');
-  const before=await page.evaluate(()=>({streams,catalogListeners,hostCalls,outside}));assert(before.streams===1&&before.catalogListeners===1&&before.hostCalls>0);assert.deepEqual(before.outside,[]);
-  await page.locator('#profile-btn').click();await page.locator('#settings-tab-appearance').click();assert(await page.locator('[data-skin="'+manifest.id+'"]').getAttribute('aria-pressed')==='true');await page.locator('#settings-close').click();
-  await page.evaluate(()=>unmountClassic());assert(await page.evaluate(id=>!!view[id]&&!view.default,manifest.id));assert.deepEqual(await page.evaluate(()=>({streams,catalogListeners})),{streams:0,catalogListeners:0});
-  await page.evaluate(()=>mountClassic());await z.locator('.mini-chat').waitFor();await shows('Saved contract-only draft');
-  await page.evaluate(()=>{window.sendGate=new Promise(r=>window.releaseSend=r)});
-  const text='Zoom pending remount '+Date.now();await write().click();await page.locator('#write-body').fill(text);await page.locator('#dialog-ok').click();await page.waitForFunction(()=>window.sendStarted);
-  await page.evaluate(()=>unmountClassic());await page.evaluate(()=>mountClassic());await z.locator('.mini-chat').getByText(text,{exact:true}).waitFor();await write().click();assert.equal(await page.locator('#write-body').inputValue(),'','Pending preview retains send while the write dialog accepts newer drafts');await page.locator('#dialog-cancel').click();await page.evaluate(()=>releaseSend());
-  await z.locator('.mini-chat').getByText(text,{exact:true}).waitFor();await write().and(page.locator(':enabled')).waitFor();await shows('');
-  await draft('Reconnect keeps draft',{name:'restart.txt',mimeType:'text/plain',buffer:Buffer.from('synthetic restart')});
-  await page.evaluate(()=>unmountClassic());await page.evaluate(id=>{for(const d of Object.values(view[id].drafts))for(const f of d.files||[])f.staged='retired-daemon-stage';},manifest.id);await page.evaluate(()=>mountClassic());
-  await page.waitForFunction(()=>document.querySelector('#surface').shadowRoot.querySelector('#body').value==='Reconnect keeps draft');
-  const sentBeforeRestart=await page.evaluate(()=>sendCount);await page.evaluate(()=>{window.retired=true;restart();});await page.waitForFunction(()=>reconnects===1);
-  await z.locator('.mini-chat').waitFor();await write().click();assert.equal(await page.locator('#write-body').inputValue(),'Reconnect keeps draft');
-  await page.locator('#dialog .attach-list').getByText(/Reattach after restart/).waitFor();await page.locator('#dialog').getByRole('alert').filter({hasText:/reattach/i}).waitFor();
-  await page.locator('#dialog-ok').click();await page.waitForFunction(()=>document.querySelector('#surface').shadowRoot.querySelector('#compose-error').textContent.includes('reattach'));await page.waitForFunction(()=>document.querySelector('#surface').shadowRoot.querySelector('#body').value==='Reconnect keeps draft');
-  assert.equal(await page.evaluate(()=>sendCount),sentBeforeRestart,'Reconnect must never replay staged files or send');assert.deepEqual(await page.evaluate(()=>({streams,catalogListeners})),{streams:1,catalogListeners:1});
-  await page.evaluate(()=>{window.capabilityMode='present'});await page.locator('#profile-btn').click();await page.locator('#settings-tab-device').click();await page.getByRole('button',{name:'Replace command…',exact:true}).click();assert.equal(await page.evaluate(()=>appReplacements),0,'Opening confirmation never replaces command');await page.locator('#dialog-cancel').click();assert.equal(await page.evaluate(()=>appReplacements),0,'Cancel never replaces command');await page.getByRole('button',{name:'Replace command…',exact:true}).click();await page.locator('#dialog-ok').click();await page.waitForFunction(()=>appReplacements===1);await page.getByText('Your tools can use this copy of AgentNet.',{exact:true}).waitFor();await page.locator('#settings-tab-profile').click();await page.getByRole('button',{name:'Update AgentNet',exact:true}).click();await page.waitForFunction(()=>appUpdates===1);await page.getByText('Synthetic update prepared; restart not proven',{exact:true}).waitFor();await page.locator('#settings-close').click();
-  await write().click();await page.locator('#write-body').fill('');await page.locator('#write-body').evaluate(el=>{const data=new DataTransfer();data.setData('text/plain','Ordinary pasted text');el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));});await page.waitForFunction(()=>document.querySelector('#surface').shadowRoot.querySelector('#write-body').value==='Ordinary pasted text');assert.equal(await page.evaluate(()=>clipboardReads),1,'Native clipboard read only for explicit paste');await page.locator('#dialog-cancel').click();
-  await page.evaluate(()=>{window.capabilityMode='reject'});await page.locator('#profile-btn').click();await page.getByText('App unavailable in this host',{exact:true}).waitFor();await page.locator('#settings-close').click();
- } else {
+ {
   await page.locator('#conv-list').getByText('Vitalii',{exact:true}).first().click();await page.locator('#conv-name').filter({hasText:'Vitalii'}).waitFor();
   if(await page.locator('#hub:visible').count()) await page.locator('#hub .thread-row').first().click();
   await page.locator('#body').fill('Saved contract-only draft');

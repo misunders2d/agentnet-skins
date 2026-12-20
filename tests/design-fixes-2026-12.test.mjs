@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';
 const root=process.env.AGENTNET_COLLECTION_CANDIDATE||path.resolve(import.meta.dirname,'..');
 const read=(...p)=>fs.readFileSync(path.join(root,'skins',...p),'utf8');
-const standalone=['classic','holonet','zoom'];
+const standalone=['classic'];
 function declaration(src,name){let start=src.indexOf('function '+name+'(');assert(start>=0,name);let depth=0,end=src.indexOf(') {',start)+2;/* the body, not a destructured parameter */for(;end<src.length;end++){if(src[end]==='{')depth++;else if(src[end]==='}'&&--depth===0)break;}return src.slice(start,end+1);}
 const constLine=(src,name)=>{const i=src.indexOf('const '+name+' = ');assert(i>=0,name);return src.slice(i,src.indexOf('\n',i));};
 const hex=h=>{h=h.replace('#','');return [0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255).map(c=>c<=.03928?c/12.92:((c+.055)/1.055)**2.4);};
@@ -17,20 +17,14 @@ const tokens=block=>Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9a
 test('MEL-894: every standalone edit outcome names the unconfirmed phase',()=>{for(const s of standalone){const ctx={el:(t,a,...c)=>c.join('')};vm.createContext(ctx);vm.runInContext(declaration(read(s,'src/entry.mjs'),'editOutcome')+'\nthis.f=editOutcome;',ctx);assert.equal(ctx.f({edited:true,edit_execution:'unconfirmed'})," · Couldn’t confirm whether the agent received the edit",s);}});
 
 test('Delivery lines name the person, not the raw device address',()=>{for(const s of standalone){const src=read(s,'src/entry.mjs'),ctx={whoText:a=>a==='alice/pixel'?'Pixel':a};vm.createContext(ctx);vm.runInContext(constLine(src,'namedState')+'\nthis.f=namedState;',ctx);
- assert.equal(ctx.f('Delivered to alice/pixel','alice/pixel'),'Delivered to Pixel',s);assert.equal(ctx.f('Sent',undefined),'Sent',s);assert.match(src,/namedState\(deviceSendText\(m\), t\?\.peer\)/,s);}
- const zoom=read('zoom','src/entry.mjs'),ctx={whoText:a=>a==='alice/pixel'?'Pixel':a};vm.createContext(ctx);vm.runInContext(constLine(zoom,'authorName')+'\nthis.f=authorName;',ctx);
- assert.equal(ctx.f({dir:'in',from:'alice/pixel'}),'Pixel');assert.equal(ctx.f({dir:'in',from:'alice/pixel',author:'alice/pixel'}),'Pixel');assert.equal(ctx.f({dir:'in',from:'alice/pixel',author:{label:'Alice'}}),'Alice');assert.equal(ctx.f({dir:'out'}),'You (this computer)');});
-
-test('Holonet light text passes AA and System follows a light device',()=>{const css=read('holonet','src/style.css'),light=tokens(css.match(/\.holonet-root\[data-theme=light\] \{[^}]*\}/)[0]),sys=css.match(/@media \(prefers-color-scheme: light\) \{ \.holonet-root\[data-theme=system\] \{([^}]*)\}/);
- assert(sys,'System has a light branch');assert.deepEqual(tokens(sys[1]),light);
- for(const fg of ['text','muted','accent-text'])for(const bg of ['surface','sunken','canvas','theirs','hover'])assert(contrast(light[fg],light[bg])>=4.5,fg+' on '+bg+' is '+contrast(light[fg],light[bg]).toFixed(2));});
+ assert.equal(ctx.f('Delivered to alice/pixel','alice/pixel'),'Delivered to Pixel',s);assert.equal(ctx.f('Sent',undefined),'Sent',s);assert.match(src,/namedState\(deviceSendText\(m\), t\?\.peer\)/,s);}});
 
 test('Placeholders use the muted ink and search keeps its focus ring',()=>{for(const s of standalone){const css=read(s,'src/style.css');assert.match(css,/textarea::placeholder, input::placeholder \{ color: var\(--muted\); opacity: 1; \}/,s);assert.doesNotMatch(css,/\.search input:focus \{[^}]*outline: none/,s);}});
 
 test('Readable text is at least 14px; 13px is only for times and counts',()=>{for(const s of standalone)for(const f of ['style.css','assistant-setup.css','drivespace.css']){const css=read(s,'src',f);
  for(const m of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)){const sizes=[...m[2].matchAll(/font(?:-size)?:[^;]*?\b(\d+(?:\.\d+)?)px/g)].map(x=>+x[1]);for(const px of sizes){if(px>=14)continue;assert((px===13&&/time|count|badge|when|due|stamp|ago|kbd|meta|num/i.test(m[1])),s+'/'+f+': '+px+'px on '+m[1].trim().slice(0,80));}}}});
 
-test('Phones hide the per-message "⋯" but keep it focusable; Copy text is offered',()=>{for(const s of standalone){const css=read(s,'src/style.css'),src=read(s,'src/entry.mjs'),sel=s==='zoom'?'\\.zoom-message > ':'\\.msg \\.foot > ';
+test('Phones hide the per-message "⋯" but keep it focusable; Copy text is offered',()=>{for(const s of standalone){const css=read(s,'src/style.css'),src=read(s,'src/entry.mjs'),sel='\\.msg \\.foot > ';
  assert.match(css,new RegExp('@media \\(pointer: coarse\\) \\{\\s*'+sel+'\\.msg-menu:not\\(\\[open\\]\\) > summary:not\\(:focus-visible\\) \\{[^}]*clip-path: inset\\(50%\\)'),s);assert.match(src,/items\.unshift\(el\("button"[^\n]*"Copy text"\)\)/,s);}});
 
 // The hold gesture, driven with a fake clock: what the finger did decides, not when the page ran.

@@ -28,17 +28,17 @@ const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1');
  if(url.pathname==='/'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#skin{height:100dvh}</style><div id="skin"></div><script type="module" src="/boot.mjs"></script>');}
  if(url.pathname==='/boot.mjs'){res.setHeader('Content-Type','text/javascript');return res.end(boot);}
- const match=url.pathname.match(/^\/skin\/(classic|holonet|zoom)\/(.+)$/);if(!match){res.writeHead(404);return res.end();}
+ const match=url.pathname.match(/^\/skin\/(classic)\/(.+)$/);if(!match){res.writeHead(404);return res.end();}
  const dir=path.join(collection,match[1]),file=path.resolve(dir,match[2]);if(!file.startsWith(dir+path.sep)){res.writeHead(403);return res.end();}
  try{res.setHeader('Content-Type',file.endsWith('.mjs')?'text/javascript':file.endsWith('.css')?'text/css':'application/json');res.end(fs.readFileSync(file));}
  catch{res.writeHead(404);res.end();}
 });
 
-test('Classic, Holonet and Zoom show unread on the Chats rail item at 1280 and 390: count, 99+ inside the item and clear of the icon, muted-only dot, cleared',async()=>{
+test('Classic shows unread on the Chats rail item at 1280 and 390: count, 99+ inside the item and clear of the icon, muted-only dot, cleared',async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  try{
-  for(const skin of ['classic','holonet','zoom'])for(const [vw,vh] of [[1280,720],[390,844]]){
+  for(const skin of ['classic'])for(const [vw,vh] of [[1280,720],[390,844]]){
    const tag=skin+' '+vw,context=await browser.newContext({viewport:{width:vw,height:vh}}),page=await context.newPage(),errors=[];
    page.setDefaultTimeout(8000);page.on('pageerror',e=>errors.push(String(e.stack)));
    await page.goto(origin+'/?skin='+skin);await page.waitForFunction(()=>window.ready);

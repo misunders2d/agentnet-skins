@@ -17,7 +17,7 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
       res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>MEL-913 fixture</title><link rel="icon" href="data:,"><style>body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');
       return;
     }
-    const m = /^\/(classic|holonet|zoom)\/([^/]+)$/.exec(p);
+    const m = /^\/(classic)\/([^/]+)$/.exec(p);
     if (!m) { res.writeHead(404).end(); return; }
     try {
       const [, skin, file] = m;
@@ -25,11 +25,9 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
         ? 'export default ' + fs.readFileSync(path.join(collection, 'skins', skin, 'skin.json'), 'utf8')
         : fs.readFileSync(path.join(collection, 'skins', skin, 'src', file));
       if (file === 'entry.mjs') {
-        const needle = skin === 'zoom' ? '\nstart();' : 'const ready = start();';
+        const needle = 'const ready = start();';
         assert(data.toString().includes(needle));
-        const expose = skin === 'zoom'
-          ? 'globalThis.fixture={state,editInPlace,shownText,bodyOf,fileChips,restoreTimelineEdits,Zoom};'
-          : 'globalThis.fixture={state,editInPlace,shownText,bodyOf,fileChips,dmMsg,renderMsg,fillTimeline,restoreTimelineEdits};const ready=Promise.resolve();';
+        const expose = 'globalThis.fixture={state,editInPlace,shownText,bodyOf,fileChips,dmMsg,renderMsg,fillTimeline,restoreTimelineEdits};const ready=Promise.resolve();';
         data = data.toString().replace(needle, expose);
       }
       res.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : 'text/javascript');
@@ -42,7 +40,7 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     const origin = 'http://127.0.0.1:' + server.address().port;
     browser = await chromium.launch({ headless: true, executablePath: process.env.AGENTNET_CHROMIUM });
-    const skins = (process.env.AGENTNET_TEST_SKINS || 'classic,holonet,zoom').split(',');
+    const skins = (process.env.AGENTNET_TEST_SKINS || 'classic').split(',');
     const widths = (process.env.AGENTNET_TEST_WIDTHS || '1280,390').split(',').map(Number);
 
     for (const skin of skins) {
@@ -176,15 +174,9 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
               fixture.state.dmData = currentDM;
 
               const mountBubble = msg => {
-                let row;
-                if (skin === 'zoom') {
-                  fixture.Zoom.msg = msg.id;
-                  row = fixture.Zoom.dmMessage();
-                } else {
-                  row = fixture.dmMsg(msg, currentDM, null);
-                }
+                const row = fixture.dmMsg(msg, currentDM, null);
                 stageEl.replaceChildren(row);
-                return skin === 'zoom' ? row : row.querySelector('.bubble');
+                return row.querySelector('.bubble');
               };
 
               const setFiles = (input, files) => {
@@ -218,7 +210,7 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
               setFiles(addInput, [new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'preview.png', { type: 'image/png' })]);
               const urlsAfterAdd = createdURLs.length;
               [...b1.querySelectorAll('.edit-box button')].find(b => b.textContent === 'Cancel').click();
-              const restoredAfterCancel = !!b1.querySelector('.body') && !b1.querySelector('.edit-box') && !b1.querySelector('.files, .zoom-files').hidden;
+              const restoredAfterCancel = !!b1.querySelector('.body') && !b1.querySelector('.edit-box') && !b1.querySelector('.files').hidden;
               const urlsRevokedOnCancel = revokedURLs.length === urlsAfterAdd;
 
               // 5. Text-only edit with untouched attachments omits `files`, preserves mention, sends base_rev.
@@ -325,21 +317,11 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
                 files: [{ index: 0, name: 'dev.txt', size: 42, openable: true }],
                 can: ['edit', 'delete'],
               };
-              const bDev = skin === 'zoom'
-                ? (() => {
-                    fixture.state.dm = null; fixture.state.dmData = null;
-                    fixture.state.peer = peer.address;
-                    fixture.state.data = { peer: { address: peer.address, label: peer.label }, messages: [devMsg] };
-                    fixture.Zoom.msg = devMsg.id;
-                    const r = fixture.Zoom.message();
-                    stageEl.replaceChildren(r);
-                    return r;
-                  })()
-                : (() => {
-                    const r = fixture.renderMsg(devMsg, { messages: [devMsg] }, null);
-                    stageEl.replaceChildren(r);
-                    return r.querySelector('.bubble');
-                  })();
+              const bDev = (() => {
+                const r = fixture.renderMsg(devMsg, { messages: [devMsg] }, null);
+                stageEl.replaceChildren(r);
+                return r.querySelector('.bubble');
+              })();
               fixture.editInPlace(devMsg, '', bDev);
               const devInitialFiles = [...bDev.querySelectorAll('.edit-files .file-name')].map(n => n.textContent);
               const [devAddIn] = bDev.querySelectorAll('.edit-box input[type="file"]');
@@ -360,7 +342,7 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
               const captured = captureMessageEdits(stageEl);
               const refreshedSame = mountBubble(currentDM.messages[0]);
               restoreMessageEdits(captured, stageEl);
-              const preservedAcrossRefresh = refreshedSame.querySelector('.edit-box') === liveDraftBox && refreshedSame.querySelector('.files, .zoom-files').hidden === true;
+              const preservedAcrossRefresh = refreshedSame.querySelector('.edit-box') === liveDraftBox && refreshedSame.querySelector('.files').hidden === true;
               const capturedAgain = captureMessageEdits(stageEl);
               const bumpedMsg = { ...currentDM.messages[0], revision: (currentDM.messages[0].revision || 0) + 1 };
               currentDM.messages[0] = bumpedMsg;
@@ -523,7 +505,7 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
               const staleRefreshState = {
                 boxStale: staleBox?.dataset.stale,
                 bodyVisibleForReview: !!bStaleNext.querySelector('.body') && !bStaleNext.querySelector('.body').hidden,
-                filesVisibleForReview: !!bStaleNext.querySelector('.files, .zoom-files') && !bStaleNext.querySelector('.files, .zoom-files').hidden,
+                filesVisibleForReview: !!bStaleNext.querySelector('.files') && !bStaleNext.querySelector('.files').hidden,
                 draftPreserved: staleBox?.querySelector('textarea')?.value,
                 saveDisabled: !!staleBox?.querySelector('.btn.primary')?.disabled,
                 reloadVisible: !!staleBox?.querySelector('[data-edit-reload-latest]') && !staleBox?.querySelector('[data-edit-reload-latest]').hidden,

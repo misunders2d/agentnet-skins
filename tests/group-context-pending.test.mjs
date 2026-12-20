@@ -4,17 +4,17 @@ test('standalone actual group loads retain verified state through typed verifica
  const {chromium}=require(process.env.AGENTNET_PLAYWRIGHT||'playwright');
  const server=http.createServer((req,res)=>{const u=new URL(req.url,'http://fixture');
   if(u.pathname==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><style>body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');return;}
-  const m=/^\/(classic|holonet|zoom)\/([^/]+)$/.exec(u.pathname);if(!m){res.writeHead(404).end();return;}
+  const m=/^\/(classic)\/([^/]+)$/.exec(u.pathname);if(!m){res.writeHead(404).end();return;}
   try{let data=m[2]==='manifest.mjs'?'export default '+fs.readFileSync(path.join(collection,'skins',m[1],'skin.json'),'utf8'):fs.readFileSync(path.join(collection,'skins',m[1],'src',m[2]));
-   if(m[2]==='entry.mjs'){const needle=m[1]==='zoom'?'\nstart();':'const ready = start();';assert(data.toString().includes(needle));
-    const expose='globalThis.fixture={state,loadDM,beginDM,enterReadVisit,leaveReadVisit,commitReadView,readAllowed,markPersonalRead,inviteRights,sendDM,syncComposer,renderPending,listen,setHost:h=>{currentHost=h;},'+(m[1]==='zoom'?'Zoom,':'')+'};';
-    data=data.toString().replace(needle,expose+(m[1]==='zoom'?'':'const ready=Promise.resolve();'));
+   if(m[2]==='entry.mjs'){const needle='const ready = start();';assert(data.toString().includes(needle));
+    const expose='globalThis.fixture={state,loadDM,beginDM,enterReadVisit,leaveReadVisit,commitReadView,readAllowed,markPersonalRead,inviteRights,sendDM,syncComposer,renderPending,listen,setHost:h=>{currentHost=h;},};';
+    data=data.toString().replace(needle,expose+'const ready=Promise.resolve();');
    }res.setHeader('Content-Type',m[2].endsWith('.css')?'text/css':'text/javascript');res.end(data);
   }catch(e){res.writeHead(404).end(e.message);}
  });let browser;
  try{await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM});
-  for(const skin of (process.env.AGENTNET_GROUP_PENDING_SKINS||'classic,holonet,zoom').split(','))for(const width of (process.env.AGENTNET_GROUP_PENDING_WIDTHS||'390,1280').split(',').map(Number))await t.test(skin+' '+width,async()=>{
+  for(const skin of (process.env.AGENTNET_GROUP_PENDING_SKINS||'classic').split(','))for(const width of (process.env.AGENTNET_GROUP_PENDING_WIDTHS||'390,1280').split(',').map(Number))await t.test(skin+' '+width,async()=>{
    const context=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce'}),page=await context.newPage(),errors=[];page.setDefaultTimeout(4000);page.on('pageerror',e=>errors.push(e.message));
    await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());await page.goto(origin);
    try{
@@ -33,7 +33,7 @@ test('standalone actual group loads retain verified state through typed verifica
      }};
      const module=await import('/'+skin+'/entry.mjs');await module.mount(root,host);fixture.state.overview=clone(overview);fixture.state.seq=1;
      const node=id=>root.querySelector('#'+id),live=()=>node('live').textContent;
-     const setup=async(conv=id,title='Verified original')=>{fixture.beginDM(conv);if(skin==='zoom'){fixture.Zoom.level=2;fixture.Zoom.dm=conv;fixture.Zoom.person='briar';fixture.Zoom.peer=null;node('zoom').hidden=false;}queue.push({view:view(title,conv)});await fixture.loadDM(true);};
+     const setup=async(conv=id,title='Verified original')=>{fixture.beginDM(conv);queue.push({view:view(title,conv)});await fixture.loadDM(true);};
      await setup();check(fixture.state.dmData.title==='Verified original'&&!node('send').disabled,'healthy actual loader/composer baseline');
      const originalMessages=JSON.stringify(fixture.state.dmData.messages),originalTitle=fixture.state.dmData.title,file=new File([new Uint8Array([11,22,33,44])],'Retained note.txt',{type:'text/plain'}),draft='Exact retained draft';
      node('body').value=draft;fixture.state.files=[{key:'retained-file',name:file.name,size:file.size,type:file.type,file}];fixture.renderPending();
@@ -45,7 +45,7 @@ test('standalone actual group loads retain verified state through typed verifica
      check(fixture.state.readVisit===readVisit&&JSON.stringify([...readVisit.entry])===entry&&!fixture.readAllowed(readVisit,fixture.state.dmData,'dm'),'pending view armed a fresh read baseline');
      check(!fixture.inviteRights(fixture.state.dmData).people&&!fixture.inviteRights(fixture.state.dmData).assistants,'pending kept invitation authority');
      await fixture.sendDM();check(calls.filter(c=>c.body).length===beforeWrites,'pending issued an authority/send/read write');
-     const status=skin==='zoom'?node('zoom').querySelector('[role="status"]'):node('notice');check(status&&status.textContent.includes('Updating verified group details.'),'pending updating status missing');
+     const status=node('notice');check(status&&status.textContent.includes('Updating verified group details.'),'pending updating status missing');
      const rect=status.getBoundingClientRect();check(rect.width>0&&rect.top>=0&&rect.bottom<=innerHeight+1,'pending status not literally visible '+JSON.stringify({rect:rect.toJSON(),root:root.getBoundingClientRect().toJSON(),classes:root.className}));
      const pendingView=fixture.state.dmData;fixture.leaveReadVisit();fixture.enterReadVisit('dm',id,true);await fixture.loadDM(false,pendingView,true);
      check(fixture.state.readVisit.entering&&!fixture.state.readVisit.fresh&&fixture.state.readVisit.entry.size===0,'cached pending freshEntryView fabricated read entry');
@@ -67,8 +67,8 @@ test('standalone actual group loads retain verified state through typed verifica
       held.get('stale').reject(pendingError());await stale;check(fixture.state.dmData===oldView&&live()===liveBefore&&!oldView.frozen,'stale '+changed+' pending changed current view');fixture.setHost(host);fixture.state.messageOpening=null;fixture.state.gen++;
      }
      // Cold pending does not borrow another chat or invent a membership DTO.
-     fixture.beginDM(cold);root.classList.remove('show-conv');if(skin==='zoom'){fixture.Zoom.level=2;fixture.Zoom.dm=cold;fixture.Zoom.person='briar';}fixture.state.drafts['dm:'+cold]={text:'Cold retained draft',files,kind:'message'};queue.push({error:pendingError()});await fixture.loadDM(true);
-     const coldStatus=skin==='zoom'?node('zoom').querySelector('[role="status"]'):node('notice'),coldRect=coldStatus?.getBoundingClientRect();check(coldRect&&coldRect.width>0&&coldRect.top>=0&&coldRect.bottom<=innerHeight+1,'cold pending status not visible '+JSON.stringify(coldRect?.toJSON()));
+     fixture.beginDM(cold);root.classList.remove('show-conv');fixture.state.drafts['dm:'+cold]={text:'Cold retained draft',files,kind:'message'};queue.push({error:pendingError()});await fixture.loadDM(true);
+     const coldStatus=node('notice'),coldRect=coldStatus?.getBoundingClientRect();check(coldRect&&coldRect.width>0&&coldRect.top>=0&&coldRect.bottom<=innerHeight+1,'cold pending status not visible '+JSON.stringify(coldRect?.toJSON()));
      check(fixture.state.dmData===null&&node('send').disabled,'cold pending fabricated a successful membership DTO');check(root.textContent.includes('Updating verified group details.'),'cold pending missing honest waiting status');check(node('body').value==='Cold retained draft'&&fixture.state.files[0].file===file,'cold pending did not retain selected-chat draft/files');check(fixture.state.readVisit.entering&&!fixture.state.readVisit.fresh,'cold pending armed reading');
      queue.push({view:view('Cold verified',cold)});await fixture.loadDM(false);check(fixture.state.dmData.title==='Cold verified'&&!node('send').disabled,'cold pending could not recover explicitly');
      // Actual registered normal push refresh, with no polling/retry timer.
@@ -77,7 +77,7 @@ test('standalone actual group loads retain verified state through typed verifica
      await wait(60);check(calls.filter(c=>c.p.startsWith('/api/dm?')).length===readsBeforePush+1,'typed pending added an automatic refetch loop');
      check(fixture.state.files[0].file===file&&Array.from(new Uint8Array(await file.arrayBuffer())).join(',')==='11,22,33,44','retained original bytes changed');const fileSHA256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))).map(b=>b.toString(16).padStart(2,'0')).join('');
      queue.push({hold:'unmounted'});const late=fixture.loadDM(false);await module.unmount(root);held.get('unmounted').reject(pendingError());await late;check(root.childElementCount===0,'late pending rendered after unmount');
-     return{typedOnly:true,cachedFullView:true,exactDraftFileObjects:true,pendingReadUnarmed:true,cachedPendingFreshEntryDenied:true,ordinary403Explicit:true,formerMemberReadable:true,sameIDOlderResultsInert:2,staleOwnershipVectors:6,coldNoDTO:true,registeredPushRecovery:true,pendingAutoRefetches:0,pendingStatusRect:rect.toJSON(),coldStatusRect:coldRect.toJSON(),newerAttentionRetained:true,successfulLocalFreshEntryRetained:true,fileSHA256,nativeAuthorityProved:false,actualZoomLevel:skin==='zoom'?2:null};
+     return{typedOnly:true,cachedFullView:true,exactDraftFileObjects:true,pendingReadUnarmed:true,cachedPendingFreshEntryDenied:true,ordinary403Explicit:true,formerMemberReadable:true,sameIDOlderResultsInert:2,staleOwnershipVectors:6,coldNoDTO:true,registeredPushRecovery:true,pendingAutoRefetches:0,pendingStatusRect:rect.toJSON(),coldStatusRect:coldRect.toJSON(),newerAttentionRetained:true,successfulLocalFreshEntryRetained:true,fileSHA256,nativeAuthorityProved:false};
     },skin);
     assert.deepEqual(errors,[]);console.log(JSON.stringify({skin,width,...report,pageErrors:errors}));
    }finally{await context.close();}

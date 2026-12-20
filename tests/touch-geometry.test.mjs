@@ -6,7 +6,7 @@ import {test} from 'node:test';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),collection=path.resolve(import.meta.dirname,'..');
 const source=fs.readFileSync(process.env.AGENTNET_TOUCH_SOURCE||path.join(collection,'tests/touch.cjs'),'utf8');
-const code=source.slice(source.indexOf('async function tap('),source.indexOf('// inReach:'));
+const code=source.slice(source.indexOf('async function tap('),source.indexOf('// Reuse the existing DOM-wait'));
 test('phone tap measures its center after scroll-triggered layout, and rejects real occlusion',{skip:!process.env.AGENTNET_CHROMIUM},async()=>{
  const {chromium}=require(process.env.AGENTNET_PLAYWRIGHT||'playwright');
  const browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM});
@@ -29,7 +29,7 @@ test('touch formatting stays tappable when a redraw moves its editor offscreen',
  const browser=await chromium.launch({executablePath:process.env.AGENTNET_CHROMIUM||undefined});
  try {
   const page=await browser.newPage({viewport:{width:390,height:620},hasTouch:true,isMobile:true});
-  for(const id of ['classic','holonet','zoom']){
+  for(const id of ['classic']){
    const css=fs.readFileSync(path.join(collection,'skins',id,'src','style.css'),'utf8');
    await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
     <style>${css}</style><main style="position:fixed;inset:0;overflow:auto">

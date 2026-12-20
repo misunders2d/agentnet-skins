@@ -46,20 +46,18 @@ const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1');
  if(url.pathname==='/'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#skin{height:100dvh}</style><div id="skin"></div><script type="module" src="/boot.mjs"></script>');}
  if(url.pathname==='/boot.mjs'){res.setHeader('Content-Type','text/javascript');return res.end(boot);}
- const match=url.pathname.match(/^\/skin\/(classic|holonet|zoom)\/(.+)$/);if(!match){res.writeHead(404);return res.end();}
+ const match=url.pathname.match(/^\/skin\/(classic)\/(.+)$/);if(!match){res.writeHead(404);return res.end();}
  const root=path.join(collection,match[1]),file=path.resolve(root,match[2]);if(!file.startsWith(root+path.sep)){res.writeHead(403);return res.end();}
  try{res.setHeader('Content-Type',file.endsWith('.mjs')?'text/javascript':file.endsWith('.css')?'text/css':'application/json');res.end(fs.readFileSync(file));}catch{res.writeHead(404);res.end();}
 });
-test('Classic, Holonet and Zoom offer big received files for download with progress, Retry and gone states',async()=>{
+test('Classic offers big received files for download with progress, Retry and gone states',async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});const failures=[];
- try{for(const skin of ['classic','holonet','zoom'])for(const width of [390,1280]){
+ try{for(const skin of ['classic'])for(const width of [390,1280]){
   const page=await browser.newPage({viewport:{width,height:850},isMobile:width===390,hasTouch:true,reducedMotion:'reduce'});page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',e=>errors.push(String(e)));
   try{
    await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);await page.waitForFunction(()=>window.ready);await page.evaluate(()=>fixture.open());
    const tap=l=>width===390?l.tap():l.click();
-   /* Zoom lists a message's files on its details screen, opened from the bubble. */
-   if(skin==='zoom')await tap(page.locator('.mini-chat .mc-bubble').first());
-   const scope=page.locator(skin==='zoom'?'.skin-root':'#timeline');
+   const scope=page.locator('#timeline');
    const clip=scope.getByRole('button',{name:'Download clip.mp4, 12.0 MB'});await clip.waitFor();
    assert.equal(await clip.textContent(),'Download · 12.0 MB');
    assert.equal(await scope.getByRole('button',{name:'Play video clip.mp4'}).count(),0,'no Play before the video is here');

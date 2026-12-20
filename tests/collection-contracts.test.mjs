@@ -9,19 +9,19 @@ const root=process.env.AGENTNET_COLLECTION_CANDIDATE||path.resolve(import.meta.d
 const require=createRequire(import.meta.url);
 const source=(skin,file)=>fs.readFileSync(fs.existsSync(path.join(root,'skins',skin,'src',file))?path.join(root,'skins',skin,'src',file):path.join(base,'skins',skin,'src',file));
 
-test('retained lists and actual Zoom message menus', {skip:!process.env.AGENTNET_CHROMIUM},async t=>{
+test('retained lists', {skip:!process.env.AGENTNET_CHROMIUM},async t=>{
  const {chromium}=require(process.env.AGENTNET_PLAYWRIGHT||'playwright');
  const server=http.createServer((req,res)=>{
   const u=new URL(req.url,'http://127.0.0.1');
   if(u.pathname==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');return;}
-  const m=/^\/(classic|holonet|zoom)\/([^/]+)$/.exec(u.pathname);
+  const m=/^\/(classic)\/([^/]+)$/.exec(u.pathname);
   if(!m){res.statusCode=404;res.end();return;}
   try{
    let data=m[2]==='manifest.mjs'?'export default '+fs.readFileSync(path.join(base,'skins',m[1],'skin.json'),'utf8'):source(m[1],m[2]);
    if(m[2]==='entry.mjs'){
-    const needle=m[1]==='zoom'?'\nstart();':'const ready = start();';
+    const needle='const ready = start();';
     assert(data.toString().includes(needle));
-    data=data.toString().replace(needle,'globalThis.fixture={state,teamHub'+(m[1]==='zoom'?',Zoom':'')+'};'+(m[1]==='zoom'?'':'const ready=Promise.resolve();'));
+    data=data.toString().replace(needle,'globalThis.fixture={state,teamHub};'+'const ready=Promise.resolve();');
    }
    res.setHeader('Content-Type',m[2].endsWith('.css')?'text/css':'text/javascript');res.end(data);
   }catch(e){res.statusCode=404;res.end(String(e));}
@@ -63,20 +63,10 @@ test('retained lists and actual Zoom message menus', {skip:!process.env.AGENTNET
      view.replaceChildren(...fixture.teamHub(team).flat(Infinity).filter(Boolean));
      return {text:view.textContent,buttons:[...view.querySelectorAll('button')].map(n=>n.textContent),fits:[...view.querySelectorAll('button')].every(n=>{const r=n.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;})};
     };
-    window.renderMessage=(kind,overrides={})=>{
-     const m={id:kind==='dm'?'d'.repeat(32):'e'.repeat(32),lid:'f'.repeat(32),dir:kind==='dm'?'out':'in',from:'briar/phone',kind:'message',body:'**Original title**\n\n- *Keep* `raw_*`\n- [Invoice](https://example.invalid/invoice)',topic:'topic-original',at:'2026-10-11T09:02:32Z',author:{label:'Briar',about:'Fixture author'},can:['edit'],actions:[],...overrides};
-     responses.message=m;
-     responses.thread={id:'thread-original',peer:'briar/phone',key:{pinned:'briar-key'},messages:[m]};
-     responses.dm={id:'c'.repeat(64),kind:'dm',title:'Main',peer:other,members:[person,other],agents:[],guests:[],topics:[{id:m.topic,title:'Original topic',state:'active'}],messages:[m]};
-     Object.assign(fixture.state,{data:structuredClone(responses.thread),dmData:kind==='dm'?structuredClone(responses.dm):null,dm:kind==='dm'?responses.dm.id:null,thread:kind==='dm'?null:'thread-original',draftKey:'fixture-draft',files:[]});
-     Object.assign(fixture.Zoom,{level:3,msg:m.id,person:kind==='dm'?'briar':null,peer:kind==='dm'?null:'briar/phone',dm:kind==='dm'?responses.dm.id:null,thread:kind==='dm'?null:'thread-original'});
-     view.replaceChildren(kind==='dm'?fixture.Zoom.dmMessage():fixture.Zoom.message());
-     return {body:m.body,id:m.id,dir:m.dir,conv:kind==='dm'?responses.dm.id:undefined,topic:m.topic};
-    };
    },skin);
    return {context,page,errors};
   };
-  for(const skin of ['classic','holonet','zoom'])for(const width of [1120,390])await t.test(skin+' legacy lists '+width,async()=>{
+  for(const skin of ['classic'])for(const width of [1120,390])await t.test(skin+' legacy lists '+width,async()=>{
    const {context,page,errors}=await setup(skin,width);
    try{
     const observations=[];
@@ -98,33 +88,9 @@ test('retained lists and actual Zoom message menus', {skip:!process.env.AGENTNET
     const joined=await page.evaluate(()=>renderTeam({version:3,manager:false,member:false}));assert(joined.buttons.includes('Join'));
     const old=await page.evaluate(()=>renderTeam({version:3},{legacy_add:false}));assert.match(old.text,/Update the server/);
     const v2=await page.evaluate(()=>renderTeam({version:2},{legacy_add:false}));
-    if(skin!=='holonet'){assert(v2.buttons.includes('Add person…'));assert(v2.buttons.includes('Add agent…'));assert(!v2.buttons.includes('Join'));assert(!v2.buttons.includes('Leave'));}
+    {assert(v2.buttons.includes('Add person…'));assert(v2.buttons.includes('Add agent…'));assert(!v2.buttons.includes('Join'));assert(!v2.buttons.includes('Leave'));}
     assert.deepEqual(errors,[]);
     if(process.env.AGENTNET_SCREENSHOTS){await page.evaluate(()=>renderTeam({version:3}));fs.mkdirSync(process.env.AGENTNET_SCREENSHOTS,{recursive:true});await page.screenshot({path:path.join(process.env.AGENTNET_SCREENSHOTS,skin+'-legacy-'+width+'.png')});}
-   }finally{await context.close();}
-  });
-  for(const width of [1120,390])for(const kind of ['thread','dm'])await t.test('Zoom actual '+kind+' menu '+width,async()=>{
-   const {context,page,errors}=await setup('zoom',width);
-   try{
-    const original=await page.evaluate(kind=>renderMessage(kind),kind);
-    await page.getByLabel('Message actions',{exact:true}).click();await page.getByRole('button',{name:'Edit',exact:true}).click();
-    const observed=await page.locator('.edit-box textarea').count();console.log(JSON.stringify({width,kind,editorCount:observed}));assert.equal(observed,1,'Actual menu did not open editor');
-    assert.equal(await page.getByRole('textbox',{name:'New text'}).inputValue(),original.body);
-    await page.getByRole('textbox',{name:'New text'}).fill('Discarded edit');await page.getByRole('button',{name:'Cancel',exact:true}).click();
-    assert.equal(await page.locator('#contract-fixture .body strong').textContent(),'Original title');assert.equal(await page.locator('#contract-fixture .body li').count(),2);assert.deepEqual(await page.evaluate(()=>calls),[]);
-    await page.getByLabel('Message actions',{exact:true}).click();await page.getByRole('button',{name:'Edit',exact:true}).click();
-    const revised='**Revised title**\n\n- Keep `raw_*`\n- Exact destination';
-    await page.getByRole('textbox',{name:'New text'}).fill(revised);await page.getByRole('button',{name:'Save',exact:true}).click();
-    await page.waitForFunction(()=>calls.some(c=>c.path==='/api/message/edit')&&document.querySelector('#skin').shadowRoot.querySelector('#live').textContent==='Saved fixture revision.');
-    await page.waitForFunction(revised=>(fixture.state.dmData||fixture.state.data).messages[0].text===revised,revised);
-    const result=await page.evaluate(()=>({writes:calls.filter(c=>c.body),reads:calls.filter(c=>!c.body).map(c=>c.path),message:responses.message,topic:(fixture.state.dmData||fixture.state.data).messages[0].topic,unexpected,loadedText:(fixture.state.dmData||fixture.state.data).messages[0].text,formatted:document.querySelector('#skin').shadowRoot.querySelector('#zoom .body strong')?.textContent}));
-    const expected={id:original.id,dir:original.dir,text:revised,base_rev:0};if(kind==='dm')expected.conv=original.conv;
-    assert.deepEqual(result.writes,[{path:'/api/message/edit',body:expected}]);assert.equal(result.message.body,original.body);assert.equal(result.message.text,revised);assert.equal(result.topic,original.topic);assert.equal(result.loadedText,revised);assert.deepEqual(result.unexpected,[]);if(kind==='dm')assert.equal(result.formatted,'Revised title');assert(result.reads.includes('/api/'+(kind==='dm'?'dm?id='+original.conv:'thread?id=thread-original')));
-    for(const overrides of [{can:[]},{excerpt_pid:'forwarded'},{deleted:true}]){
-     await page.evaluate(({kind,overrides})=>renderMessage(kind,overrides),{kind,overrides});assert.equal(await page.getByRole('button',{name:'Edit',exact:true}).count(),0);
-    }
-    assert.deepEqual(errors,[]);
-    if(process.env.AGENTNET_SCREENSHOTS){await page.evaluate(kind=>renderMessage(kind),kind);fs.mkdirSync(process.env.AGENTNET_SCREENSHOTS,{recursive:true});await page.screenshot({path:path.join(process.env.AGENTNET_SCREENSHOTS,'zoom-'+kind+'-'+width+'.png')});}
    }finally{await context.close();}
   });
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}
@@ -137,7 +103,7 @@ test('phone group details hands off to an editable shared-links dialog', {skip:!
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self' data: blob:; font-src 'self'; object-src 'none'");
   if(p==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><link rel="icon" href="data:,"><div id="skin"></div>');return;}
   if(p==='/fixture.css'){res.setHeader('Content-Type','text/css');res.end('html,body{margin:0;height:100%}#skin{height:100vh}.skin-root{height:100%}');return;}
-  const m=/^\/(classic|zoom|holonet)\/([^/]+)$/.exec(p);
+  const m=/^\/(classic)\/([^/]+)$/.exec(p);
   if(!m){res.writeHead(404).end();return;}
   try{
    const bytes=m[2]==='manifest.mjs'?'export default '+fs.readFileSync(path.join(root,'skins',m[1],'skin.json'),'utf8')+';':source(m[1],m[2]);
@@ -148,7 +114,7 @@ test('phone group details hands off to an editable shared-links dialog', {skip:!
  try{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM});
-  for(const skin of ['classic','zoom','holonet'])await t.test(skin,async()=>{
+  for(const skin of ['classic'])await t.test(skin,async()=>{
    const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'}),page=await context.newPage(),errors=[];
    page.on('pageerror',e=>errors.push(e.message));
    try{

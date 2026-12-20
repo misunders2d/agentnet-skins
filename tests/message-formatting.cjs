@@ -11,7 +11,6 @@ const world = process.env.AGENTNET_SKIN_WORLD;
 const evidence = process.env.AGENTNET_SKINS_EVIDENCE;
 const { id } = JSON.parse(fs.readFileSync(path.join(process.env.AGENTNET_SKIN_PACKAGE, 'skin.json')));
 const family = process.env.AGENTNET_SKIN_FAMILY;
-const zoom = family === 'zoom';
 const urls = JSON.parse(fs.readFileSync(path.join(world, 'urls.json')));
 const conv = JSON.parse(fs.readFileSync(path.join(world, 'seed.json'))).dm_vitalii;
 const pageURL = urls.sergey.page.match(/https?:\/\/[^\s]+/)[0];
@@ -24,15 +23,14 @@ const samples = {};
 let browser, page, messageID, pushes = [], refreshRequests;
 const errors = [];
 
-const settled = () => zoom ? page.locator('#zoom .zoom-layer:only-child').waitFor() : Promise.resolve();
-const compose = () => page.locator(zoom ? '#write-body' : '#body');
-const list = () => page.locator(zoom ? '#zoom .mini-chat' : '#timeline');
+const compose = () => page.locator('#body');
+const list = () => page.locator('#timeline');
 const preview = () => messageID ? list().locator('#' + messageID)
-  : list().locator(zoom ? 'li.mc' : 'li.msg').filter({ hasText: tag });
-const search = () => page.locator(zoom ? '.zoom-search' : '#search');
+  : list().locator('li.msg').filter({ hasText: tag });
+const search = () => page.locator('#search');
 const formattingMenu = () => page.getByRole('menu', { name: 'Text formatting', exact: true });
 const item = name => formattingMenu().getByRole('menuitem', { name, exact: true });
-const quote = () => page.locator(zoom ? '#dialog .quote' : '#replying-text');
+const quote = () => page.locator('#replying-text');
 const screenshot = name => page.screenshot({ path: path.join(evidence, 'screenshots', id + '-format-' + name + '.png') });
 
 async function timed(label, action, observed) {
@@ -51,8 +49,8 @@ async function open(touch = false) {
   page = await context.newPage();
   page.setDefaultTimeout(12000);
   page.on('pageerror', error => errors.push(error.stack || error.message));
-  if (touch || !zoom) pushes = await trackPushes(page); // also diagnoses missed timeline updates
-  if (!zoom) refreshRequests = watchRefreshRequests();
+  pushes = await trackPushes(page); // also diagnoses missed timeline updates
+  refreshRequests = watchRefreshRequests();
   await page.goto(pageURL);
   await page.goto(new URL('/?skin=' + id, pageURL).href);
   await page.getByRole('button', { name: 'Use this skin', exact: true }).click();
@@ -60,21 +58,13 @@ async function open(touch = false) {
   const peer = await page.evaluate(async id => (await window.agentnet.api('/api/overview')).dms.find(chat => chat.id === id).peer.label, conv);
   await page.locator('#nav-chats').click();
   // Desktop: pressing the active Chats item hides the list column (MEL-824); press again to show it.
-  if (!zoom && await page.locator('.side[data-hidden]').count()) await page.locator('#nav-chats').click();
-  if (zoom) {
-    await settled();
-    await page.locator('#zoom .ladder .rung').first().click();
-    await page.locator('#zoom .person-card').filter({ hasText: peer }).click();
-  } else {
-    await page.locator('#conv-list').getByText(peer, { exact: true }).first().click();
-  }
+  if (await page.locator('.side[data-hidden]').count()) await page.locator('#nav-chats').click();
+  await page.locator('#conv-list').getByText(peer, { exact: true }).first().click();
   await list().waitFor();
-  await settled();
   return context;
 }
 
 async function openCompose() {
-  if (zoom) await page.getByRole('button', { name: 'Write in this DM…', exact: true }).click();
   await compose().waitFor();
   return compose();
 }
@@ -178,21 +168,16 @@ async function diagnoseRefresh(body, sent, start, started) {
 }
 
 async function pushedRefresh(message, body) {
-  // Zoom's message detail keeps the current row and replaces its navigation.
   // The timeline layouts show the newly delivered row alongside the editor.
-  const navigation = zoom ? await message.evaluateHandle(row => row.closest('.zoom-content').previousElementSibling) : null;
   const start = pushes.length;
   const started = performance.now();
   let sent;
   try {
     sent = await page.evaluate(draft => window.agentnet.api('/api/dm/send', draft), { conv, body });
-    if (navigation) await page.waitForFunction(node => !node.isConnected, navigation);
-    else await list().getByText(body, { exact: true }).waitFor({ state: 'attached' });
+    await list().getByText(body, { exact: true }).waitFor({ state: 'attached' });
   } catch (error) {
-    if (!zoom) await diagnoseRefresh(body, sent, start, started).catch(() => {});
+    await diagnoseRefresh(body, sent, start, started).catch(() => {});
     throw error;
-  } finally {
-    await navigation?.dispose();
   }
 }
 
@@ -202,8 +187,7 @@ async function contextMenu(field) {
 }
 
 async function send() {
-  await page.locator(zoom ? '#dialog-ok' : '#send').click();
-  if (zoom) await page.locator('#dialog').waitFor({ state: 'hidden' });
+  await page.locator('#send').click();
 }
 
 // First request can fail while local UI continues. A retry reaches the real
@@ -232,12 +216,7 @@ async function holdFirst(pattern) {
 }
 
 async function openMessage() {
-  if (!zoom) return preview();
-  await preview().locator('button.mc-bubble').click();
-  await settled();
-  // Keyed by its stable message id (as touch.cjs), so a redraw finds this same message again.
-  const mid = await page.locator('.zoom-message').first().getAttribute('data-mid');
-  return page.locator('.zoom-message[data-mid="' + mid + '"]').first();
+  return preview();
 }
 
 // hold: one real touch press on a quiet fixture (tests/touch-hold.cjs, as touch.cjs holds). Covered,
@@ -251,37 +230,8 @@ async function edit(message, touch = false) {
   const activate = button => touch ? button.tap() : button.click();
   const actions = message.getByLabel('Message actions', { exact: true }).first();
   // Phones have no visible "⋯": holding the message opens its actions.
-  if (touch) await hold(zoom ? message.locator(':scope > .body').first() : message.locator('.bubble').first());
+  if (touch) await hold(message.locator('.bubble').first());
   else await activate(actions);
-  if (zoom && touch) {
-    const selector = '.zoom-layer:last-child .zoom-message > .msg-menu > summary';
-    // Zoom's message detail keeps the current row and replaces its navigation.
-    const navigation = await message.evaluateHandle(row => row.closest('.zoom-content').previousElementSibling);
-    const menu = await page.evaluateHandle(async ({ selector, conv, body }) => {
-      const root = document.querySelector('#skin').shadowRoot;
-      const summary = root.querySelector(selector);
-      if (!summary) throw Error('Expected the current message action trigger');
-      const menu = summary.parentElement;
-      summary.focus({ preventScroll: true });
-      if (!menu.open || root.activeElement !== summary) {
-        throw Error('Expected the open message action menu to have focus before the push');
-      }
-      await window.agentnet.api('/api/dm/send', { conv, body });
-      return menu;
-    }, { selector, conv, body: 'Update while message actions are open ' + tag });
-    try {
-      await page.waitForFunction(node => !node.isConnected, navigation);
-      assert(await menu.evaluate(node => node.isConnected), 'The pushed refresh keeps the open message actions');
-      // Look up the current control and read its focus in one browser task.
-      const state = await page.evaluate(selector => {
-        const root = document.querySelector('#skin').shadowRoot;
-        const summary = root.querySelector(selector);
-        return { open: summary?.parentElement.open, focused: root.activeElement === summary };
-      }, selector);
-      assert(state.open, 'message actions remain open after a background refresh');
-      assert(state.focused, 'message action focus survives the refresh');
-    } finally { await menu.dispose(); await navigation.dispose(); }
-  }
   await activate(message.getByRole('button', { name: 'Edit', exact: true }));
   return message.getByRole('textbox', { name: 'New text' });
 }
@@ -351,23 +301,19 @@ async function desktop() {
       const newer = await openCompose();
       await newer.fill('New unsent draft');
       await pressFormat(newer, 'Control+i', 'unsent', '*unsent*');
-      if (zoom) await page.locator('#dialog-cancel').click();
       sendGate.release();
       const retry = preview().getByRole('button', { name: 'Retry', exact: true });
       await retry.waitFor();
       await retry.click();
       // A queued row may already render Markdown under the submission ID.
       // Bind the rest of the test to the row that can actually be edited.
-      const stored = preview().filter({ has: zoom ? page.locator('button.mc-bubble')
-        : page.getByRole('button', { name: 'Edit', exact: true, includeHidden: true }) });
+      const stored = preview().filter({ has: page.getByRole('button', { name: 'Edit', exact: true, includeHidden: true }) });
       messageID = await stored.getAttribute('id');
       assert.deepEqual(sendGate.posts[1], sendGate.posts[0]);
       const draft = await openCompose();
       assert.equal(await draft.inputValue(), 'New *unsent* draft');
-      if (zoom) await page.locator('#dialog-cancel').click();
     } finally { sendGate.release(); await sendGate.stop(); }
 
-    if (zoom) await assertMask(preview(), secret);
     const message = await openMessage();
     await assertMask(message, secret);
     for (const [tagName, text] of [['strong','Boldword'], ['em','Italicword'], ['u','Underword'], ['del','Strikeword'], ['code','Codeword']]) {
@@ -388,14 +334,8 @@ async function desktop() {
       await editor.focus();
       await select(editor, revised, 'backward');
       // An unrelated incoming view update redraws the message while Save waits.
-      if (zoom) {
-        const get = page.waitForResponse(response => /\/api\/dm\?id=/.test(response.url()));
-        await page.evaluate(conv => window.agentnet.api('/api/dm/send', {conv, body: 'Unrelated update'}), conv);
-        await get;
-      } else {
-        await page.locator('.topics-bar').getByRole('button', { name: /^Main(?: flow)?$/, pressed: true }).click();
-        await editor.focus(); // the user had explicitly moved focus to the topic button
-      }
+      await page.locator('.topics-bar').getByRole('button', { name: /^Main(?: flow)?$/, pressed: true }).click();
+      await editor.focus(); // the user had explicitly moved focus to the topic button
       await selection(editor, revised, 'backward');
       editGate.release();
       await message.getByRole('alert').filter({hasText: /unavailable|503/i}).waitFor();
@@ -408,9 +348,9 @@ async function desktop() {
     await assertMask(message, revised);
     assert(!(await message.textContent()).includes(secret), 'Original text in Details stays masked');
     await reveal(message, revised, node => node.click(), 'edited');
-    const readSpoiler = ({zoom, messageID, revised, focus}) => {
+    const readSpoiler = ({messageID, revised, focus}) => {
       const root = document.querySelector('#skin').shadowRoot;
-      const message = zoom ? root.querySelector('.zoom-layer:last-child .zoom-message') : root.getElementById(messageID);
+      const message = root.getElementById(messageID);
       const selected = [...(message?.querySelectorAll('.message-spoiler[aria-pressed="true"]') || [])]
         .find(node => node.textContent === revised);
       if (focus) {
@@ -420,7 +360,7 @@ async function desktop() {
       }
       return {visible: !!selected?.getClientRects().length, focused: !!selected && root.activeElement === selected};
     };
-    const spoiler = {zoom, messageID, revised};
+    const spoiler = {messageID, revised};
     const previousSpoiler = await page.evaluateHandle(readSpoiler, {...spoiler, focus: true});
     const update = tag + ' while a spoiler is revealed';
     try {
@@ -445,12 +385,11 @@ async function desktop() {
     const searchDraft = await openCompose();
     await searchDraft.fill(searchWord + ' ||' + searchSecret + '||');
     await send();
-    await list().locator(zoom ? 'button.mc-bubble' : '.body-markdown').filter({ hasText: searchWord }).waitFor();
+    await list().locator('.body-markdown').filter({ hasText: searchWord }).waitFor();
     await page.locator('#nav-chats').click();
-    if (!zoom && await page.locator('.side[data-hidden]').count()) await page.locator('#nav-chats').click();
-    await settled();
+    if (await page.locator('.side[data-hidden]').count()) await page.locator('#nav-chats').click();
     await search().fill(searchWord);
-    const results = page.locator(zoom ? '.zoom-results .result' : '#conv-list .result');
+    const results = page.locator('#conv-list .result');
     await results.first().waitFor();
     assert(!(await results.first().textContent()).includes(searchSecret));
     await search().fill(searchSecret);
@@ -474,7 +413,6 @@ async function touch() {
       await selection(field, 'this range');
     });
     await field.fill('');
-    if (zoom) await page.locator('#dialog-cancel').tap();
     await preview().waitFor();
     const message = await openMessage();
     const editor = await edit(message, true);
@@ -500,13 +438,13 @@ async function touch() {
     await message.getByRole('button', { name: 'Cancel', exact: true }).tap();
     await assertMask(message, revised);
     const spoiler = message.getByRole('button', { name: hidden, exact: true });
-    const target = await page.evaluate(({ zoom, messageID }) => {
+    const target = await page.evaluate(({ messageID }) => {
       const root = document.querySelector('#skin').shadowRoot;
-      const message = zoom ? root.querySelector('.zoom-layer:last-child .zoom-message') : root.getElementById(messageID);
+      const message = root.getElementById(messageID);
       const node = message?.querySelector('.message-spoiler[aria-pressed="false"]');
       const box = node?.getBoundingClientRect();
       return box && { width: box.width, height: box.height };
-    }, { zoom, messageID });
+    }, { messageID });
     assert(target && target.width >= 44 && target.height >= 44, 'Touch spoiler has a 44px target');
     await timed('touch reveal', () => spoiler.tap(), () => message.getByRole('button', { name: revised, exact: true }).waitFor());
   } finally { await context.close(); }

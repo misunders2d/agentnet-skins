@@ -5,7 +5,7 @@ import path from 'node:path';
 import http from 'node:http';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
-const root=path.resolve(import.meta.dirname,'..'),require=createRequire(import.meta.url),skins=['classic','holonet','zoom'];
+const root=path.resolve(import.meta.dirname,'..'),require=createRequire(import.meta.url),skins=['classic'];
 const fp='11111111-11111111-11111111-11111111',other='22222222-22222222-22222222-22222222';
 test('configured labels, immutable direct chat tuples, exact topic list scope and selected recovery',async()=>{
  for(const skin of skins){
@@ -28,9 +28,9 @@ test('standalone rendered concrete choices, same-target recovery and exact cache
  const {chromium}=require(process.env.AGENTNET_PLAYWRIGHT||'playwright');
  const server=http.createServer((req,res)=>{
   const u=new URL(req.url,'http://127.0.0.1');if(u.pathname==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="skin"></div>');return;}
-  const match=/^\/(classic|holonet|zoom)\/([^/]+)$/.exec(u.pathname);if(!match){res.writeHead(404).end();return;}
+  const match=/^\/(classic)\/([^/]+)$/.exec(u.pathname);if(!match){res.writeHead(404).end();return;}
   try{const [_,skin,file]=match;let data=file==='manifest.mjs'?'export default '+fs.readFileSync(path.join(root,'skins',skin,'skin.json'),'utf8'):fs.readFileSync(file==='entry.mjs'&&process.env.AGENTNET_V091_ENTRY_BASE?path.join(process.env.AGENTNET_V091_ENTRY_BASE,skin,file):path.join(root,'skins',skin,'src',file));
-   if(file==='entry.mjs'){data=data.toString();const needle=skin==='zoom'?'\nstart();':'const ready = start();';assert(data.includes(needle));data=data.replace(needle,'globalThis.fixture={state,contactsOf,newConversationDialog,send,openMessage,loadDM,loadThread,beginDM,topicSelections,topicFresh,syncComposer,keepDraft,selectSection'+(skin==='zoom'?',Zoom':',personRow')+'};'+(skin==='zoom'?'':'const ready=Promise.resolve();'));}
+   if(file==='entry.mjs'){data=data.toString();const needle='const ready = start();';assert(data.includes(needle));data=data.replace(needle,'globalThis.fixture={state,contactsOf,newConversationDialog,send,openMessage,loadDM,loadThread,beginDM,topicSelections,topicFresh,syncComposer,keepDraft,selectSection,personRow};'+'const ready=Promise.resolve();');}
    res.setHeader('Content-Type',file.endsWith('.css')?'text/css':'text/javascript');res.end(data);
   }catch(e){res.writeHead(404).end(String(e));}
  });let browser;
@@ -58,7 +58,7 @@ test('standalone rendered concrete choices, same-target recovery and exact cache
     await(await import('/'+skin+'/entry.mjs')).mount(app,host);window.stop=()=>import('/'+skin+'/entry.mjs').then(m=>m.unmount(app));
     fixture.state.overview=f.overview;fixture.state.dmNames={[a.host]:f.catalog};app.style.visibility='visible';
     // Keep production layout and source functions; only startup/network data are fixtures.
-    if(!fixture.Zoom){for(let n=app.querySelector('#timeline');n&&n!==app;n=n.parentElement)n.hidden=false;}
+    for(let n=app.querySelector('#timeline');n&&n!==app;n=n.parentElement)n.hidden=false;
     app.querySelector('#dialog').hidden=false;app.querySelector('#review').hidden=true;app.classList.add('show-conv');
     f.draft=()=>{const file=new File(['retained bytes'],'keep.txt',{type:'text/plain'});return[{file,name:file.name,size:file.size,staged:'opaque-staged'}];};
     f.prepareSend=()=>{Object.assign(fixture.state,{data:structuredClone(f.thread),thread:request,dm:null,dmData:null,draftKey:request,drafts:{},files:[],targetCatalog:{host:a.host,agents:f.catalog},deviceAgentID:a.id,replyReceiver:null,answering:null});app.querySelector('#body').value='Keep my exact correction';for(const r of app.querySelectorAll('input[name="kind"]'))r.checked=r.value==='question';f.calls=[];};
@@ -73,17 +73,17 @@ test('standalone rendered concrete choices, same-target recovery and exact cache
      const summary={id:f.conv,kind:'dm',peer:f.dm.peer,count:2,unread:0,held:0,last_id:'7'.repeat(32),last:'Not synced yet',last_at:'2026-10-20',created:f.dm.created};
      f.overview.persons=true;f.overview.dms=[summary];
      const card=document.createElement('div');card.id='person-navigation-fixture';
-     card.append(fixture.Zoom?fixture.Zoom.people():fixture.personRow(f.dm.peer,[summary]));app.append(card);
+     card.append(fixture.personRow(f.dm.peer,[summary]));app.append(card);
     });
     await page.locator('#person-navigation-fixture button').filter({hasText:'Briar'}).first().click();
     await page.waitForFunction(()=>fixture.state.dmData?.id===f.conv);
     assert.equal(await page.locator('[data-notification-landing]').count(),0,'ordinary person navigation does not wait for an exact message');
-    await page.locator(skin==='zoom'?'#zoom .mini-chat':'#timeline').getByText('Main original',{exact:true}).waitFor();
+    await page.locator('#timeline').getByText('Main original',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>fixture.topicSelections[f.conv]||''),'');
     assert.equal(await page.evaluate(()=>!!fixture.state.messageOpening),false);
     await page.evaluate(()=>fixture.selectSection('chats'));
     await page.locator('#person-navigation-fixture button').filter({hasText:'Briar'}).first().click();
-    await page.locator(skin==='zoom'?'#zoom .mini-chat':'#timeline').getByText('Main original',{exact:true}).waitFor();
+    await page.locator('#timeline').getByText('Main original',{exact:true}).waitFor();
    });
    await page.evaluate(()=>{app.querySelector('#person-navigation-fixture').remove();f.overview.dms=[];});
    const groups=await page.evaluate(()=>fixture.contactsOf([{peer:f.a.host,agent_host:f.a.host,agent_key:f.a.host_key,agent_id:f.a.id,last_at:'2026-10-20',count:1},{peer:f.a.host,agent_host:f.a.host,agent_key:f.a.host_key,agent_id:f.b.id,last_at:'2026-10-20',count:1},{peer:f.a.host,agent_host:f.a.host,agent_key:f.a.host_key,agent_legacy:true,last_at:'2026-10-20',count:1},{peer:f.a.host,agent_host:f.a.host,agent_key:f.a.host_key,last_at:'2026-10-20',count:1}]).length);assert.equal(groups,4);
@@ -112,8 +112,7 @@ test('standalone rendered concrete choices, same-target recovery and exact cache
  }finally{await browser?.close();await new Promise(r=>server.close(r));}
 });
 
-test('all standalone skins vendor the shared schedule editor and focused DOM behavior',()=>{
- for(const file of ['schedule.mjs','schedule-model.mjs','schedule-saves.mjs'])for(const skin of ['holonet','zoom'])assert.equal(fs.readFileSync(path.join(root,'skins',skin,'src',file),'utf8'),fs.readFileSync(path.join(root,'skins/classic/src',file),'utf8'));
+test('standalone skins keep the shared schedule editor and focused DOM behavior',()=>{
  for(const skin of skins)assert.match(fs.readFileSync(path.join(root,'skins',skin,'src/entry.mjs'),'utf8'),/topicText:id=>.*?title\|\|'Named topic'/);
  const output=execFileSync(process.execPath,[path.join(root,'tests/v091-schedule-dom.mjs')],{encoding:'utf8'});assert.match(output,/PASS shared schedule DOM: \d+ groups/);console.log(output.trim());
 });

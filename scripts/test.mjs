@@ -6,13 +6,13 @@ const go=process.env.AGENTNET_GO||'go',bin=agentnetBinary();
 const evidence=fs.mkdtempSync(path.join(os.tmpdir(),'agentnet-skins-')),world=path.join(evidence,'world');fs.chmodSync(evidence,0o700);
 fs.mkdirSync(path.join(evidence,'screenshots'),{mode:0o700});
 // Disposable scaffolds, built from a project copy without their sibling sources:
-// a standalone one (Holonet's code) and a throwaway overlay (Comic kit with a
+// a standalone one (Classic's code) and a throwaway overlay (Comic kit with a
 // changed colour), the latter built twice to prove identical bytes.
 const scaffoldProject=(name)=>{const dir=path.join(evidence,name);fs.mkdirSync(path.join(dir,'skins'),{recursive:true});fs.cpSync(path.join(root,'scripts'),path.join(dir,'scripts'),{recursive:true});fs.copyFileSync(path.join(root,'upstream.json'),path.join(dir,'upstream.json'));return dir;};
 const projectEnv={...process.env,AGENTNET_UPSTREAM:up};
 let scaffoldId,overlayId;
 if(shared){
-scaffoldId=fixtureSkinId();const scaffold=scaffoldProject('scaffold');fs.cpSync(path.join(root,'skins','holonet'),path.join(scaffold,'skins','holonet'),{recursive:true});run(process.execPath,['scripts/new-skin.mjs',scaffoldId,'QA Orbit','--standalone'],{cwd:scaffold});fs.rmSync(path.join(scaffold,'skins','holonet'),{recursive:true});run(process.execPath,['scripts/build.mjs',scaffoldId],{cwd:scaffold});fs.cpSync(path.join(scaffold,'dist',scaffoldId),path.join(root,'dist',scaffoldId),{recursive:true});
+scaffoldId=fixtureSkinId();const scaffold=scaffoldProject('scaffold');fs.cpSync(path.join(root,'skins','classic'),path.join(scaffold,'skins','classic'),{recursive:true});run(process.execPath,['scripts/new-skin.mjs',scaffoldId,'QA Orbit','--standalone'],{cwd:scaffold});fs.rmSync(path.join(scaffold,'skins','classic'),{recursive:true});run(process.execPath,['scripts/build.mjs',scaffoldId],{cwd:scaffold});fs.cpSync(path.join(scaffold,'dist',scaffoldId),path.join(root,'dist',scaffoldId),{recursive:true});
 overlayId=fixtureSkinId(root,'qa-overlay');const overlayProject=scaffoldProject('overlay');run(process.execPath,['scripts/new-skin.mjs',overlayId,'QA Overlay'],{cwd:overlayProject,env:projectEnv});
 const theme=path.join(overlayProject,'skins',overlayId,'overlay','theme.css');fs.writeFileSync(theme,fs.readFileSync(theme,'utf8').replace('--an-canvas: #FFF8EC;','--an-canvas: #EEF6FF;'));
 run(process.execPath,['scripts/build.mjs',overlayId],{cwd:overlayProject,env:projectEnv});const overlaySums=fs.readFileSync(path.join(overlayProject,'dist',overlayId+'.SHA256SUMS'),'utf8');
@@ -27,7 +27,7 @@ run(process.execPath,['scripts/check.mjs'],{cwd:overlayProject,env:projectEnv});
 // and the published catalog always use the real package.
 const pinnedReserved=pinnedReservedIds(),aliases=[];
 const skins=[...collection,...(shared?[scaffoldId,overlayId]:[])].map(id=>{
- const pkg=path.join(root,'dist',id),overlay=id===overlayId||isOverlay(id),family=overlay?'comic':id===scaffoldId?'holonet':id;let loader=pkg;
+ const pkg=path.join(root,'dist',id),overlay=id===overlayId||isOverlay(id),family=overlay?'comic':id===scaffoldId?'classic':id;let loader=pkg;
  if(!overlay&&pinnedReserved.includes(id)){
   let alias='qa-'+id,n=1;while(fs.existsSync(path.join(root,'skins',alias))||fs.existsSync(path.join(root,'dist',alias)))alias='qa-'+id+'-'+(++n);
   loader=buildRenamedCopy(id,alias,'QA '+manifestAt(pkg).name,evidence);aliases.push(alias);
@@ -43,7 +43,7 @@ const summary=Object.fromEntries(skins.map(s=>[s.id,{}]));let failed=false;
 // AgentNet's own generic contract check (internal/ui/testdata/skin_contract_check.cjs)
 // for every package, against the pinned demo daemon: `agentnet ui --demo`,
 // invented data, disposable home. It runs AgentNet's journey for the ids it
-// knows (classic, zoom, comic); an overlay also runs its Comic journey from a
+// knows (classic, comic); an overlay also runs its Comic journey from a
 // copy whose manifest says comic (the same files).
 const contractCheck=(label,dir,id,demoURL)=>{
  const x=spawnSync(process.execPath,[path.join(up,'internal/ui/testdata/skin_contract_check.cjs'),demoURL,dir],{env:{...process.env,...browserEnv,AGENTNET_SCREENSHOTS:path.join(evidence,'screenshots')},encoding:'utf8',timeout:300000});
@@ -75,8 +75,8 @@ if(shared){const x=spawnSync(process.execPath,[path.join(root,'tests','gallery-a
  fs.writeFileSync(path.join(evidence,'gallery-acceptance.txt'),(x.stdout||'')+'\n'+(x.stderr||''),{mode:0o600});
  if(x.status!==0){failed=true;console.error('FAIL AgentNet gallery acceptance of published/\n'+x.stdout+'\n'+x.stderr);}
  else{console.log(x.stdout.trim().split('\n').at(-1));const r=JSON.parse(x.stdout.slice(0,x.stdout.lastIndexOf('}')+1));for(const[id,v]of Object.entries(r))if(summary[id])summary[id]['agentnet gallery (published/)']='PASS: '+v;}}
-const env={...process.env,...browserEnv,AGENTNET_UPSTREAM:up,AGENTNET_SKINS:JSON.stringify(skins.filter(s=>!s.overlay)),AGENTNET_COMPANY_BINARY:wrapper,AGENTNET_COMPANY_WORLD:world,AGENTNET_SKIN_WORLD:world,AGENTNET_COMPANY_GO:go,AGENTNET_COMPANY_SEED:'1',...(listSkins().some(id=>id==='zoom'&&!isOverlay(id))?{AGENTNET_COMPANY_HISTORY_COUNT:'200'}:{}),AGENTNET_TEST_ROOT:root,AGENTNET_SKINS_EVIDENCE:evidence,AGENTNET_COMPANY_RUN:'node "$AGENTNET_TEST_ROOT/scripts/world-tests.mjs"'};
-for(const s of skins.filter(s=>s.overlay))summary[s.id]['world journeys']='not applicable (Comic-based overlay; the Classic-family and Zoom journeys test other interfaces)';
+const env={...process.env,...browserEnv,AGENTNET_UPSTREAM:up,AGENTNET_SKINS:JSON.stringify(skins.filter(s=>!s.overlay)),AGENTNET_COMPANY_BINARY:wrapper,AGENTNET_COMPANY_WORLD:world,AGENTNET_SKIN_WORLD:world,AGENTNET_COMPANY_GO:go,AGENTNET_COMPANY_SEED:'1',AGENTNET_TEST_ROOT:root,AGENTNET_SKINS_EVIDENCE:evidence,AGENTNET_COMPANY_RUN:'node "$AGENTNET_TEST_ROOT/scripts/world-tests.mjs"'};
+for(const s of skins.filter(s=>s.overlay))summary[s.id]['world journeys']='not applicable (Comic-based overlay; the Classic-family journeys test another interface)';
 try{
  if(skins.some(s=>!s.overlay)){
   if(spawnSync('bash',[path.join(up,'internal/ui/testdata/company_world.sh')],{cwd:root,stdio:'inherit',env}).status!==0)failed=true;

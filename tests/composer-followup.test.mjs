@@ -7,7 +7,7 @@ const source={id:'c'.repeat(64),lid:'d'.repeat(32),dir:'out',origin:'ui',kind:'t
 const agent={pid,agent_id,state:'active',can_ask:true,host:{...me}};
 test('ordinary corrections require exact active human request and target',async()=>{
 let bytes;
-for(const skin of ['classic','zoom','holonet']){
+for(const skin of ['classic']){
  const file=new URL('../skins/'+skin+'/src/composer-followup.mjs',import.meta.url);
  const contents=await readFile(file,'utf8');if(bytes)assert.equal(contents,bytes);bytes=contents;
  const {composerFollowup:choose,activeComposerFollowups:pool,sameFollowup,currentComposerFollowup:current,composerReplyFollowup:reply}=await import(file);
@@ -44,7 +44,7 @@ for(const skin of ['classic','zoom','holonet']){
 });
 
 test('direct corrections bind default/named current work and linked original author',async()=>{
- for(const skin of ['classic','holonet','zoom']){
+ for(const skin of ['classic']){
   const {currentDirectComposerFollowup:current,sameFollowup}=await import('../skins/'+skin+'/src/composer-followup.mjs');
   assert.equal(typeof current,'function','direct selector is missing in '+skin);
   for(const selected of ['',agent_id]){
@@ -65,7 +65,7 @@ test('direct corrections bind default/named current work and linked original aut
 });
 
 test('ordinary Reply continues the replied request after its answer or clarification',async()=>{
- for(const skin of ['classic','zoom','holonet']){
+ for(const skin of ['classic']){
   const {currentComposerFollowup:current,composerFollowup:choose,replyFollowupAgent:replyAgent,activeComposerFollowups:pool}=await import('../skins/'+skin+'/src/composer-followup.mjs');
   assert.equal(typeof replyAgent,'function','reply derivation is missing in '+skin);
   const human={id:'2'.repeat(64),kind:'message',dir:'in',from:'briar/phone',body:'Human note'};

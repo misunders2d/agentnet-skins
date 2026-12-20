@@ -15,7 +15,7 @@ function element(tag,attrs={},...children){
  return n;
 }
 const block=(source,name)=>source.match(new RegExp('^function '+name+'\\([^]*?^}', 'm'))?.[0]||'';
-for(const skin of ['classic','holonet','zoom'])test(skin+': exact historical targets distinguish same-group Review, focused reason and detached reply',async()=>{
+for(const skin of ['classic'])test(skin+': exact historical targets distinguish same-group Review, focused reason and detached reply',async()=>{
  const code=source(skin),controls=new Map(),calls=[],landings=[];
  const target=id=>({address:host,fingerprint:key,agent_id:id});
  const records=[{id:pi,host,host_key:key,label:'Pi',harness:'claude'},{id:claude,host,host_key:key,label:'Claude',harness:'pi'}];
@@ -48,11 +48,9 @@ for(const skin of ['classic','holonet','zoom'])test(skin+': exact historical tar
  records[0].host_key=key;records[0].label='Pi';records[0].host='wrong/host';
  assert.equal(context.historicalTargetLabel(target(pi)),'Agent aaaaaaaa on '+host,'host identity is checked independently of its key');records[0].host=host;
  assert.equal(JSON.stringify(m),before,'rendering changes no original target or continuation');
- if(skin!=='holonet'){
   let dialog;context.dialog=options=>{dialog=options;};context.decide('continue',m,{id:conv});
   assert.equal(dialog.title,'Answer Pi on '+host);assert.equal(calls.length,0,'opening the detached answer does not send');
   const input=descendants({children:dialog.body}).find(n=>n.tag==='textarea');input.value='Exact original answer';await dialog.run();
   assert.equal(calls.length,1);assert.equal(calls[0].p,'/api/operator/decide');
   assert.deepEqual(calls[0].body,{host,id:m.continuation.id,key,action:'continue',expect:'needs_human',attempt:7,text:'Exact original answer',send_id:'e'.repeat(32),report:''},'existing continuation wire tuple is untouched');
- }
 });

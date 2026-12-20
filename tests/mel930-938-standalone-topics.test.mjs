@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 const collection = process.env.AGENTNET_COLLECTION_CANDIDATE || path.resolve(import.meta.dirname, '..');
 
 test('MEL-930 topicNeedsYouItems returns exact locally actionable items with authorized resolve only', async () => {
-  for (const skin of ['classic', 'holonet', 'zoom']) {
+  for (const skin of ['classic']) {
     const mod = await import(path.join(collection, 'skins', skin, 'src', 'topics.mjs'));
     const conv = 'a'.repeat(64);
     const topicA = '1'.repeat(32);
@@ -99,7 +99,7 @@ test('MEL-930 & MEL-938 standalone rendered invite scope, deferred file warning 
       res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>MEL-930/938 fixture</title><link rel="icon" href="data:,"><style>body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');
       return;
     }
-    const m = /^\/(classic|holonet|zoom)\/([^/]+)$/.exec(p);
+    const m = /^\/(classic)\/([^/]+)$/.exec(p);
     if (!m) { res.writeHead(404).end(); return; }
     try {
       const [, skin, file] = m;
@@ -107,9 +107,9 @@ test('MEL-930 & MEL-938 standalone rendered invite scope, deferred file warning 
         ? 'export default ' + fs.readFileSync(path.join(collection, 'skins', skin, 'skin.json'), 'utf8')
         : fs.readFileSync(path.join(collection, 'skins', skin, 'src', file));
       if (file === 'entry.mjs') {
-        const needle = skin === 'zoom' ? '\nstart();' : 'const ready = start();';
+        const needle = 'const ready = start();';
         assert(data.toString().includes(needle));
-        const expose = 'globalThis.fixture={state,topicSelections,topicUI,topicMetadata,inviteDialog,inviteHumanDialog,openTopicNeedsItem,resolveTopicNeedsItem,flatTopicScope:typeof flatTopicScope==="function"?flatTopicScope:null};' + (skin === 'zoom' ? '' : 'const ready=Promise.resolve();');
+        const expose = 'globalThis.fixture={state,topicSelections,topicUI,topicMetadata,inviteDialog,inviteHumanDialog,openTopicNeedsItem,resolveTopicNeedsItem,flatTopicScope:typeof flatTopicScope==="function"?flatTopicScope:null};' + 'const ready=Promise.resolve();';
         data = data.toString().replace(needle, expose);
       }
       res.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : 'text/javascript');
@@ -122,7 +122,7 @@ test('MEL-930 & MEL-938 standalone rendered invite scope, deferred file warning 
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     const origin = 'http://127.0.0.1:' + server.address().port;
     browser = await chromium.launch({ headless: true, executablePath: process.env.AGENTNET_CHROMIUM });
-    const skins = (process.env.AGENTNET_TEST_SKINS || 'classic,holonet,zoom').split(',');
+    const skins = (process.env.AGENTNET_TEST_SKINS || 'classic').split(',');
     const widths = (process.env.AGENTNET_TEST_WIDTHS || '1280,390').split(',').map(Number);
 
     for (const skin of skins) {

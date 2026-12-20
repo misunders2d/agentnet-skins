@@ -11,13 +11,13 @@ test('standalone portable links preserve exact local destinations and drafts',{s
  const server=http.createServer((req,res)=>{
   const u=new URL(req.url,'http://127.0.0.1');
   if(u.pathname==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');return;}
-  const m=/^\/(classic|holonet|zoom)\/([^/]+)$/.exec(u.pathname);if(!m){res.statusCode=404;res.end();return;}
+  const m=/^\/(classic)\/([^/]+)$/.exec(u.pathname);if(!m){res.statusCode=404;res.end();return;}
   try{
    let data=m[2]==='manifest.mjs'?'export default '+fs.readFileSync(path.join(root,'skins',m[1],'skin.json'),'utf8'):fs.readFileSync(path.join(root,'skins',m[1],'src',m[2]));
    if(m[2]==='entry.mjs'){
     data=data.toString();const start=data.indexOf('function start() {')+'function start() {'.length,end=data.indexOf('  $("nav-chats").addEventListener',start);
-    assert(end>start);const wiring=data.slice(start,end),needle=m[1]==='zoom'?'\nstart();':'const ready = start();';assert(data.includes(needle));
-    data=data.replace(needle,'globalThis.fixture={state,topicSelections,topicFresh,bodyOf'+(m[1]==='zoom'?',Zoom':'')+'};'+wiring+(m[1]==='zoom'?'':'const ready=Promise.resolve();'));
+    assert(end>start);const wiring=data.slice(start,end),needle='const ready = start();';assert(data.includes(needle));
+    data=data.replace(needle,'globalThis.fixture={state,topicSelections,topicFresh,bodyOf};'+wiring+'const ready=Promise.resolve();');
    }
    res.setHeader('Content-Type',m[2].endsWith('.css')?'text/css':'text/javascript');res.end(data);
   }catch(e){res.statusCode=404;res.end(String(e));}
@@ -26,7 +26,7 @@ test('standalone portable links preserve exact local destinations and drafts',{s
  try{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM});
-  for(const skin of ['classic','holonet','zoom'].filter(s=>!process.env.AGENTNET_LINK_SKIN||s===process.env.AGENTNET_LINK_SKIN))for(const width of [1120,390])await t.test(skin+' '+width,async()=>{
+  for(const skin of ['classic'].filter(s=>!process.env.AGENTNET_LINK_SKIN||s===process.env.AGENTNET_LINK_SKIN))for(const width of [1120,390])await t.test(skin+' '+width,async()=>{
    const context=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce'}),page=await context.newPage(),errors=[];page.setDefaultTimeout(4000);
    page.on('pageerror',e=>errors.push(e.stack));await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());await page.goto(origin);
    try{
@@ -61,8 +61,7 @@ test('standalone portable links preserve exact local destinations and drafts',{s
       fixture.topicSelections[ids.old]='';fixture.topicSelections[ids.conv]='';fixture.topicFresh[ids.conv]=false;
       if(options.pending)fixture.state.messageOpening={conv:ids.conv,own:false,waiting:true,ref:{id:'9'.repeat(32),dir:'in'}};
       app.querySelector('#body').value='Unsent **literal** draft';app.querySelector('#dialog').close();
-      if(fixture.Zoom){Object.assign(fixture.Zoom,{level:2,dm:ids.old,person:'briar',peer:null,navigating:null,query:''});app.querySelector('#zoom').replaceChildren(...(options.cold?[]:[fixture.Zoom.layer()]));}
-      const detail=app.querySelector('#conversation-details');if(!fixture.Zoom)for(let n=detail;n&&n!==app;n=n.parentElement)n.hidden=false;detail.disabled=false;app.classList.add('show-conv');
+      const detail=app.querySelector('#conversation-details');for(let n=detail;n&&n!==app;n=n.parentElement)n.hidden=false;detail.disabled=false;app.classList.add('show-conv');
       const panel=app.querySelector('#link-fixture')||app.appendChild(Object.assign(document.createElement('section'),{id:'link-fixture'}));
       const link=uri({conv:ids.conv,topic:ids.topic});panel.replaceChildren(fixture.bodyOf(message('8'.repeat(32),'[Open exact topic]('+link+')\n\n`[Code]('+link+')`\n\n\\[Escaped]('+link+')\n\n[Unsafe](javascript:alert(1)) <script>globalThis.BAD=1</script>\n\nhttps://example.invalid/external?payload='+('keep'.repeat(30)))));
       window.kept={files,file,reply,view:fixture.state.dmData,drafts:fixture.state.drafts,overview:fixture.state.overview,body:app.querySelector('#body').value};

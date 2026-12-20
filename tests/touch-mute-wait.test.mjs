@@ -10,14 +10,14 @@ const directory=process.env.AGENTNET_COLLECTION_CANDIDATE||path.resolve(import.m
 const source=fs.readFileSync(process.env.AGENTNET_TOUCH_SOURCE||path.join(directory,'tests/touch.cjs'),'utf8');
 const muteBlock=source.slice(source.indexOf('  const mute=async()=>'),source.indexOf("  await shot('chat');",source.indexOf('  const mute=async()=>')));
 assert(muteBlock.includes('Mute from Conversation details changes the chat'));
-const tapCode=source.slice(source.indexOf('async function tap('),source.indexOf('// inReach:'));
-const waitCode=source.slice(source.indexOf('async function rootWait('),source.indexOf('const settled='));
+const tapCode=source.slice(source.indexOf('async function tap('),source.indexOf('// Reuse the existing DOM-wait'));
+const waitCode=source.slice(source.indexOf('async function rootWait('),source.indexOf('(async()=>{',source.indexOf('async function rootWait(')));
 const server=http.createServer((req,res)=>{
  const file=new URL(req.url,'http://fixture').pathname.slice(1);
  if(!file){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="skin"></div>');return;}
  if(!/^[a-z0-9.-]+$/.test(file)){res.writeHead(404).end();return;}
  try{
-  const dir=path.join(directory,'skins/holonet');let bytes=file==='manifest.mjs'?'export default '+JSON.stringify({...JSON.parse(fs.readFileSync(path.join(dir,'skin.json'))),id:'qa-orbit',name:'QA Orbit'})+';':fs.readFileSync(path.join(dir,'src',file));
+  const dir=path.join(directory,'skins/classic');let bytes=file==='manifest.mjs'?'export default '+JSON.stringify({...JSON.parse(fs.readFileSync(path.join(dir,'skin.json'))),id:'qa-orbit',name:'QA Orbit'})+';':fs.readFileSync(path.join(dir,'src',file));
   if(file==='entry.mjs'){
    let text=bytes.toString(),start=text.indexOf('  $("conversation-details").addEventListener("click", () => {')+'  $("conversation-details").addEventListener("click", () => {'.length,end=text.indexOf('\n  });\n  $("nav-chats")',start);assert(start>0&&end>start);
    const body=text.slice(start,end);text=text.replace('const ready = start();','globalThis.fixture={state,renderHeader:()=>fill($("peer-chips"),...dmNotifyChips(state.dmData)),openDetails:()=>{'+body+'},reads:(overview,dm)=>{loadOverview=overview;loadDM=dm;}};const ready=Promise.resolve();');bytes=text;
@@ -37,7 +37,7 @@ async function scenario(mode){
   await(await import('/entry.mjs')).mount(root,host);for(const n of root.children)n.hidden=true;const area=document.createElement('section');root.append(area);area.append(root.querySelector('#conversation-details'),root.querySelector('#peer-chips'),root.querySelector('#dialog'));root.querySelector('#dialog').hidden=false;root.style.visibility='visible';
   Object.assign(fixture.state,{overview,dm:dm.id,dmData:dm,data:null,thread:null,files:[],draftKey:'dm:'+dm.id});fixture.reads(async()=>{overview.notify.mutes=[...mutes];trace.push({event:'overview',muted:mutes.includes(dm.id),at:performance.now()});},async()=>{fixture.renderHeader();trace.push({event:'header',label:root.querySelector('#peer-chips button')?.textContent,at:performance.now()});});fixture.renderHeader();root.querySelector('#conversation-details').addEventListener('click',fixture.openDetails);
  },mode);
- const result={taps:[],failures:[]},check=(ok,message)=>{if(!ok)result.failures.push(message);};const ctx={page,result,check,rootClass:'.holonet-root',assert};vm.createContext(ctx);vm.runInContext(tapCode+'\n'+waitCode,ctx);return{page,context,result,errors,run:()=>vm.runInContext('(async()=>{'+muteBlock+'})()',ctx)};
+ const result={taps:[],failures:[]},check=(ok,message)=>{if(!ok)result.failures.push(message);};const ctx={page,result,check,rootClass:'.classic-root',assert};vm.createContext(ctx);vm.runInContext(tapCode+'\n'+waitCode,ctx);return{page,context,result,errors,run:()=>vm.runInContext('(async()=>{'+muteBlock+'})()',ctx)};
 }
 test('mute wait observes delayed real source state and restores inverse; missing or wrong state fails original bound',{skip:!process.env.AGENTNET_CHROMIUM},async()=>{
  const {chromium}=require(process.env.AGENTNET_PLAYWRIGHT||'playwright');await new Promise(r=>server.listen(0,'127.0.0.1',r));origin='http://127.0.0.1:'+server.address().port;browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM});

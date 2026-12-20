@@ -4,13 +4,13 @@ Portable interfaces for [AgentNet](https://github.com/misunders2d/agentnet). Bui
 
 [Gallery v2026.11.01](https://github.com/misunders2d/agentnet-skins/releases/tag/v2026.11.01) is public for **AgentNet v0.10.2**, pinned to [`40baa3f1c9a7da60eb8f0152ba125c5e24eb6eb6`](https://github.com/misunders2d/agentnet/tree/40baa3f1c9a7da60eb8f0152ba125c5e24eb6eb6). Classic, Holonet, Pulp and Zoom are 1.10.0; Office is 1.8.0; packages and previews are unchanged apart from the AgentNet version they were checked against and the Office/Pulp builds of the pinned Comic kit. All 324 Node/browser checks pass; every suite of all five packages passed against the exact pin (see [PROVENANCE.md](PROVENANCE.md)). Exhaustive interaction and physical-device coverage remain incomplete.
 
+Holonet and Zoom were removed from the collection on 2026-12-20 (owner decision): the gallery now keeps Classic and Pulp, and AgentNet keeps Comic and Office built in. Releases up to that date still carry them.
+
 ## Gallery
 
 | Skin | Direction | Available here |
 | --- | --- | --- |
-| [Holonet](skins/holonet) | Star Wars-inspired spacecraft comms console: horizontal command navigation, framed transmissions, command dock, crew console and brief instrument/split-shutter transitions. Original artwork; no franchise logos or characters. | Screenshots, motion preview, source and installable build |
 | [Classic](skins/classic) | AgentNet’s original interface: chat list beside the open conversation, with topics, people, agents, activity and settings. Built into AgentNet up to v0.8.24; lives here from v0.8.25. | Screenshots, source and installable build |
-| [Zoom](skins/zoom) | Zoom through the workspace: everyone, one person, one conversation, one message; Esc steps back out; writing happens in a focused dialog. Built into AgentNet up to v0.8.24; lives here from v0.8.25. | Screenshots, source and installable build |
 | [Pulp](skins/pulp) | An overlay skin on Comic: a 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, topics open with chapter cards, requests for your OK arrive as a case, and agents wear costumes. Everything Comic does. | Screenshots, overlay source and installable build |
 
 Each skin’s own README links real rendered screenshots covering desktop/mobile and supported themes, and records their actual capture revision. Keep this root catalogue compact; put previews and skin-specific guidance in `skins/<id>/`. Use synthetic content with invented names, label the tested revision, and refresh previews when visible behavior changes. A gallery entry without a preview is incomplete; a preview never replaces compatibility tests. See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -23,7 +23,7 @@ AgentNet ships **Comic** and **Office**. Office is maintained in AgentNet itself
 | --- | --- | --- |
 | **Theme-only overlay** | `overlay/brand.tsx` (identity) and `overlay/theme.css` (colours, fonts, corners, motion tokens) | Comic’s whole interface in your look |
 | **Overlay skin** | Any of Comic’s slots in `overlay/`: theme, fonts, brand mark, avatars, send button, topic intro, request frame | Comic’s interface and flows with your own presentation; Comic’s fixes and features arrive on every rebuild |
-| **Standalone skin** | A complete package in `src/` (Holonet, Classic, Zoom) | A different interface altogether, on the skin contract alone |
+| **Standalone skin** | A complete package in `src/` (Classic) | A different interface altogether, on the skin contract alone |
 
 Start with an overlay unless the interaction itself must change. The slots and what each must keep are in the pinned AgentNet’s [Comic kit README](https://github.com/misunders2d/agentnet/blob/f23d04169b5ce6e855cdd053441fbd723c9f39be/internal/ui/web/src/skin/README.md).
 
@@ -32,8 +32,8 @@ Start with an overlay unless the interaction itself must change. The slots and w
 Node 22 or newer. Standalone skins build with Node alone. Overlay skins are built by the pinned AgentNet’s own Comic build (`internal/ui/web/build.sh`), which needs the pinned checkout (see Verify) and npm registry access or its cache:
 
 ```sh
-npm run build                # every skins/<id>
-node scripts/build.mjs zoom  # one skin
+npm run build                   # every skins/<id>
+node scripts/build.mjs classic  # one skin
 ```
 
 The complete package is **`dist/<id>/`**, with `skin.json` and only its declared assets. Its sibling `dist/<id>.SHA256SUMS` records reproducible file hashes (and an overlay’s `dist/<id>.LICENSES.txt` its bundled licenses); leave both outside the package.
@@ -51,11 +51,11 @@ A skin runs with the page’s full trust: it can read chats and act as you. Shad
 
 ```sh
 npm run new-skin -- tide "Tide"                  # overlay skin (default): skins/tide/overlay/ from the pinned Comic kit
-npm run new-skin -- orbit "Orbit" --standalone   # standalone skin: Holonet's complete code in skins/orbit/src/
+npm run new-skin -- orbit "Orbit" --standalone   # standalone skin: Classic's complete code in skins/orbit/src/
 npm run build && npm run check
 ```
 
-An overlay starts with every slot of the pinned kit; delete the ones you keep unchanged so they follow Comic on each rebuild (a theme-only skin keeps `brand.tsx` and `theme.css`). Its `skin.json` holds only `api`, `id`, `name` and `agentnet`; the build writes the complete manifest. A standalone scaffold is a **complete independent package** with all conversation, topic, agent, people, settings and file controls; it keeps Holonet’s internal selectors so the interaction journeys apply unchanged. Color and corner changes alone are theme variants.
+An overlay starts with every slot of the pinned kit; delete the ones you keep unchanged so they follow Comic on each rebuild (a theme-only skin keeps `brand.tsx` and `theme.css`). Its `skin.json` holds only `api`, `id`, `name` and `agentnet`; the build writes the complete manifest. A standalone scaffold is a **complete independent package** with all conversation, topic, agent, people, settings and file controls; it keeps Classic’s internal selectors (`classic-root`) so the interaction journeys apply unchanged. Color and corner changes alone are theme variants.
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md), the [creator quickstart](docs/CREATING.md), the [compatibility checklist](docs/CONFORMANCE.md) and the [version policy](docs/COMPATIBILITY.md). AI coding agents read [AGENTS.md](AGENTS.md). The authoritative contract remains AgentNet’s [UI_SKINS.md](https://github.com/misunders2d/agentnet/blob/f23d04169b5ce6e855cdd053441fbd723c9f39be/docs/UI_SKINS.md) at the pinned revision.
 
@@ -71,7 +71,7 @@ npm test
 
 `check` covers manifests, declared assets/imports, syntax, the source lint (for an overlay: its own sources), reproducible builds, the new-skin scaffolds, negative cases and `published/` (every hash and digest recomputed). `test` adds, for every package, AgentNet’s own contract check against the pinned demo daemon, the pinned AgentNet’s gallery code reading `published/`, and headless Chromium contract/lifecycle and real production-loader journeys against a **disposable company**: no personal profile, real model, live enrollment or user messages. Tests require Linux, Go 1.26.8, Git, Bash, Python 3 and OpenSSL. They compile the exact upstream commit in `upstream.json`, AgentNet `cabe5c3c` at `v0.10.9`; the default checkout is ignored under `.cache/`.
 
-Every `skins/<id>/` is built and tested, together with a temporary standalone scaffold whose original sibling source is removed before building, and a throwaway overlay built twice to prove identical bytes. Journeys run per interaction family: the Classic-family journeys for Holonet and Classic, the same checks through Zoom’s ladder and write dialog for Zoom, AgentNet’s Comic journey for overlays. The runner prints which suites ran for each skin; a skipped suite is never counted as a pass. [CI](.github/workflows/test.yml) runs the same commands. An existing Chromium can be selected with `AGENTNET_CHROMIUM=/path/to/chromium`. For offline/cached source use `AGENTNET_SOURCE=/path/to/agentnet`; only the pinned Git commit is archived, never working-tree changes. Choose an installed Go with `AGENTNET_GO=/path/to/go`.
+Every `skins/<id>/` is built and tested, together with a temporary standalone scaffold whose original sibling source is removed before building, and a throwaway overlay built twice to prove identical bytes. Journeys run per interaction family: the Classic-family journeys for Classic and standalone scaffolds, AgentNet’s Comic journey for overlays. The runner prints which suites ran for each skin; a skipped suite is never counted as a pass. [CI](.github/workflows/test.yml) runs the same commands. An existing Chromium can be selected with `AGENTNET_CHROMIUM=/path/to/chromium`. For offline/cached source use `AGENTNET_SOURCE=/path/to/agentnet`; only the pinned Git commit is archived, never working-tree changes. Choose an installed Go with `AGENTNET_GO=/path/to/go`.
 
 A pinned AgentNet that still embeds a skin reserves its id (v0.8.24 and older embed Classic and Zoom): its program skips an installed package with that id. The production-loader journeys and previews then run a renamed copy (same code; only `skin.json` and the generated `manifest.mjs` differ) and say so. The current pin embeds only Comic, so every package here runs under its own id.
 
@@ -82,7 +82,7 @@ Passing tests prove named journeys for tested bytes; they do not certify arbitra
 ## Previews
 
 ```sh
-npm run previews -- zoom   # skins/zoom/previews/{desktop,mobile}-{light,dark}.png
+npm run previews -- classic   # skins/classic/previews/{desktop,mobile}-{light,dark}.png
 ```
 
 The real skin on the pinned AgentNet’s production loader with a disposable fictional company (Brightwater Ceramics: invented people and messages, deleted afterwards): the skin’s own area at 1440×1000 and 390×844, light and dark, PNG. Inspect every image before committing it.
@@ -99,7 +99,7 @@ AgentNet’s gallery reads only the **latest published GitHub release** of this 
 
 ## Provenance
 
-Holonet retains AgentNet v0.8.1 Classic functionality at commit `daddab38d229f695936a6d975702668b381f3135`, with an original cockpit composition, action-linked motion and contract fixes. Classic and Zoom moved here from AgentNet at commit `b9c2a6e78be1d34f38f737517a7a5b0fe53a83b6`, with only contract fixes. Details in [PROVENANCE.md](PROVENANCE.md). Code is Apache-2.0; retained QR and Markdown-lexer code keeps its original notices. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Star Wars is referenced only as inspiration; this project has no affiliation with its owners.
+Classic moved here from AgentNet at commit `b9c2a6e78be1d34f38f737517a7a5b0fe53a83b6`, with only contract fixes. Holonet (from AgentNet v0.8.1 at commit `daddab38d229f695936a6d975702668b381f3135`) and Zoom (from `b9c2a6e78be1d34f38f737517a7a5b0fe53a83b6`) lived here until their removal on 2026-12-20. Details in [PROVENANCE.md](PROVENANCE.md). Code is Apache-2.0; retained QR and Markdown-lexer code keeps its original notices. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 The v0.8.27 packages show supported native approval/input requests on current
 owner-human devices in Classic, Holonet, Zoom and the rebuilt Pulp overlay.

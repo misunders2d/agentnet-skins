@@ -11,13 +11,13 @@ test('standalone topic guests invite only their own agents with admitted context
  const server=http.createServer((req,res)=>{
   const p=new URL(req.url,'http://fixture').pathname;
   if(p==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Guest own-agent fixture</title><link rel="icon" href="data:,"><style>body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');return;}
-  const m=/^\/(classic|holonet|zoom)\/([^/]+)$/.exec(p);if(!m){res.writeHead(404).end();return;}
+  const m=/^\/(classic)\/([^/]+)$/.exec(p);if(!m){res.writeHead(404).end();return;}
   try{
    let data=m[2]==='manifest.mjs'?'export default '+fs.readFileSync(path.join(collection,'skins',m[1],'skin.json'),'utf8'):fs.readFileSync(path.join(collection,'skins',m[1],'src',m[2]));
    if(m[2]==='entry.mjs'){
     if(process.env.AGENTNET_UI_BASELINE)data=fs.readFileSync(path.join(process.env.AGENTNET_UI_BASELINE,m[1]+'-entry-before.mjs'));
-    const needle=m[1]==='zoom'?'\nstart();':'const ready = start();';assert(data.toString().includes(needle));
-    data=data.toString().replace(needle,'globalThis.fixture={state,inviteRights,participantsDialog,inviteDialog,mentionInvites,topicSelections,topicFresh};'+(m[1]==='zoom'?'':'const ready=Promise.resolve();'));
+    const needle='const ready = start();';assert(data.toString().includes(needle));
+    data=data.toString().replace(needle,'globalThis.fixture={state,inviteRights,participantsDialog,inviteDialog,mentionInvites,topicSelections,topicFresh};'+'const ready=Promise.resolve();');
    }
    res.setHeader('Content-Type',m[2].endsWith('.css')?'text/css':'text/javascript');res.end(data);
   }catch(e){res.writeHead(404).end(e.message);}
@@ -26,7 +26,7 @@ test('standalone topic guests invite only their own agents with admitted context
  try{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM});
-  for(const skin of (process.env.AGENTNET_TEST_SKINS||'classic,holonet,zoom').split(','))for(const width of (process.env.AGENTNET_TEST_WIDTHS||'1280,390').split(',').map(Number))for(const group of [false,true])await t.test(skin+' '+width+' '+(group?'group':'DM'),async()=>{
+  for(const skin of (process.env.AGENTNET_TEST_SKINS||'classic').split(','))for(const width of (process.env.AGENTNET_TEST_WIDTHS||'1280,390').split(',').map(Number))for(const group of [false,true])await t.test(skin+' '+width+' '+(group?'group':'DM'),async()=>{
    const context=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce'}),page=await context.newPage(),errors=[];page.setDefaultTimeout(4000);page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
    await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());await page.goto(origin);
    try{

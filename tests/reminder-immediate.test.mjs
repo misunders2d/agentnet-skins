@@ -6,7 +6,7 @@ import {browserEnvironment} from '../scripts/browser.mjs';
 const env=browserEnvironment(),require=createRequire(import.meta.url),{chromium}=require(env.AGENTNET_PLAYWRIGHT||'playwright');
 test('standalone reminder controls reconcile delayed, failed and newer state without blocking input',async()=>{
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM||undefined});
- try{for(const skin of ['classic','holonet','zoom'])for(const width of [390,1440]){
+ try{for(const skin of ['classic'])for(const width of [390,1440]){
   const source=fs.readFileSync(new URL('../skins/'+skin+'/src/entry.mjs',import.meta.url),'utf8');
   const dom=source.slice(source.indexOf('const present ='),source.indexOf('// Every operation keeps'));
   const reminders=source.slice(source.indexOf('const canRemind ='),source.indexOf('// remindDialog sets'));

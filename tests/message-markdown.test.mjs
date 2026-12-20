@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 const el = (tag, attrs, ...children) => ({ tag, children });
-for (const skin of ['classic', 'holonet', 'zoom']) {
+for (const skin of ['classic']) {
   test(skin + ' preserves single-line Markdown blocks', async () => {
     const { messageMarkdown } = await import('../skins/' + skin + '/src/message-markdown.mjs');
     const render = text => messageMarkdown(text, { el, mention: () => [] });

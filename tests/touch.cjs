@@ -70,12 +70,11 @@ async function rootWait(predicate,args={}){const root=await page.locator(rootCla
   },true);
  });
  await page.goto(urls.sergey.page);await page.goto(origin+'/?skin='+m.id);await page.getByRole('button',{name:'Use this skin',exact:true}).tap();await page.locator(rootClass).waitFor();
- // Settings and You, from the main list.
- await tap(page.getByRole('button',{name:'Settings',exact:true}),'Settings');await page.locator('#settings-appearance').waitFor();
- check(await page.locator('#settings-tab-appearance').getAttribute('aria-selected')==='true','Settings opens Appearance');
- await tap(page.locator('#settings-tab-profile'),'Profile tab');await page.locator('#settings-profile').waitFor();
+ // Settings opens on Profile, its first section (the rail has no separate You item).
+ await tap(page.getByRole('button',{name:'Settings',exact:true}),'Settings');await page.locator('#settings-profile').waitFor();
+ check(await page.locator('#settings-tab-profile').getAttribute('aria-selected')==='true','Settings opens Profile');
+ await tap(page.locator('#settings-tab-appearance'),'Appearance tab');await page.locator('#settings-appearance').waitFor();
  await tap(page.locator('#settings-close'),'Close settings');check(!(await page.locator('#settings').evaluate(d=>d.open)),'Settings closes');
- await tap(page.locator('#profile-btn'),'You');check(await page.locator('#settings-tab-profile').getAttribute('aria-selected')==='true','You opens Profile');await page.locator('#settings-close').tap();
  await shot('list');
  {
   await tap(page.locator('#conv-list button').filter({hasText:'Bohdan'}).first(),'Chat row');await page.locator('#composer').waitFor();await page.waitForTimeout(800); // the chat's own refresh redraws it once
@@ -113,7 +112,9 @@ async function rootWait(predicate,args={}){const root=await page.locator(rootCla
   }else await page.keyboard.press('Escape');
   await shot('chat');await tap(page.locator('#back'),'Back');await page.locator('#conv-list').waitFor();
  }
- await tap(page.locator('#nav-people'),'People');await tap(page.locator('#review-btn'),'Requests');await page.locator('#review').waitFor();await shot('activity');await page.locator('#review-btn').tap();
+ await tap(page.locator('#conv-list [data-chat-layout="people"]'),'People filter');check(await page.locator('#section-title').textContent()==='People','People browses Chats');
+ await tap(page.locator('#nav-agents'),'Agents');await page.locator('#conv-list').getByText('Agent conversations',{exact:true}).waitFor();check(await page.locator('#section-title').textContent()==='Agents','Agents place opens');
+ await tap(page.locator('#review-btn'),'Requests');await page.locator('#review').waitFor();await shot('activity');await page.locator('#review-btn').tap();
  result.checks.push('390 touch: '+result.taps.length+' taps, each 44px or more, uncovered and effective');
  assert.deepEqual(errors,[]);assert.deepEqual(result.failures,[],m.id+': failed touch checks');result.pass=true;
  fs.writeFileSync(path.join(evidence,m.id+'-touch.json'),JSON.stringify(result,null,2),{mode:0o600});console.log('PASS '+m.id+' touch: '+result.taps.length+' taps');

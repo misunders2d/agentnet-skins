@@ -25,7 +25,7 @@ export const markup = `
 <nav class="nav-rail" aria-label="Main navigation">
   <img class="rail-logo" src="${new URL('./icon.png', import.meta.url).href}" alt="AgentNet" width="32" height="32">
   <button id="nav-chats" class="nav-item selected" type="button" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4zM8 8h8M8 12h5"/></svg><span class="nav-label">Chats</span></button>
-  <button id="nav-people" class="nav-item" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v2"/></svg><span class="nav-label">People</span></button>
+  <button id="nav-agents" class="nav-item" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16.5h5"/></svg><span class="nav-label">Agents</span></button>
         <div class="review-wrap">
           <button type="button" id="review-btn" class="review-btn" aria-expanded="false" aria-controls="review">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM8 9h8M8 13h5"/></svg><span class="nav-label">Requests</span><span id="review-word" class="sr-only">Needs you</span>
@@ -37,7 +37,6 @@ export const markup = `
 
         </div>
   <button id="settings-btn" class="nav-item settings-btn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="6.5"/></svg><span class="nav-label">Settings</span></button>
-  <button id="profile-btn" class="nav-item profile-btn" type="button" aria-label="You: your profile and devices"><span id="profile-initial" class="profile-initial">A</span><span class="nav-label">You</span></button>
 </nav>
 <div class="view-stack">
 <div class="app">

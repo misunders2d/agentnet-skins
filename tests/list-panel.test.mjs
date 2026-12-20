@@ -42,7 +42,7 @@ const server=http.createServer((req,res)=>{
  }catch{res.writeHead(404);res.end();}
 });
 const ui=page=>{const shadow=page.locator('#skin');return{
- chats:shadow.locator('#nav-chats'),people:shadow.locator('#nav-people'),review:shadow.locator('#review-btn'),side:shadow.locator('.side'),
+ chats:shadow.locator('#nav-chats'),agents:shadow.locator('#nav-agents'),review:shadow.locator('#review-btn'),side:shadow.locator('.side'),
  sep:shadow.getByRole('separator',{name:'Resize the list'}),body:shadow.locator('#body'),search:shadow.locator('#search'),list:shadow.locator('#conv-list')};};
 const width=async loc=>Math.round((await loc.boundingBox())?.width||0);
 // Each local change is measured to its next frame in the page.
@@ -83,7 +83,7 @@ test('Classic and QA Orbit hide, show and resize the desktop list column; phones
    assert.ok(type.name>=14&&type.last>=13.5&&type.search>=14,tag+': readable type '+JSON.stringify(type));
    assert.ok(type.searchHeight<=37&&type.avatar<=32,tag+': compact search and avatars '+JSON.stringify(type));
    timings.push(tag+' type '+JSON.stringify(type));
-   assert.equal(await u.chats.getAttribute('aria-expanded'),'true',tag+': active Chats is a toggle');assert.equal(await u.people.getAttribute('aria-expanded'),null,tag+': inactive People is not');
+   assert.equal(await u.chats.getAttribute('aria-expanded'),'true',tag+': active Chats is a toggle');assert.equal(await u.agents.getAttribute('aria-expanded'),null,tag+': inactive Agents is not');
    if(shots)await page.screenshot({path:path.join(shots,'list-'+skin+'-'+vw+'-shown.png')});
    const callsBefore=await page.evaluate(()=>calls.length);
    const convBefore=await width(page.locator('#skin #conv'));
@@ -118,9 +118,9 @@ test('Classic and QA Orbit hide, show and resize the desktop list column; phones
    assert.equal(await u.body.evaluate(el=>el.__mel824===true&&el.isConnected),true,tag+': resizing kept the composer');
 
    assert.deepEqual(await page.evaluate(n=>calls.slice(n),callsBefore),[],tag+': hide, show and resize call no Host API');
-   // People: the other item opens its list; its active press hides it; Chats shows it again.
-   await u.people.click();assert.equal(await u.people.getAttribute('aria-expanded'),'true');assert.equal(await u.chats.getAttribute('aria-expanded'),null);
-   await u.people.click();assert.equal(await u.people.getAttribute('aria-expanded'),'false');assert.equal(await u.side.getAttribute('data-hidden'),'');
+   // Agents: the other item opens its list; its active press hides it; Chats shows it again.
+   await u.agents.click();assert.equal(await u.agents.getAttribute('aria-expanded'),'true');assert.equal(await u.chats.getAttribute('aria-expanded'),null);
+   await u.agents.click();assert.equal(await u.agents.getAttribute('aria-expanded'),'false');assert.equal(await u.side.getAttribute('data-hidden'),'');
    await u.chats.click();assert.equal(await u.side.getAttribute('data-hidden'),null,tag+': the other rail item shows the list');assert.equal(await u.chats.getAttribute('aria-current'),'page');
    // Activity shows a hidden list (it lives in the column).
    await u.chats.click();await u.review.click();assert.equal(await u.side.getAttribute('data-hidden'),null,tag+': Activity shows the list');assert.equal(await page.locator('#skin #review').isVisible(),true);

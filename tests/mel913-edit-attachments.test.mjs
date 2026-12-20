@@ -587,8 +587,40 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
               await new Promise(r => setTimeout(r, 30));
               const stageRaceReloadedPost = posts.at(-1);
 
+              // A durable queue entry is editable. When the normal row
+              // replaces it, keep the draft and save under its physical ID.
+              const queued = {
+                id: 'b'.repeat(32), lid: 'b'.repeat(32), from: me.address, dir: 'out',
+                body: 'Queued text', kind: 'message', can: ['edit', 'delete'],
+                at: '2026-10-10T10:19:00Z', queued_send: { state: 'pending', rev: 1 },
+              };
+              currentDM.messages.push(queued);
+              fixture.state.dmData = currentDM;
+              const beforeStore = mountBubble(queued);
+              fixture.editInPlace(queued, conv, beforeStore);
+              const draft = beforeStore.querySelector('.edit-box textarea');
+              draft.focus();
+              draft.value = 'Keep the new caption';
+              draft.dispatchEvent(new Event('input'));
+              setFiles(beforeStore.querySelector('.edit-box input[type="file"]'), [new File(['fresh'], 'added.txt')]);
+              const queuedEdits = captureMessageEdits(stageEl);
+              const stored = { ...queued, id: 'c'.repeat(32), queued_send: undefined };
+              currentDM.messages.pop();
+              // An inbound turn and a different outgoing device with the
+              // same reference must never take this draft.
+              currentDM.messages.push({ ...stored, id: 'd'.repeat(32), from: peer.address, dir: 'in' },
+                { ...stored, id: 'e'.repeat(32), from: 'admin/other-device' }, stored);
+              const afterStore = mountBubble(stored);
+              fixture.restoreTimelineEdits(queuedEdits, stageEl, draft, currentDM);
+              const queuedEditor = afterStore.querySelector('.edit-box textarea');
+              const preserved = queuedEditor === draft && shadow.activeElement === draft && draft.value === 'Keep the new caption';
+              afterStore.querySelector('.edit-box .btn.primary')?.click();
+              await new Promise(r => setTimeout(r, 30));
+              const queuedEdit = { preserved, post: posts.at(-1) };
+
               await mod.unmount(app);
               return {
+                queuedEdit,
                 emptyEdited, nonEditableBlocked, frozenBlocked, initialAttachments, agentHint,
                 restoredAfterCancel, urlsRevokedOnCancel, textOnlyPost, immediatePending,
                 afterFail, afterRetry, filesOnlyOpened, emptyRefusal, postsBeforeEmptyRefusal,
@@ -685,6 +717,12 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
             assert.equal(result.sameRevChangedKeyCache.tieTxtOpenVisible, true, 'same-rev changed revision_key invalidates prior download cache');
             assert.equal(result.sameRevChangedKeyCache.dlChanged, true, 'same-rev changed revision_key produces fresh download link');
             assert.deepEqual(result.sameRevChangedKeyCache.dlTexts, ['REV-ONE!', 'REV-TWO!']);
+
+            assert.equal(result.queuedEdit.preserved, true, 'queue handoff kept the focused editor');
+            assert.equal(result.queuedEdit.post.id, 'c'.repeat(32));
+            assert.equal(result.queuedEdit.post.text, 'Keep the new caption');
+            assert.equal(result.queuedEdit.post.files.length, 1);
+            assert.equal(typeof result.queuedEdit.post.files[0].file, 'string');
 
             assert.equal(result.keyedSavePost.base_rev, 1);
             assert.equal(result.keyedSavePost.base_revision_key, 'rk-open-1');

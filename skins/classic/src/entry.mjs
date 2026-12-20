@@ -287,6 +287,7 @@ function restoreTimelineEdits(edits, container, focused, view) {
   for (const edit of edits) {
     const { box } = edit;
     if (container.contains(box)) continue;
+    box.followStored?.(view);
     const row = container.querySelector(box.messageSelector);
     const bubble = row?.matches(".bubble, .zoom-message") ? row : row?.querySelector(".bubble");
     const body = bubble?.querySelector(".body") || null;
@@ -5061,9 +5062,24 @@ function editInPlace(m, conv, bubble, rebased = null) {
   box.originalFiles = existingFilesEl;
   box.editSource = origEditSource;
   if (rebased) bubble.editSource = origEditSource;
-  box.editMessageId = m.id;
   box.editDraftId = JSON.stringify([conv || "", m.dir || "", m.id || "", origEditSource.revision]);
-  box.messageSelector = bubble.matches("[data-mid]") ? '[data-mid="' + CSS.escape(m.id) + '"]' : "#m-" + CSS.escape(m.id);
+  const bindEdit = row => {
+    m = row;
+    box.editMessageId = m.id;
+    box.messageSelector = bubble.matches("[data-mid]") ? '[data-mid="' + CSS.escape(m.id) + '"]' : "#m-" + CSS.escape(m.id);
+  };
+  bindEdit(m);
+  if (conv && m.queued_send && m.dir === "out" && m.from && m.lid && m.lid === m.id) {
+    // Only the queue-to-outbox handoff changes this editor's physical ID.
+    // Keep the original revision and files for the stale edit check below.
+    box.followStored = view => {
+      if (view?.id !== conv || !view.messages) return;
+      const matches = view.messages.filter(x => x.dir === "out" && x.from === m.from && x.lid === m.lid && !x.excerpt_pid);
+      if (matches.length !== 1 || matches[0].queued_send) return;
+      bindEdit(matches[0]);
+      delete box.followStored;
+    };
+  }
   const ta = el("textarea", { rows: "3", "aria-label": "New text" });
   const decoded = decodeMentions(replyText(shownText(m))); // edited as @Name; each untouched mention keeps its exact reference
   let spans = rebased?.textEdited ? rebased.spans.map(s => ({ ...s })) : decoded.spans;

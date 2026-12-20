@@ -356,12 +356,15 @@ async function desktop() {
       const retry = preview().getByRole('button', { name: 'Retry', exact: true });
       await retry.waitFor();
       await retry.click();
-      // A queued row may already render Markdown under the submission ID.
-      // Bind the rest of the test to the row that can actually be edited.
-      const stored = preview().filter({ has: zoom ? page.locator('button.mc-bubble')
-        : page.getByRole('button', { name: 'Edit', exact: true, includeHidden: true }) });
+      // A queued send is already editable. Its submission ID becomes the
+      // LID once stored, and the normal row has its own physical ID.
+      const submission = sendGate.posts[0].id;
+      assert.match(submission, /^[a-f0-9]{32}$/);
+      const stored = preview().and(page.locator('li[id^="m-"]:not([id="m-' + submission + '"])'))
+        .filter({ has: zoom ? page.locator('button.mc-bubble')
+          : page.getByRole('button', { name: 'Edit', exact: true, includeHidden: true }) });
       messageID = await stored.getAttribute('id');
-      assert.deepEqual(sendGate.posts[1], sendGate.posts[0]);
+      assert.deepEqual(sendGate.posts, [sendGate.posts[0], sendGate.posts[0]]);
       const draft = await openCompose();
       assert.equal(await draft.inputValue(), 'New *unsent* draft');
       if (zoom) await page.locator('#dialog-cancel').click();

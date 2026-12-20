@@ -25,9 +25,10 @@ test('standalone actual group loads retain verified state through typed verifica
      const overview={role:'person',person:me,me:{address:me.address,fingerprint:'11111111-11111111-11111111-11111111'},people:[peer],threads:[],dms:[],review:[],needs_you:[],quarantine:[],held:[],links:[],reminders:[],peers:[],notify:{enabled:false},agents:true,persons:true,groups:true,files:{max_count:8,max_file:104857600,max_message:104857600}};
      const view=(title='Verified original',conv=id)=>({id:conv,kind:'group',role:'member',title,peer,key:{pinned:'22222222-22222222-22222222-22222222'},members:[{...me,admin:true},peer],agents:[],guests:[],topics:[],messages:[{id:'c'.repeat(32),lid:'c'.repeat(32),body:'Exact retained original message',dir:'in',from:peer.address,kind:'message',at:'2026-10-15T20:00:00Z',state:'delivered',delivery:'delivered',can:[],actions:[],reactions:[],unread:false}]});
      overview.dms=[{...view(),count:1,last:'Exact retained original message',last_at:'2026-10-15T20:00:00Z',unread:0}];
-     const calls=[],queue=[],held=new Map(),listeners=new Map();
+     const calls=[],queue=[],older=[],held=new Map(),listeners=new Map();
      const pendingError=()=>Object.assign(Error('Updating verified group details. Sending is paused until verification finishes.'),{code:'group_context_pending',status:503});
      const host={version:1,platform:'daemon',workspace:{id:'group-pending-fixture'},listen(fn){listeners.set(this,fn);return()=>listeners.delete(this);},onOpen(){return()=>{};},onBack(){return()=>{};},linkTo:()=>'',api:async function(p,body){calls.push({p,body,workspace:this.workspace.id});
+      if(p==='/api/dm/history/older')return new Promise((resolve,reject)=>older.push({body,resolve,reject}));
       if(p.startsWith('/api/dm?')){const next=queue.shift();check(next,'Unexpected DM request '+p);if(next.hold)return new Promise((resolve,reject)=>held.set(next.hold,{resolve,reject}));if(next.error)throw next.error;return clone(next.view);}
       if(p.startsWith('/api/overview'))return clone(overview);if(body)return{};return{};
      }};
@@ -35,6 +36,26 @@ test('standalone actual group loads retain verified state through typed verifica
      const node=id=>root.querySelector('#'+id),live=()=>node('live').textContent;
      const setup=async(conv=id,title='Verified original')=>{fixture.beginDM(conv);queue.push({view:view(title,conv)});await fixture.loadDM(true);};
      await setup();check(fixture.state.dmData.title==='Verified original'&&!node('send').disabled,'healthy actual loader/composer baseline');
+     const offered={...view(),history_older:'available'};queue.push({view:offered});await fixture.loadDM(false);
+     const historyRow=()=>root.querySelector('[data-part="older-history"]');
+     const directory=fixture.state.overview.directory;
+     fixture.state.overview.directory={...directory,members:[],current:false,status:'listed'};
+     const historyStart=performance.now();historyRow().querySelector('button').click();
+     await new Promise(requestAnimationFrame);
+     const historyFeedback=performance.now()-historyStart;
+     check(historyFeedback<1100&&older.length===1&&older[0].body.id===id&&historyRow()?.dataset.state==='loading','older page delayed local feedback');
+     check(historyRow().textContent.includes('Waiting for connection'),'pending history should show a connection wait');
+     older[0].reject(Error('Injected history failure'));await wait(0);
+     check(historyRow()?.dataset.state==='failed','older page failure did not offer retry');
+     historyRow().querySelector('button').click();check(older.length===2,'retry issued no request');
+     fixture.state.overview.directory={...directory,members:[],current:true,status:'listed'};
+     queue.push({view:offered});await fixture.loadDM(false);
+     check(historyRow()?.textContent.includes('Loading earlier messages')&&older.length===2,'reconnect must resume without a second request');
+     fixture.state.overview.directory=directory;
+     queue.push({view:{...offered,messages:[{...offered.messages[0],id:'d'.repeat(32),lid:'d'.repeat(32),at:'2026-10-14T20:00:00Z',body:'Earlier history page'},...offered.messages]}});
+     await fixture.loadDM(false);older[1].resolve({history_older:'loading'});await wait(0);
+     check(root.textContent.includes('Earlier history page')&&historyRow()?.dataset.state==='available'&&older.length===2,'late history response hid the new page or triggered an extra request');
+     await setup();
      const originalMessages=JSON.stringify(fixture.state.dmData.messages),originalTitle=fixture.state.dmData.title,file=new File([new Uint8Array([11,22,33,44])],'Retained note.txt',{type:'text/plain'}),draft='Exact retained draft';
      node('body').value=draft;fixture.state.files=[{key:'retained-file',name:file.name,size:file.size,type:file.type,file}];fixture.renderPending();
      const files=fixture.state.files,entry=JSON.stringify([...fixture.state.readVisit.entry]),readVisit=fixture.state.readVisit,beforeWrites=calls.filter(c=>c.body).length;
@@ -77,7 +98,7 @@ test('standalone actual group loads retain verified state through typed verifica
      await wait(60);check(calls.filter(c=>c.p.startsWith('/api/dm?')).length===readsBeforePush+1,'typed pending added an automatic refetch loop');
      check(fixture.state.files[0].file===file&&Array.from(new Uint8Array(await file.arrayBuffer())).join(',')==='11,22,33,44','retained original bytes changed');const fileSHA256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))).map(b=>b.toString(16).padStart(2,'0')).join('');
      queue.push({hold:'unmounted'});const late=fixture.loadDM(false);await module.unmount(root);held.get('unmounted').reject(pendingError());await late;check(root.childElementCount===0,'late pending rendered after unmount');
-     return{typedOnly:true,cachedFullView:true,exactDraftFileObjects:true,pendingReadUnarmed:true,cachedPendingFreshEntryDenied:true,ordinary403Explicit:true,formerMemberReadable:true,sameIDOlderResultsInert:2,staleOwnershipVectors:6,coldNoDTO:true,registeredPushRecovery:true,pendingAutoRefetches:0,pendingStatusRect:rect.toJSON(),coldStatusRect:coldRect.toJSON(),newerAttentionRetained:true,successfulLocalFreshEntryRetained:true,fileSHA256,nativeAuthorityProved:false};
+     return{historyFeedbackMs:historyFeedback,typedOnly:true,cachedFullView:true,exactDraftFileObjects:true,pendingReadUnarmed:true,cachedPendingFreshEntryDenied:true,ordinary403Explicit:true,formerMemberReadable:true,sameIDOlderResultsInert:2,staleOwnershipVectors:6,coldNoDTO:true,registeredPushRecovery:true,pendingAutoRefetches:0,pendingStatusRect:rect.toJSON(),coldStatusRect:coldRect.toJSON(),newerAttentionRetained:true,successfulLocalFreshEntryRetained:true,fileSHA256,nativeAuthorityProved:false,actualZoomLevel:skin==='zoom'?2:null};
     },skin);
     assert.deepEqual(errors,[]);console.log(JSON.stringify({skin,width,...report,pageErrors:errors}));
    }finally{await context.close();}

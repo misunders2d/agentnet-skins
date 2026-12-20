@@ -32,6 +32,7 @@ for(const skin of ['classic']) {
   state.readVisit={host,kind:'dm',id:'original-dm',scope:'exact',fresh:state.dmData,entering:false,loading:0,visible:new Set(),entry:new Map(),pending:new Set(),done:new Set(),landed:true,firstUnread:''};
   const ctx={abort,connectMessageFiles,$:id=>id==='zoom'?{hidden:false}:current,document,state,alive:true,currentHost:host,nativeVisible:true,visibleRead:null,videoFiles:new Map(),topicFresh:{},topicSelections:{},root:{ownerDocument:document,classList:{contains:()=>true},querySelector:()=>null,contains:()=>true},messageScrollRoot:()=>old,messageTopReserve:()=>0,viewReadyForRead:()=>true,dmVisitor:()=>false,refetch(){},api:(route,body)=>{calls.push({route,body:JSON.parse(JSON.stringify(body))});return Promise.resolve({});}};
   const extract=name=>{const start=source.indexOf(name),lineEnd=source.indexOf('\n',start),end=source.slice(start,lineEnd).trimEnd().endsWith('}')?lineEnd:source.indexOf('\n}',start)+2;assert(start>=0&&end>start);return source.slice(start,end);};
+  ctx.olderHistory={scroll(){}};
   let extra='';
    // Execute the production wrapper and onChange, with only observer geometry stubbed.
    ctx.watchVisibleRows=(_root,options)=>{let live=true,ids=new Set(),last='';return {update(_nodes,canonical){ids=new Set(canonical);},evaluate(){if(!live)return;const shown=options.allowed()&&old.scrollHeight-old.scrollTop-old.clientHeight<=40?[...ids]:[],key=JSON.stringify(shown);if(key!==last){last=key;options.onChange(new Set(shown));}},destroy(){live=false;}};};

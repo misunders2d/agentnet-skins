@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),collection=path.resolve(import.meta.dirname,'..');
-const skins=['classic','holonet','zoom'];
+const skins=['classic'];
 const causes={relay_quota:'The workspace attachment quota is full.',file_too_large:"This file exceeds the server's file-size limit.",relay_disk_full:'The server is out of disk space.',local_disk_full:'This device is out of storage.',network_unavailable:'The server cannot be reached.'};
 
 test('standalone send failures classify only known anchored producer details',()=>{
@@ -29,13 +29,13 @@ test('standalone rendered storage reasons and exact stored-row retries',{skip:!p
  const server=http.createServer((req,res)=>{
   const u=new URL(req.url,'http://fixture');
   if(u.pathname==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><style>body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');return;}
-  const m=/^\/(classic|holonet|zoom)\/([^/]+)$/.exec(u.pathname);if(!m){res.writeHead(404).end();return;}
+  const m=/^\/(classic)\/([^/]+)$/.exec(u.pathname);if(!m){res.writeHead(404).end();return;}
   try{
    let data=m[2]==='manifest.mjs'?'export default '+fs.readFileSync(path.join(collection,'skins',m[1],'skin.json'),'utf8'):fs.readFileSync(path.join(collection,'skins',m[1],'src',m[2]));
    if(m[2]==='entry.mjs'){
-    const needle=m[1]==='zoom'?'\nstart();':'const ready = start();';assert(data.toString().includes(needle));
-    const expose='globalThis.fixture={state,storageFailure,storageFailureText,storageRetryAllowed,deliveryText,deviceSendText,storageSendActions,'+(m[1]==='zoom'?'Zoom':'renderMsg,dmMsg')+',setHost:h=>{currentHost=h;},mockRefresh:()=>{loadDM=async()=>refreshes.push("dm");loadThread=async()=>refreshes.push("thread");}};';
-    data=data.toString().replace(needle,expose+(m[1]==='zoom'?'':'const ready=Promise.resolve();'));
+    const needle='const ready = start();';assert(data.toString().includes(needle));
+    const expose='globalThis.fixture={state,storageFailure,storageFailureText,storageRetryAllowed,deliveryText,deviceSendText,storageSendActions,renderMsg,dmMsg,setHost:h=>{currentHost=h;},mockRefresh:()=>{loadDM=async()=>refreshes.push("dm");loadThread=async()=>refreshes.push("thread");}};';
+    data=data.toString().replace(needle,expose+'const ready=Promise.resolve();');
    }
    res.setHeader('Content-Type',m[2].endsWith('.css')?'text/css':'text/javascript');res.end(data);
   }catch(e){res.writeHead(404).end(e.message);}
@@ -64,12 +64,12 @@ test('standalone rendered storage reasons and exact stored-row retries',{skip:!p
       const m={id:'b'.repeat(32),lid:'c'.repeat(32),from:'atlas/desk',dir:'out',kind:'message',origin:'ui',body:'Stored fixture attachment',at:'2026-10-15T20:00:00Z',author:{label:'Atlas',about:'Synthetic fixture'},state:'failed',delivery:'failed',state_text:'Not sent',detail:'send_error:relay_quota: PRIVATE producer prose',actions:[],...extra};
       const d={id:'a'.repeat(32),kind:mode==='group'?'group':'dm',role:'member',peer:{person:'briar',label:'Briar',address:'briar/desk',devices:[]},agents:[],guests:[],members:[{person:'atlas',label:'Atlas',admin:true}],topics:[],messages:[m],key:{pinned:'key'}};
       fixture.state.dm=mode==='thread'||mode==='thread-details'?null:d.id;fixture.state.dmData=fixture.state.dm?d:null;fixture.state.thread=fixture.state.dm?null:d.id;fixture.state.data=fixture.state.dm?null:d;fixture.state.draftKey=d.id;
-      let node;if(skin==='zoom'){fixture.Zoom.msg=m.id;node=mode==='thread'?fixture.Zoom.thread():mode==='thread-details'?fixture.Zoom.message():mode==='dm-details'?fixture.Zoom.dmMessage():fixture.Zoom.dmLevel();}else node=fixture.state.dm?fixture.dmMsg(m,d,null):fixture.renderMsg(m,{[m.id]:m},null,d);
+      let node=fixture.state.dm?fixture.dmMsg(m,d,null):fixture.renderMsg(m,{[m.id]:m},null,d);
       probe.replaceChildren(node);return probe.textContent;
      };
     },skin);
     const probe=page.locator('#probe');
-    for(const mode of ['dm','group','thread',...(skin==='zoom'?['dm-details','thread-details']:[])]){
+    for(const mode of ['dm','group','thread']){
      for(const [code,reason]of Object.entries(causes))for(const admin of [false,true]){
       const text=await page.evaluate(({mode,code,admin})=>draw(mode,{detail:'send_error:'+code+': PRIVATE producer prose'},admin),{mode,code,admin});
       assert.equal(text.split(reason).length-1,1,skin+' '+mode+' one reason '+code);assert(!text.includes('send_error:'));assert(!text.includes('PRIVATE'));assert(!text.includes('Not sent'),skin+' no duplicate generic failure');
@@ -89,7 +89,7 @@ test('standalone rendered storage reasons and exact stored-row retries',{skip:!p
     await page.evaluate(()=>draw('dm',{detail:'',copies:[{state:'failed',detail:'send_error:relay_disk_full: retained',to:'briar/desk'}]}));assert((await probe.innerText()).includes(causes.relay_disk_full));
     await page.evaluate(()=>draw('dm',{state:'delivered',delivery:'delivered'}));assert(!(await probe.innerText()).includes(causes.relay_quota),'a delivered receipt wins over stale failure detail');
     await page.evaluate(()=>draw('thread',{dir:'in',kind:'question',state:'running',delivery:'custody',state_text:'Working',detail:'Reading files\nReported at 2026-10-15T20:00:00Z',actions:['cancel']}));assert.equal(await probe.locator('[data-native-activity]').count(),1,'existing native activity still renders once');
-    await page.evaluate(mode=>draw(mode,{detail:'Unrelated native permission detail',copies:[{state:'failed',detail:'send_error:relay_disk_full: retained',to:'briar/desk'}]}),skin==='zoom'?'dm-details':'dm');if(skin!=='holonet')assert((await probe.textContent()).includes('Unrelated native permission detail'),'failed-copy fallback preserves unrelated direct detail');
+    await page.evaluate(mode=>draw(mode,{detail:'Unrelated native permission detail',copies:[{state:'failed',detail:'send_error:relay_disk_full: retained',to:'briar/desk'}]}),'dm');assert((await probe.textContent()).includes('Unrelated native permission detail'),'failed-copy fallback preserves unrelated direct detail');
 
     const native=await page.evaluate(()=>{draw('dm',{detail:'Native permission needs owner input',state_text:'Awaiting owner'});return {parsed:fixture.storageFailure({detail:'Native permission needs owner input'}),text:fixture.deviceSendText({detail:'Native permission needs owner input',state_text:'Awaiting owner'}),delivery:fixture.deliveryText({delivery:'failed',state_text:'Ordinary failure'})};});assert.equal(native.parsed,null);assert.equal(native.text,'Awaiting owner');assert.equal(native.delivery,'Ordinary failure');
     await page.evaluate(()=>{draw('dm');fixture.state.overview.role='member';fixture.state.storageAccess={host,canChangeQuota:true};const node=fixture.storageSendActions(fixture.state.dmData.messages[0],fixture.state.dm);document.querySelector('#skin').shadowRoot.querySelector('#probe').replaceChildren(...node.filter(Boolean));});assert.equal(await probe.getByRole('button',{name:'Open Storage',exact:true}).count(),1,'current storage capability is a display hint');
@@ -109,7 +109,7 @@ test('standalone rendered storage reasons and exact stored-row retries',{skip:!p
     await page.evaluate(()=>{hold=false;draw('dm');});
     const bounds=await probe.getByRole('button',{name:'Retry message',exact:true}).boundingBox();assert(bounds&&bounds.x>=0&&bounds.x+bounds.width<=width+1,'compact retry fits viewport');assert.deepEqual(errors,[]);
     if(process.env.AGENTNET_SCREENSHOTS){fs.mkdirSync(process.env.AGENTNET_SCREENSHOTS,{recursive:true});await page.screenshot({path:path.join(process.env.AGENTNET_SCREENSHOTS,`storage-send-${skin}-${width}.png`)});}
-    console.log(JSON.stringify({skin,width,views:skin==='zoom'?5:3,causes:5,roles:2,doubleClick:'one exact request',zeroEligible:'not queued',workspaceSwitch:'no foreign refresh',nativeDetail:'unchanged'}));
+    console.log(JSON.stringify({skin,width,views:3,causes:5,roles:2,doubleClick:'one exact request',zeroEligible:'not queued',workspaceSwitch:'no foreign refresh',nativeDetail:'unchanged'}));
    }finally{await context.close();}
   });
  }finally{await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}

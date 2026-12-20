@@ -6,7 +6,7 @@ const pkg=process.env.AGENTNET_SKIN_PACKAGE,m=JSON.parse(fs.readFileSync(path.jo
 const family=process.env.AGENTNET_SKIN_FAMILY||m.id,rootClass='.'+family+'-root';
 const urls=JSON.parse(fs.readFileSync(path.join(world,'urls.json'))),seed=JSON.parse(fs.readFileSync(path.join(world,'seed.json'))),origin=new URL(urls.sergey.page).origin;
 const runID=Date.now().toString(36);
-const result={skin:m.id,family,pass:false,checks:[],failures:[],screenshots:[],pushedGetMs:[],limitations:['Viewport emulation, not physical phones or OS keyboard','No live Google account, real model or remote deployment','Classic-family and Zoom interaction adapters, not arbitrary skin certification']};
+const result={skin:m.id,family,pass:false,checks:[],failures:[],screenshots:[],pushedGetMs:[],limitations:['Viewport emulation, not physical phones or OS keyboard','No live Google account, real model or remote deployment','Classic-family interaction adapter, not arbitrary skin certification']};
 let browser,page,ownAgent;const errors=[],fixtureAgentNames=new Map();
 // The verified catalog names the concrete program; the invitation PID is the
 // exact route. Never select an assistant by its generic owner subtitle/order.
@@ -30,7 +30,7 @@ const pushFileView=async tag=>{
  await page.evaluate(([conv,body])=>window.agentnet.api('/api/dm/send',{conv,body}),[seed.dm_vitalii,body]);
  return body;
 };
-// Classic family (Holonet, Classic and their scaffolds): conversation list, timeline and composer.
+// Classic family (Classic and its scaffolds): conversation list, timeline and composer.
 const classic={
  async list(){if(await page.locator('#back').isVisible())await page.locator('#back').click();await page.locator('#nav-chats').click();if(await page.locator('.side[data-hidden]').count())await page.locator('#nav-chats').click();await page.locator('#conv-list').getByText('Vitalii',{exact:true}).first().waitFor();},
  async thread(){await this.list();await page.locator('#conv-list').getByText('Vitalii',{exact:true}).first().click();await page.locator('#conv-name').filter({hasText:'Vitalii'}).waitFor();await page.locator('#composer').waitFor();},
@@ -55,38 +55,7 @@ const classic={
  async reopen(){await this.list();await page.locator('#conv-list button').filter({hasText:'Bohdan'}).first().click();await page.locator('#conv-name').filter({hasText:'Bohdan'}).waitFor();await page.locator('#composer').waitFor();await this.list();await this.thread();},
  draft:()=>page.locator('#body').inputValue(),
 };
-// Zoom: Everyone → person → conversation → message, with a write dialog.
-const z=()=>page.locator('#zoom'),writeButton=()=>z().getByRole('button',{name:'Write in this DM…',exact:true});
-// A zoom step animates between two layers; act once one layer remains.
-const settled=()=>page.waitForFunction(()=>document.querySelector('#skin')?.shadowRoot?.querySelectorAll('#zoom .zoom-layer').length===1);
-const zoom={
- async list(){await page.locator('#nav-chats').click();await settled();await z().locator('.ladder .rung').nth(0).click();await z().locator('.person-card').filter({hasText:'Vitalii'}).waitFor();await settled();},
- // A person card opens their latest DM message; one step out is that DM.
- async thread(){await this.list();await z().locator('.person-card').filter({hasText:'Vitalii'}).click();await z().locator('.mini-chat').waitFor();await settled();assert.equal(await z().locator('.zoom-message').count(),0,'A person card opens their DM as a chat, not its latest message');},
- name:n=>z().locator('.person-card .node-name').getByText(n,{exact:true}).first(),
- search:()=>z().locator('.zoom-search'),
- searchHit:()=>z().getByText(/Vitalii/).first(),
- async send(text,file){await writeButton().click();await page.locator('#write-body').fill(text);if(file)await page.locator('#write-files').setInputFiles(file);await page.locator('#dialog-ok').click();await page.locator('#dialog').waitFor({state:'hidden'});},
- sent:text=>z().locator('.mini-chat').getByText(text,{exact:true}),
- async fileView(filename){await settled();await z().locator('button.mc-bubble').filter({hasText:filename}).click(); // the stored message, not its pending preview
- const message=z().locator('.zoom-message');await settledFileCopies(message).waitFor();await settled();return message;},
- // A pushed change (a message arriving in this DM) redraws the open message.
- async rerender(tag){
-  const navigation=await z().locator('.zoom-content').evaluateHandle(node=>node.previousElementSibling);
-  try{await pushFileView(tag);await page.waitForFunction(node=>!node.isConnected,navigation);}
-  finally{await navigation.dispose();}
- },
- async keyboard(shot){await this.thread();await writeButton().click();await page.locator('#write-body').fill('Keyboard draft');await page.locator('#write-body').focus();await page.setViewportSize({width:390,height:480});const send=await page.locator('#dialog-ok').evaluate(n=>{const b=n.getBoundingClientRect();return {height:b.height,bottom:b.bottom,viewport:innerHeight};});check(send.height>=44&&send.bottom<=send.viewport+1,'390 keyboard: write dialog Send below keyboard viewport or under 44px '+JSON.stringify(send));check(await page.locator('#write-body').evaluate(n=>parseFloat(getComputedStyle(n).fontSize)>=14),'390 keyboard: composer remains readable');await shot();await page.locator('#write-body').fill('');await page.locator('#dialog-cancel').click();/* the closing dialog settles the layout first */let layer=0;for(let i=0;i<20&&(layer=await z().locator('.zoom-layer').evaluate(n=>n.clientHeight))<50;i++)await page.waitForTimeout(50);check(layer>=50,'390 keyboard: frame must leave visible messages at keyboard height ('+layer+'px)');await page.setViewportSize({width:390,height:844});},
- // Zoom's New topic opens the write dialog for the new flow.
- async topic(text){await this.thread();await page.getByRole('button',{name:'New topic',exact:true}).click();await page.locator('#write-body').fill(text);await page.locator('#dialog-ok').click();await page.locator('#dialog').waitFor({state:'hidden'});await this.sent(text).waitFor();},
- notified:target=>z().locator('.zoom-message').filter({hasText:target.body.split('\n')[0]}),
- async askOwn(text){await writeButton().click();const b=page.locator('#write-body');await b.fill('');await b.pressSequentially('@');await mentionAgent('#write-mentions',ownAgent);await b.pressSequentially(' '+text);await page.locator('#dialog-ok').click();await page.locator('#dialog').waitFor({state:'hidden'});},
- asking:async()=>{await writeButton().click();const on=await page.locator('#write-agent-target .addressed-assistant').and(page.getByTitle('@'+fixtureAgentNames.get(ownAgent.pid),{exact:true})).count()===1;await page.locator('#dialog-cancel').click();return on;},
- async clear(){await writeButton().click();await page.locator('#write-body').fill('');const x=page.locator('#write-agent-target').getByRole('button',{name:'×',exact:true});if(await x.count())await x.first().click();await page.locator('#dialog-cancel').click();},
- async reopen(){await this.list();await z().locator('.person-card').filter({hasText:'Bohdan'}).click();await z().locator('.mini-chat').waitFor();await settled();await this.thread();},
- async draft(){await writeButton().click();const v=await page.locator('#write-body').inputValue();await page.locator('#dialog-cancel').click();return v;},
-};
-const ui=family==='zoom'?zoom:classic;
+const ui=classic;
 (async()=>{
  browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM||undefined});
  const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.stack||e.message));
@@ -121,13 +90,13 @@ const ui=family==='zoom'?zoom:classic;
  // The ordinary-opening control has no push; later cases restore the real stream.
  let releaseEntryEvents;const entryEvents=new Promise(r=>releaseEntryEvents=r);
  const holdEntryEvents=async route=>{await entryEvents;await route.continue().catch(()=>{});};
- if(family!=='zoom')await page.route('**/events',holdEntryEvents);
+ await page.route('**/events',holdEntryEvents);
  await page.goto(urls.sergey.page);await page.goto(origin+'/?skin='+m.id);
  await page.getByRole('button',{name:'Use this skin',exact:true}).waitFor();assert.equal(await page.locator(rootClass).count(),0,'Untrusted code must not mount');await shot('trust');await page.getByRole('button',{name:'Use this skin',exact:true}).click();await mounted();
  result.checks.push('Installed package is listed by production catalog; exact-digest trust required before mount');
  // A real push may return a newer DM view before the row-opening GET.
  // Its winning view must finish only the current visit's explicit opening.
- if(family!=='zoom'){
+ {
   const bounded=(promise,label)=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(label+' exceeded the existing 15s bound')),15000);promise.then(v=>{clearTimeout(timer);resolve(v);},e=>{clearTimeout(timer);reject(e);});});
   await page.setViewportSize({width:390,height:844});
   // Activity must also cancel the opening GET when that GET itself wins.
@@ -215,48 +184,6 @@ const ui=family==='zoom'?zoom:classic;
   }
   result.checks.push('A DM opening survives a navigation that never commits without an unhandled request');
  }
- if(family==='zoom'){
-  const bounded=(promise,label)=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(label+' exceeded the existing 15s bound')),15000);promise.then(v=>{clearTimeout(timer);resolve(v);},e=>{clearTimeout(timer);reject(e);});});
-  await page.setViewportSize({width:390,height:844});
-  for(const newer of [false,true]){
-   const body='Current Zoom visit push '+newer+' '+runID;
-   let firstStart,secondStart,firstDone,secondDone,releaseFirst,releaseSecond,opening=false,winning=false;
-   const first=new Promise(r=>firstStart=r),second=new Promise(r=>secondStart=r),done1=new Promise(r=>firstDone=r),done2=new Promise(r=>secondDone=r),hold1=new Promise(r=>releaseFirst=r),hold2=new Promise(r=>releaseSecond=r);
-   const hold=async route=>{
-    if(new URL(route.request().url()).searchParams.get('id')!==seed.dm_vitalii)return route.continue();
-    const opens=!opening;
-    opening=true;
-    const response=await route.fetch();
-    // A startup refresh can run before the push. Only hold a DTO with the new message.
-    const hasPush=!opens&&!winning&&response.ok()&&(await response.json()).messages?.some(message=>message.body===body);
-    const wins=hasPush&&!winning;
-    if(opens){firstStart();await hold1;}
-    else if(wins){winning=true;secondStart();await hold2;}
-    await route.fulfill({response});
-    if(opens)firstDone();
-    if(wins)secondDone();
-   };
-   await page.route('**/api/dm?*',hold);
-   try{
-    // This probes startup at an exact destination, including its cold DTO load.
-    await page.goto('about:blank');const documentReady=page.waitForEvent('domcontentloaded');
-    await page.goto(origin+'/?skin='+m.id+'#conv='+seed.dm_vitalii);await documentReady;await bounded(first,'exact destination opening');
-    await page.waitForFunction(()=>window.fixtureChangeStreamOpen());
-    const pushAt=performance.now();
-    await page.evaluate(([conv,body])=>window.agentnet.api('/api/dm/send',{conv,body}),[seed.dm_vitalii,body]);
-    await bounded(second,'pushed winning DTO');
-    result.pushedGetMs.push(Math.round(performance.now() - pushAt));
-    if(newer)await page.evaluate(conv=>{location.hash='conv='+conv;},seed.dm_bohdan);
-    releaseFirst();await bounded(done1,'discarded older response');
-    if(newer){await z().locator('.zoom-chat-head').filter({hasText:'Bohdan'}).waitFor();await settled();assert.match(await z().locator('.zoom-chat-head').textContent(),/Bohdan/);}
-    releaseSecond();await bounded(done2,'winning response');await z().locator('.mini-chat').waitFor();await settled();
-    if(newer){await z().locator('.zoom-chat-head').filter({hasText:'Bohdan'}).waitFor();await settled();assert.match(await z().locator('.zoom-chat-head').textContent(),/Bohdan/,'older pending DTO cannot replace the newer destination');}
-    else await z().locator('.mini-chat').getByText(body,{exact:true}).waitFor();
-   }finally{releaseFirst();releaseSecond();await page.unrouteAll({behavior:'wait'});}
-  }
-  result.checks.push('Zoom exact destination waits for winning DTO; newer destination survives older late response');
-  await page.setViewportSize({width:1440,height:1000});
- }
  for(const width of [1440,390])for(const theme of ['dark','light']){
   const tag=width+'-'+theme;await page.setViewportSize({width,height:width===390?844:1000});await page.emulateMedia({colorScheme:theme,reducedMotion:'reduce'});
   await ui.list();const gear=page.getByRole('button',{name:'Settings',exact:true});check(await gear.isVisible(),tag+' a visible Settings item');await gear.click();await page.locator('#settings-appearance').waitFor();check(await page.locator('#settings-tab-appearance').getAttribute('aria-selected')==='true',tag+' Settings opens Appearance');
@@ -313,7 +240,7 @@ const ui=family==='zoom'?zoom:classic;
   for(const a of await actives())await dismiss(a.pid); /* a clean fixture: an aborted earlier run may have left one */
   await page.evaluate(([conv,host,agent])=>window.agentnet.api('/api/dm/agent/invite',{conv,host,agent_id:agent,share:[],tasks_from:[],note:''}),[seed.dm_vitalii,record.host,record.id]);
   const own=async()=>(await actives())[0];
-  for(let i=0;i<60&&!await own();i++)await page.waitForTimeout(250);const agent=await own();assert(agent,'Own agent did not join the DM');assert.equal(agent.agent_id,record.id);assert.equal(agent.host.address,record.host);assert.equal(agent.host.fingerprint,record.host_key);ownAgent=agent;fixtureAgentNames.set(agent.pid,(family==='holonet'?'':'Your ')+concreteAgentLabel(record,records));
+  for(let i=0;i<60&&!await own();i++)await page.waitForTimeout(250);const agent=await own();assert(agent,'Own agent did not join the DM');assert.equal(agent.agent_id,record.id);assert.equal(agent.host.address,record.host);assert.equal(agent.host.fingerprint,record.host_key);ownAgent=agent;fixtureAgentNames.set(agent.pid,'Your '+concreteAgentLabel(record,records));
   try{
   // An active assistant is an ordinary state: at keyboard height (390x480) Send stays in view and messages stay visible.
   await page.setViewportSize({width:390,height:844});await ui.list();await ui.thread();await ui.keyboard(()=>shot('keyboard-active-agent'));await page.setViewportSize({width:1440,height:1000});
@@ -326,7 +253,7 @@ const ui=family==='zoom'?zoom:classic;
   const restoredText=(await ui.draft()).includes('Own agent '+runID);
   // Reopening restores the target ID with the draft. Its verified display
   // name can arrive separately, after the composer is already visible.
-  const restoredAssistant=family==='zoom'?await ui.asking():await page.locator('#send').and(page.getByRole('button',{
+  const restoredAssistant=await page.locator('#send').and(page.getByRole('button',{
    name:'Ask '+fixtureAgentNames.get(agent.pid).replace(/^Your/,'your'),exact:true,
   })).waitFor().then(()=>true,()=>false);
   check(restoredText&&restoredAssistant,'The restored ask (text and assistant) is kept as the draft across leaving and reopening the chat');
@@ -334,8 +261,8 @@ const ui=family==='zoom'?zoom:classic;
   // Retrying a failed ask to A while drafting for B: the retry goes to A and
   // shows A, and B's draft and target stay. B is a synthetic second assistant
   // added to this DM's view; every ask is stopped at the network.
-  if(family!=='zoom'){
-   const B={...agent,pid:'b'.repeat(32),agent_id:'c'.repeat(32),pids:[]},recordB={...record,id:B.agent_id,label:'Fixture B'};assert.notEqual(B.agent_id,agent.agent_id);fixtureAgentNames.set(B.pid,(family==='holonet'?'':'Your ')+concreteAgentLabel(recordB,[...records,recordB]));const addB=async r=>{const res=await r.fetch(),j=await res.json();if(j.id===seed.dm_vitalii&&!j.agents.some(a=>a.pid===B.pid))j.agents.push(B);return r.fulfill({response:res,json:j}).catch(e=>{if(!/(^|: )Route is already handled!$/.test(e.message))throw e;});};
+  {
+   const B={...agent,pid:'b'.repeat(32),agent_id:'c'.repeat(32),pids:[]},recordB={...record,id:B.agent_id,label:'Fixture B'};assert.notEqual(B.agent_id,agent.agent_id);fixtureAgentNames.set(B.pid,'Your '+concreteAgentLabel(recordB,[...records,recordB]));const addB=async r=>{const res=await r.fetch(),j=await res.json();if(j.id===seed.dm_vitalii&&!j.agents.some(a=>a.pid===B.pid))j.agents.push(B);return r.fulfill({response:res,json:j}).catch(e=>{if(!/(^|: )Route is already handled!$/.test(e.message))throw e;});};
    const addCatalogB=async r=>{const res=await r.fetch(),j=await res.json();if(j.host===record.host&&!j.agents.some(a=>a.record.id===recordB.id))j.agents.push({record:recordB,enabled:true});return r.fulfill({response:res,json:j});};
    await page.route(/\/api\/agents(?:\?|$)/,addCatalogB);await page.route(/\/api\/dm\?id=/,addB);let release,held=new Promise(r=>release=r),posted=[];
    const hold=async r=>{posted.push(r.request().postDataJSON());if(posted.length===1)await held;return r.abort().catch(()=>{}); /* a cancelled request is already handled */};await page.route('**/api/dm/agent/ask',hold);
@@ -357,9 +284,7 @@ const ui=family==='zoom'?zoom:classic;
     try{await ui.clear();const n0=posted.length;
      await b.pressSequentially('@');await mentionAgent('#mentions',ownAgent);await b.pressSequentially(' Ask A2 '+runID);await page.locator('#send').click();
      await page.waitForFunction(()=>!document.querySelector('#skin').shadowRoot.querySelector('#body').value);
-     if(family==='holonet'){await page.locator('#crew-toggle').click();await page.locator('#crew-drawer').waitFor();}
      await page.locator('.assistant-participant[title*="'+B.pid+'"]').first().click();await page.locator('#dialog').getByRole('button',{name:'Ask',exact:true}).click();if(await page.locator('#dialog-ok').isVisible())await page.locator('#dialog-ok').click();
-     if(family==='holonet')await page.locator('#crew-close').click();
      rel2();await page.locator('#timeline li.msg.out').filter({hasText:'Ask A2 '+runID}).getByRole('button',{name:'Retry',exact:true}).waitFor();
      check((await b.inputValue())==='','A failed ask leaves the empty B draft empty (no A text moved into it)');
      await b.fill('B only '+runID);await page.locator('#send').click();for(let i=0;i<40&&posted.length<n0+2;i++)await page.waitForTimeout(100);
@@ -367,7 +292,7 @@ const ui=family==='zoom'?zoom:classic;
     }finally{await page.unroute('**/api/dm/agent/ask',hold2);rel2();}
    }finally{await page.unroute('**/api/dm/agent/ask',hold);await page.unroute(/\/api\/dm\?id=/,addB);await page.unroute(/\/api\/agents(?:\?|$)/,addCatalogB);release();}
    await ui.clear();
-   // A long link in a message is shortened and clickable (Holonet reuses Classic's link-text from v0.8.26).
+   // A long link in a message is shortened and clickable.
    const url='https://example.com/agentnet-skins/a/rather/long/path/for/the/link/check/'+runID+'?view=full&from=skins';await ui.send('Link check '+url);
    check(await page.locator('#timeline a[href="'+url+'"]').first().waitFor().then(()=>true,()=>false),'A long link in a message is clickable');
   }
@@ -379,9 +304,9 @@ const ui=family==='zoom'?zoom:classic;
  const dm=await page.evaluate(async id=>await window.agentnet.api('/api/dm?id='+id),seed.dm_vitalii),target=dm.messages.find(x=>x.dir==='out'&&!x.deleted);
  await page.goto(origin+'/?skin='+m.id+'#msg='+target.id+'&conv='+seed.dm_vitalii+'&dir=out');await mounted();await ui.notified(target).waitFor();await shot('message-notification');result.checks.push('Production message notification opens exact message without granting or running work');
  await page.reload();await mounted();assert.equal(await page.getByRole('button',{name:'Use this skin',exact:true}).count(),0,'Same digest keeps trust');
- // Choosing a section while the first overview is still loading draws it once that overview arrives (Zoom threw before v0.8.26).
+ // Choosing a section while the first overview is still loading draws it once that overview arrives.
  {let release;const held=new Promise(r=>release=r),hold=async r=>{await held;await r.continue().catch(()=>{});}; /* a reload may cancel a held request */await page.route(/\/api\/overview(\?|$)/,hold);
-  /* Classic and Holonet keep their root hidden until that overview: nothing can be chosen early there. */
+  /* Classic keeps its root hidden until that overview: nothing can be chosen early there. */
   let early=false;try{await page.reload();await page.locator(rootClass).waitFor({state:'attached'});early=await page.locator('#nav-people').waitFor({timeout:3000}).then(()=>true,()=>false);if(early){await page.locator('#nav-people').click();await page.locator('#nav-chats').click();}}finally{release();await page.unroute(/\/api\/overview(\?|$)/,hold);}
   await mounted();await ui.list();result.checks.push(early?'Sections chosen before the first overview draw when it arrives, without errors':'Nothing is choosable before the first overview (root hidden until it arrives)');}
  // Host switcher remains outside skin stylesheet, imports exact same package.

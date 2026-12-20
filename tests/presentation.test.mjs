@@ -7,19 +7,19 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),root=path.resolve(import.meta.dirname,'..');
 const base=process.env.AGENTNET_COLLECTION_BASE||root;
 const read=(skin,file)=>fs.readFileSync(fs.existsSync(path.join(root,'skins',skin,'src',file))?path.join(root,'skins',skin,'src',file):path.join(base,'skins',skin,'src',file));
-test('private runtime targets and Zoom Markdown use the current presentation', {skip:!process.env.AGENTNET_CHROMIUM},async()=>{
+test('private runtime targets use the current presentation', {skip:!process.env.AGENTNET_CHROMIUM},async()=>{
  const {chromium}=require(process.env.AGENTNET_PLAYWRIGHT||'playwright');
  const server=http.createServer((req,res)=>{
   const u=new URL(req.url,'http://127.0.0.1');
   if(u.pathname==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');return;}
-  const m=/^\/(classic|holonet|zoom)\/([^/]+)$/.exec(u.pathname);
+  const m=/^\/(classic)\/([^/]+)$/.exec(u.pathname);
   if(!m){res.statusCode=404;res.end();return;}
   try{
    let data=m[2]==='manifest.mjs'?'export default '+fs.readFileSync(path.join(base,'skins',m[1],'skin.json'),'utf8'):read(m[1],m[2]);
    if(m[2]==='entry.mjs'){
-    const expose='globalThis.fixture={state,firstLine,threadRow,bodyOf,ownModelReport,ownModelReports,renderAgentTarget,selectedModelReports,refreshModelReports,renderNamedAgents,inviteDialog,inviteGroupDialog,agentCard,editInPlace'+(m[1]==='zoom'?',Zoom':'')+'};';
-    const needle=m[1]==='zoom'?'\nstart();':'const ready = start();';
-    assert(data.toString().includes(needle));data=data.toString().replace(needle,expose+(m[1]==='zoom'?'':'const ready=Promise.resolve();'));
+    const expose='globalThis.fixture={state,firstLine,threadRow,bodyOf,ownModelReport,ownModelReports,renderAgentTarget,selectedModelReports,refreshModelReports,renderNamedAgents,inviteDialog,inviteGroupDialog,agentCard,editInPlace};';
+    const needle='const ready = start();';
+    assert(data.toString().includes(needle));data=data.toString().replace(needle,expose+'const ready=Promise.resolve();');
    }
    res.setHeader('Content-Type',m[2].endsWith('.css')?'text/css':m[2].endsWith('.png')?'image/png':'text/javascript');res.end(data);
   }catch(e){res.statusCode=404;res.end(String(e));}
@@ -28,7 +28,7 @@ test('private runtime targets and Zoom Markdown use the current presentation', {
  try{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM});
-  for(const skin of ['classic','holonet','zoom'])for(const width of [1120,390]){
+  for(const skin of ['classic'])for(const width of [1120,390]){
    const context=await browser.newContext({viewport:{width,height:1000},locale:'en-US',timezoneId:'Europe/Kyiv'}),page=await context.newPage(),errors=[];
    page.on('pageerror',e=>errors.push(e.stack));await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());await page.goto(origin);
    const result=await page.evaluate(async({skin})=>{
@@ -48,7 +48,6 @@ test('private runtime targets and Zoom Markdown use the current presentation', {
     fixture.state.mentions=[{start:0,name:'Ledger',ref:{kind:'agent',id:agents[0].pid}},{start:8,name:'Quill',ref:{kind:'agent',id:agents[1].pid}}];
     const targets=app.querySelector('#agent-target');view.append(targets);fixture.renderAgentTarget();
     const groupRows=[...targets.querySelectorAll('[data-agent-model]')].map(n=>n.textContent);
-    if(skin==='holonet'){fixture.state.dmAgent=agents[1].pid;fixture.renderAgentTarget();}
     const secondSelected=targets.textContent;
     d.kind='dm';d.peer={person:'briar',label:'Briar',address:'briar/desk',devices:[]};fixture.renderAgentTarget();
     const dmRows=targets.querySelectorAll('[data-agent-model]').length;
@@ -80,17 +79,6 @@ test('private runtime targets and Zoom Markdown use the current presentation', {
     observed.pickerRows=app.querySelector('#dialog').querySelectorAll('[data-agent-model]').length;
     observed.pickerAgents=[...app.querySelector('#dialog').querySelectorAll('[data-agent-model]')].map(n=>n.getAttribute('data-agent-model'));observed.pickerDefault=app.querySelector('#dialog').textContent.includes('DEFAULT_ONLY');
     observed.nestedModel=!!app.querySelector('[data-agent-model]')?.closest('button,select');app.querySelector('#dialog').close();
-    if(skin==='zoom'){
-     const scene=fixture.Zoom.thread();view.append(scene);fixture.Zoom.msg=m.id;const full=fixture.Zoom.message();view.append(full);
-     observed.bubbleStrong=scene.querySelectorAll('.mc-text strong').length;observed.bubbleLinks=scene.querySelectorAll('.mc-bubble a,.mc-bubble button').length;
-     observed.strong=full.querySelectorAll('.body strong').length;observed.listItems=full.querySelectorAll('.body li').length;observed.code=full.querySelector('.body code').textContent;
-     observed.active=full.querySelectorAll('.body script,.body img,.body [href^="javascript:"]').length;observed.href=full.querySelector('.body a').href;observed.literalHTML=full.querySelector('.body').textContent.includes('<script>');observed.copyText=fixture.state.data.messages[0].body;observed.original=source;
-     fixture.editInPlace(m,'',full);observed.editorOriginal=full.querySelector('.edit-box textarea').value;
-     [...full.querySelectorAll('.edit-box button')].find(n=>n.textContent==='Cancel').click();observed.restoredFormatted=full.querySelectorAll('.body strong').length;
-     const literal=fixture.bodyOf({...m,body:'\\*literal\\* and `literal_*`\n\n```\nraw_* &amp;\n```'});view.append(literal);observed.literalCode=literal.querySelector('pre code').textContent;observed.literalText=literal.textContent;
-     observed.bodyFits=full.querySelector('.body').getBoundingClientRect().right<=innerWidth+1;
-
-    }
     catalogView={host,local:true,default_agent_id:ids[0],harnesses:[],agents:ids.map((id,i)=>({record:{v:1,id,host,host_key:key,label:i?'Quill':'Ledger',harness:i?'claude':'pi'},enabled:true,responder:{harness:i?'claude':'pi',dir:'/fixture',ready:true}}))};
     await fixture.renderNamedAgents();observed.detailsRows=app.querySelector('#named-agents').querySelectorAll('[data-agent-model]').length;
     fixture.state.dm=d.id;fixture.state.dmData=d;d.kind='group';fixture.inviteDialog(d);
@@ -105,11 +93,10 @@ test('private runtime targets and Zoom Markdown use the current presentation', {
     observed.targetFits=[...targets.querySelectorAll('[data-agent-model]')].every(n=>{const b=n.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth+1;});
     return observed;
    },{skin});
-   assert.equal(result.groupRows.length,skin==='holonet'?1:2,skin+' selected group targets');assert.match(result.groupRows[0],/ledger-model.*Reasoning: xhigh/);assert.match(result.secondSelected,/quill-model/);assert.equal(result.dmRows,skin==='holonet'?1:2);
+   assert.equal(result.groupRows.length,2,skin+' selected group targets');assert.match(result.groupRows[0],/ledger-model.*Reasoning: xhigh/);assert.match(result.secondSelected,/quill-model/);assert.equal(result.dmRows,2);
    assert.match(result.revised,/quill-model.*Reasoning: high/);assert(!result.revised.includes('DEFAULT_ONLY'));assert.match(result.unknown,/not reported/);assert(!result.oldKey.includes('quill-model'));assert.equal(result.removed,0);assert(!result.privateText.includes('PRIVATE_FOREIGN'));assert.match(result.privateText,/Earlier default · identity unknown/);assert.deepEqual(result.reportedIDs,['atlas/desk#','atlas/desk#'+'a'.repeat(32),'atlas/desk#'+'b'.repeat(32)]);assert.equal(result.noInventedReport,true);assert.equal(result.notSelf,false);assert.match(result.noEffort,/Reasoning: not reported/);assert.match(result.invalidTime,/Timestamp unavailable/);
    assert.match(result.direct,/ledger-model/);assert(!result.direct.includes('DEFAULT_ONLY'));assert.match(result.defaultTarget,/DEFAULT_ONLY/);assert(!result.missingTarget.includes('DEFAULT_ONLY'));assert.equal(result.pickerRows,2);assert.deepEqual(result.pickerAgents,['atlas/desk#'+'a'.repeat(32),'atlas/desk#'+'b'.repeat(32)]);assert.equal(result.pickerDefault,false);assert.equal(result.nestedModel,false);assert.equal(result.calls,0);assert.equal(result.targetFits,true);assert.equal(result.detailsRows,2);assert.match(result.inviteNamed,/quill-model.*Reasoning: high/);assert.deepEqual(result.inviteOptions,['','a'.repeat(32),'b'.repeat(32)]);assert.match(result.inviteUnselected,/Choose a configured agent/);assert.equal(result.inviteNested,false);assert.equal(result.writes,0);assert.equal(result.catalogReads,2);
    assert.equal(result.preview,'Harbor order');assert.match(result.autoTitle,/Automatic title/);assert(!result.autoTitle.includes('**'));assert(result.renamedTitle.includes('**Literal custom title**'));
-   if(skin==='zoom'){assert(result.bubbleStrong>=2);assert.equal(result.bubbleLinks,0);assert.equal(result.listItems,2);assert.equal(result.strong,2);assert.equal(result.code,'literal_*');assert.equal(result.active,0);assert.equal(result.href,'https://example.invalid/order');assert.equal(result.literalHTML,true);assert.equal(result.copyText,result.original);assert.equal(result.editorOriginal,result.original);assert.equal(result.restoredFormatted,2);assert.equal(result.literalCode,'raw_* &amp;');assert(result.literalText.includes('*literal*'));assert.equal(result.bodyFits,true);}
 
    // MEL-820: use the real permanent invitation dialog and prove the
    // preview's cutoff reports the cap and sends exactly the newest available references.

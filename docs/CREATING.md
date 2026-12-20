@@ -1,12 +1,12 @@
 # Create and share a skin
 
-IDs start with a lowercase letter, contain lowercase letters/digits/hyphens and have at most 48 characters. `comic` and `default` are reserved, and no skin may be named Comic (AgentNet v0.8.25 keeps only Comic built in). Classic and Zoom are collection skins now; a new skin needs a name of its own.
+IDs start with a lowercase letter, contain lowercase letters/digits/hyphens and have at most 48 characters. `comic` and `default` are reserved, and no skin may be named Comic (AgentNet v0.8.25 keeps only Comic built in). Classic is a collection skin now; a new skin needs a name of its own.
 
 ## Pick the kind
 
 - **Theme-only overlay**: Comic’s whole interface in your colours, fonts, corners and motion. Two files: `overlay/brand.tsx` and `overlay/theme.css`.
 - **Overlay skin**: Comic’s interface and flows with your own presentation in any of its slots (fonts, mark, avatars, send button, topic intro, request frame). Comic’s fixes and features reach it on every rebuild.
-- **Standalone skin**: a different interface altogether, as a complete package of your own code (Holonet, Classic, Zoom). You own every flow and every fix.
+- **Standalone skin**: a different interface altogether, as a complete package of your own code (Classic). You own every flow and every fix.
 
 Choose an overlay unless the interaction itself must change.
 
@@ -22,8 +22,8 @@ An overlay may add its own helper modules or SVGs beside the slots and import th
 
 ## Standalone skin
 
-1. `npm run new-skin -- orbit "Orbit" --standalone` creates `skins/orbit/` with Holonet’s complete code in `src/`, a manifest of its own, `gallery.json` and a README.
-2. Create a distinct composition, interaction or playful experience in `src/style.css`, `src/template.mjs` and the relevant rendering hooks. Color/corner changes alone are theme variants. Keep real people, trust warnings, authority, receipt meanings and permission wording intact. Internal `holonet-root` selectors are isolated in the host’s shadow tree; rename them consistently only when deliberately replacing the interaction adapter.
+1. `npm run new-skin -- orbit "Orbit" --standalone` creates `skins/orbit/` with Classic’s complete code in `src/`, a manifest of its own, `gallery.json` and a README.
+2. Create a distinct composition, interaction or playful experience in `src/style.css`, `src/template.mjs` and the relevant rendering hooks. Color/corner changes alone are theme variants. Keep real people, trust warnings, authority, receipt meanings and permission wording intact. Internal `classic-root` selectors are isolated in the host’s shadow tree; rename them consistently only when deliberately replacing the interaction adapter.
 3. Declare each asset in `skin.json`. Use relative paths; fonts need a declared document stylesheet containing `@font-face`/`@property`. No CDN, inline scripts/styles or sibling-skin runtime imports. `manifest.mjs` is generated in output, never edited manually. Set `agentnet` to the release you checked against.
 4. `npm run build && npm run check`. For one package use `node scripts/build.mjs orbit`; run the all-skin build before shared check.
 

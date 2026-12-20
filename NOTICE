@@ -1,8 +1,9 @@
 AgentNet Skins
 
 Includes source from AgentNet (https://github.com/misunders2d/agentnet):
-v0.8.1, commit daddab38d229f695936a6d975702668b381f3135 (Holonet), and
-commit b9c2a6e78be1d34f38f737517a7a5b0fe53a83b6 (the Classic and Zoom skins).
+v0.8.1, commit daddab38d229f695936a6d975702668b381f3135 (the collection's
+contract and lifecycle journeys), and commit
+b9c2a6e78be1d34f38f737517a7a5b0fe53a83b6 (the Classic skin).
 AgentNet is licensed under Apache License 2.0. Original notices are retained.
 Overlay skin packages are built from AgentNet's Comic; their bundled
 packages' licenses are written beside each build (dist/<id>.LICENSES.txt).
@@ -11,7 +12,7 @@ Includes QR code by Paul Miller, Copyright (c) 2023 Paul Miller
 (paulmillr.com), SPDX-License-Identifier: MIT OR Apache-2.0.
 This distribution uses its Apache-2.0 option.
 
-Classic, Zoom and Holonet include the marked Markdown lexer, Copyright (c) 2018+,
+Classic includes the marked Markdown lexer, Copyright (c) 2018+,
 MarkedJS, and Copyright (c) 2011-2018, Christopher Jeffrey (MIT), with
 Markdown's license, Copyright (c) 2004, John Gruber; the license texts
 are kept at the end of link-text.mjs.
@@ -20,8 +21,10 @@ Pulp bundles the Bitter font, Copyright 2011 The Bitter Project Authors,
 and the PT Sans Narrow and PT Mono fonts, Copyright 2009-2010 ParaType Ltd.,
 under the SIL Open Font License 1.1 (skins/pulp/overlay/fonts/LICENSE-*.txt).
 
-Holonet styling, branding, signal artwork and collection tooling are new.
-Star Wars is inspiration only. No affiliation or endorsement is claimed.
+The collection tooling is new.
 Pulp's styling, costumes and pieces are new; it is inspired by pulp-era
 paperbacks, diners and 1990s crime films in general. No affiliation or
 endorsement is claimed.
+
+The Holonet and Zoom skins were removed from this collection on 2026-12-20;
+earlier releases that shipped them carry their own notices.

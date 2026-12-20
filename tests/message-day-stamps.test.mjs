@@ -40,34 +40,28 @@ const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1');
  if(url.pathname==='/'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#skin{height:100dvh}</style><div id="skin"></div><script type="module" src="/boot.mjs"></script>');}
  if(url.pathname==='/boot.mjs'){res.setHeader('Content-Type','text/javascript');return res.end(boot);}
- const match=url.pathname.match(/^\/skin\/(classic|holonet|zoom)\/(.+)$/);if(!match){res.writeHead(404);return res.end();}
+ const match=url.pathname.match(/^\/skin\/(classic)\/(.+)$/);if(!match){res.writeHead(404);return res.end();}
  const root=path.join(collection,match[1]),file=path.resolve(root,match[2]);if(!file.startsWith(root+path.sep)){res.writeHead(403);return res.end();}
  try{res.setHeader('Content-Type',file.endsWith('.mjs')?'text/javascript':file.endsWith('.css')?'text/css':'application/json');res.end(fs.readFileSync(file));}catch{res.writeHead(404);res.end();}
 });
 /* Today's real clock, and a fixed early-January clock whose last week and last month fall in the previous year. */
 const clocks=[null,'2027-01-03T10:12:00+02:00'];
-test('Classic, Holonet and Zoom open each day with a day line and date older message times',async()=>{
+test('Classic opens each day with a day line and date older message times',async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});const failures=[];
- try{for(const skin of ['classic','holonet','zoom'])for(const fixed of clocks)for(const width of [390,1280]){
+ try{for(const skin of ['classic'])for(const fixed of clocks)for(const width of [390,1280]){
   const page=await browser.newPage({viewport:{width,height:850},isMobile:width===390,hasTouch:true,reducedMotion:'reduce',timezoneId:'Europe/Kyiv'});page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',e=>errors.push(String(e)));
   try{
    if(fixed)await page.clock.setFixedTime(new Date(fixed));
    await page.goto('http://127.0.0.1:'+server.address().port+'/?skin='+skin);await page.waitForFunction(()=>window.ready);await page.evaluate(()=>fixture.open());
-   const scope=skin==='zoom'?'.mini-chat':'#timeline';await page.locator(scope+' .day-line').first().waitFor();
+   const scope='#timeline';await page.locator(scope+' .day-line').first().waitFor();
    const expected=await page.evaluate(()=>window.expected);
    assert.deepEqual(await page.locator(scope+' .day-line').allTextContents(),expected.lines,'one day line per day, in order');
    assert.deepEqual(await page.locator(scope+' .day-line').evaluateAll(n=>n.map(x=>x.getAttribute('role')+':'+x.getAttribute('aria-label'))),expected.lines.map(l=>'separator:'+l),'day lines are named separators');
-   if(skin==='zoom'){
-    const who=await page.locator('.mini-chat .mc-bubble > .mc-who:first-child').evaluateAll(n=>n.map(x=>({text:x.textContent.trim(),title:x.getAttribute('title')})));
-    assert.equal(who.length,expected.stamps.length,'every message has its author line');
-    who.forEach((w,i)=>{assert.ok(w.text.endsWith(' · '+expected.stamps[i]),'author line time '+i+': '+JSON.stringify(w.text)+' wants '+expected.stamps[i]);assert.equal(w.title,expected.full[i],'full date on hover '+i)});
-   }else{
     const times=await page.locator('#timeline .msg time[datetime]').evaluateAll(n=>n.map(x=>({text:x.textContent,title:x.getAttribute('title')})));
     assert.deepEqual(times.map(t=>t.text),expected.stamps,'message times carry their day');
     assert.deepEqual(times.map(t=>t.title),expected.full,'full date on hover');
     const after=await page.locator('#timeline .day-line').last().evaluate(n=>n.nextElementSibling.className);
     assert.ok(!/\bcont\b/.test(after),'a message minutes after midnight starts its own group under the day line: '+after);
-   }
    if(process.env.AGENTNET_SCREENSHOTS)await page.locator(scope+' .day-line').nth(-2).evaluate(n=>n.scrollIntoView({block:'start'}));
    if(process.env.AGENTNET_SCREENSHOTS)await page.screenshot({path:path.join(process.env.AGENTNET_SCREENSHOTS,'day-stamps-'+skin+'-'+(fixed?'january':'now')+'-'+width+'.png')});
    assert.deepEqual(errors,[]);

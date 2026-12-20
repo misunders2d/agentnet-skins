@@ -6,12 +6,12 @@ const write=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.w
 // Gallery metadata stays empty until real previews and a description exist: publishing refuses it until then.
 const gallery=JSON.stringify({version:'0.1.0',description:'',previews:[]},null,2)+'\n';
 if(standalone){
- // A complete independent package: Holonet's code, this manifest identity.
- const source=path.join(root,'skins','holonet'),m=manifestAt(source);m.id=id;m.name=name;validateManifest(m);
+ // A complete independent package: Classic's code, this manifest identity.
+ const source=path.join(root,'skins','classic'),m=manifestAt(source);m.id=id;m.name=name;validateManifest(m);
  fs.mkdirSync(target);fs.cpSync(path.join(source,'src'),path.join(target,'src'),{recursive:true});write(path.join(target,'skin.json'),JSON.stringify(m,null,2)+'\n');
  write(path.join(target,'gallery.json'),gallery);
- write(path.join(target,'README.md'),`# ${name}\n\nStandalone skin started from Holonet's complete interface (Apache-2.0; see PROVENANCE.md). Describe what makes it distinct, add real previews in previews/, and record what it was checked against.\n`);
- console.log(`Created skins/${id}: a standalone package with Holonet's code. Edit src/style.css, src/template.mjs and the rendering hooks, then npm run build && npm test. Shared Holonet selectors are kept so the interaction journeys apply; shadow roots isolate each package.`);
+ write(path.join(target,'README.md'),`# ${name}\n\nStandalone skin started from Classic's complete interface (Apache-2.0; see PROVENANCE.md). Describe what makes it distinct, add real previews in previews/, and record what it was checked against.\n`);
+ console.log(`Created skins/${id}: a standalone package with Classic's code. Edit src/style.css, src/template.mjs and the rendering hooks, then npm run build && npm test. Shared Classic selectors are kept so the interaction journeys apply; shadow roots isolate each package.`);
 }else{
  // An overlay skin: Comic's whole interface with this skin layer (the pinned AgentNet's kit).
  const version=pin().version,m={api:1,id,name,agentnet:version};validateManifest({...m,entry:'entry.mjs',files:['entry.mjs']});

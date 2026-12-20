@@ -5,7 +5,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 export const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-// AgentNet v0.8.25 keeps only Comic built in; Classic and Zoom are collection packages.
+// AgentNet v0.8.25 keeps only Comic built in; Classic is a collection package.
 export const reserved=['comic','default'];
 export const reservedNames=['comic'];
 export const releasePattern=/^v\d{1,6}\.\d{1,6}\.\d{1,6}$/;
@@ -193,7 +193,7 @@ export function buildRenamedCopy(id,alias,name,work){
 // `rest` runs every other skin plus the collection-wide checks (scaffolds,
 // overlay reproducibility, gallery acceptance), so a newly added skin is never
 // left out. Only an explicit argument narrows a run: no argument, everything.
-export const dedicatedShards=['classic','zoom'];
+export const dedicatedShards=['classic'];
 export function shardSelection(argv,skins){
  if(!argv.length)return {collection:skins,shared:true,sharded:false};
  if(argv.length!==2||argv[0]!=='--shard')throw Error('Usage: node scripts/test.mjs [--shard '+[...dedicatedShards,'rest'].join('|')+']');

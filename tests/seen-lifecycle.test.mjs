@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import {pathToFileURL} from 'node:url';
 
 const root=process.env.AGENTNET_COLLECTION_CANDIDATE||path.resolve(import.meta.dirname,'..');
-for(const skin of ['classic','holonet','zoom']) {
+for(const skin of ['classic']) {
  const source=fs.readFileSync(path.join(root,'skins',skin,'src/entry.mjs'),'utf8');
  // syncVisibleRead mounts retained file slots through the production helper.
  const {connectMessageFiles}=await import(pathToFileURL(path.join(root,'skins',skin,'src/choices.mjs')).href);
@@ -33,14 +33,12 @@ for(const skin of ['classic','holonet','zoom']) {
   const ctx={abort,connectMessageFiles,$:id=>id==='zoom'?{hidden:false}:current,document,state,alive:true,currentHost:host,nativeVisible:true,visibleRead:null,videoFiles:new Map(),topicFresh:{},topicSelections:{},root:{ownerDocument:document,classList:{contains:()=>true},querySelector:()=>null,contains:()=>true},messageScrollRoot:()=>old,messageTopReserve:()=>0,viewReadyForRead:()=>true,dmVisitor:()=>false,refetch(){},api:(route,body)=>{calls.push({route,body:JSON.parse(JSON.stringify(body))});return Promise.resolve({});}};
   const extract=name=>{const start=source.indexOf(name),lineEnd=source.indexOf('\n',start),end=source.slice(start,lineEnd).trimEnd().endsWith('}')?lineEnd:source.indexOf('\n}',start)+2;assert(start>=0&&end>start);return source.slice(start,end);};
   let extra='';
-  if(skin!=='holonet'){
    // Execute the production wrapper and onChange, with only observer geometry stubbed.
    ctx.watchVisibleRows=(_root,options)=>{let live=true,ids=new Set(),last='';return {update(_nodes,canonical){ids=new Set(canonical);},evaluate(){if(!live)return;const shown=options.allowed()&&old.scrollHeight-old.scrollTop-old.clientHeight<=40?[...ids]:[],key=JSON.stringify(shown);if(key!==last){last=key;options.onChange(new Set(shown));}},destroy(){live=false;}};};
-   extra=['function attentionKey(','function attentionRows(','function readAllowed(','function currentReadViewShown(','async function markPersonalRead(','function syncVisibleRead(','function retireVisibleRead(',...(skin==='zoom'?['function cancelHeaderSync(','function placeUnreadDivider(']:[])].map(extract).join('\n');
-  }
-  vm.runInNewContext(helper+'\n'+(skin==='zoom'?'let zoomHeaderFrame;\n':'')+extra+'\n'+callback+'\n'+registration,ctx);
-  if(skin!=='holonet')ctx.syncVisibleRead();
-  return {old,errors,calls,retire(){ctx.alive=false;if(skin!=='holonet')ctx.retireVisibleRead();abort.abort();current=null;},remount(){current=new Timeline();}};
+   extra=['function attentionKey(','function attentionRows(','function readAllowed(','function currentReadViewShown(','async function markPersonalRead(','function syncVisibleRead(','function retireVisibleRead('].map(extract).join('\n');
+  vm.runInNewContext(helper+'\n'+extra+'\n'+callback+'\n'+registration,ctx);
+  ctx.syncVisibleRead();
+  return {old,errors,calls,retire(){ctx.alive=false;ctx.retireVisibleRead();abort.abort();current=null;},remount(){current=new Timeline();}};
  }
  test(skin+': queued timeline scroll cannot outlive unmount',async()=>{
   const f=fixture(),queued=Promise.resolve().then(()=>f.old.dispatchEvent(new Event('scroll')));
@@ -61,13 +59,13 @@ for(const skin of ['classic','holonet','zoom']) {
 
 
 // Execute the actual legacy device-thread loader, with only its UI dependencies stubbed.
-for(const skin of ['classic','holonet','zoom']) {
+for(const skin of ['classic']) {
  const source=fs.readFileSync(path.join(root,'skins',skin,'src/entry.mjs'),'utf8');
  const {directBinding,directChatKey,directTopicQuery}=await import(pathToFileURL(path.join(root,'skins',skin,'src/composer-followup.mjs')).href);
  const start=source.indexOf('async function loadThread(scrollToEnd, localView, freshEntryView = false) {'),end=source.indexOf('\n}',start)+2;
  assert(start>=0&&end>start);
  const extract=name=>{const start=source.indexOf(name),lineEnd=source.indexOf('\n',start),end=source.slice(start,lineEnd).trimEnd().endsWith('}')?lineEnd:source.indexOf('\n}',start)+2;assert(start>=0&&end>start);return source.slice(start,end);};
- const optionalReadHelpers=['function readAllowed(',...(skin==='holonet'?['function freezeReadEntry(']:['function currentReadViewShown('])].map(extract).join('\n'),loader=source.slice(start,end),readHelpers=['function attentionKey(','function attentionRows(','function leaveReadVisit(','function enterReadVisit(','function commitReadView(','async function markPersonalRead('].map(extract).join('\n'),tick=()=>new Promise(r=>setImmediate(r));
+ const optionalReadHelpers=['function readAllowed(','function currentReadViewShown('].map(extract).join('\n'),loader=source.slice(start,end),readHelpers=['function attentionKey(','function attentionRows(','function leaveReadVisit(','function enterReadVisit(','function commitReadView(','async function markPersonalRead('].map(extract).join('\n'),tick=()=>new Promise(r=>setImmediate(r));
  function fixture() {
   const originalHost={id:'original-host'},writes=[],reads=[],node={replaceWith(){},scrollTop:0,scrollHeight:1000,hidden:true};
   let releaseTopics,releaseRead,failRead=false,holdTopics=false,holdRead=false;

@@ -11,15 +11,15 @@ test('standalone Review reaches one exact guest invitation at narrow widths; quo
  const server=http.createServer((req,res)=>{
   const p=new URL(req.url,'http://fixture').pathname;
   if(p==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Invitation fixture</title><link rel="icon" href="data:,"><style>body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');return;}
-  const m=/^\/(classic|holonet|zoom)\/([^/]+)$/.exec(p);if(!m){res.writeHead(404).end();return;}
+  const m=/^\/(classic)\/([^/]+)$/.exec(p);if(!m){res.writeHead(404).end();return;}
   try{
    const file=path.join(collection,'skins',m[1],'src',m[2]);
    let data=m[2]==='manifest.mjs'?'export default '+fs.readFileSync(path.join(collection,'skins',m[1],'skin.json'),'utf8'):fs.readFileSync(file);
    if(m[2]==='entry.mjs'){
     if(process.env.AGENTNET_UI_BASELINE)data=fs.readFileSync(path.join(process.env.AGENTNET_UI_BASELINE,m[1]+'-entry.mjs'));
-    const needle=m[1]==='zoom'?'\nstart();':'const ready = start();';assert(data.toString().includes(needle));
+    const needle='const ready = start();';assert(data.toString().includes(needle));
     // Keep the existing chat opener and decision dialog; skip unrelated startup.
-    const seam='globalThis.fixture={state,renderReview,messageReference,groupsSection,groupInvitationNotices};const realOpenDM=openDM;openDM=async(...args)=>{opened.push(args[0]);return realOpenDM(...args);};'+(m[1]==='zoom'?'':'const ready=Promise.resolve();');
+    const seam='globalThis.fixture={state,renderReview,messageReference,groupsSection,groupInvitationNotices};const realOpenDM=openDM;openDM=async(...args)=>{opened.push(args[0]);return realOpenDM(...args);};'+'const ready=Promise.resolve();';
     data=data.toString().replace(needle,seam);
    }
    res.setHeader('Content-Type',m[2].endsWith('.css')?'text/css':'text/javascript');res.end(data);
@@ -29,7 +29,7 @@ test('standalone Review reaches one exact guest invitation at narrow widths; quo
  try{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM});
-  for(const skin of ['classic','holonet','zoom'])for(const width of [760,390])for(const accept of [true,false])await t.test(skin+' '+width+' '+(accept?'join':'decline'),async()=>{
+  for(const skin of ['classic'])for(const width of [760,390])for(const accept of [true,false])await t.test(skin+' '+width+' '+(accept?'join':'decline'),async()=>{
    const context=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce'}),page=await context.newPage(),errors=[];page.setDefaultTimeout(4000);page.on('pageerror',e=>errors.push(e.message));
    await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());await page.goto(origin);
    try{
@@ -102,7 +102,7 @@ test('standalone Review reaches one exact guest invitation at narrow widths; quo
     assert.deepEqual(proof.selected,['Invitation: Current proposal · from briar/desk','Invitation: Other inviter · from briar/phone','Invitation: Other conversation · from briar/desk'],'only same conversation AND exact inviter supersedes stale inbound proposal');
     assert.deepEqual(proof.notices,['6'.repeat(32)],'outgoing stale notice remains refreshable');assert.equal(proof.posts,1,'rendering sends nothing beyond prior explicit guest decision');
     assert.equal(await page.locator('#current-group-invitations').getByRole('button',{name:/^Review fresh invitation for /}).count(),1,'existing fresh-review path stays available in every skin');
-    if(skin!=='holonet')assert.equal(await page.locator('#current-group-invitations').getByRole('button',{name:'Refresh invitation…',exact:true}).count(),1);
+    assert.equal(await page.locator('#current-group-invitations').getByRole('button',{name:'Refresh invitation…',exact:true}).count(),1);
     for(const scenario of ['lone','outgoing','accepted','declined','unrelated','reversed']){
      const labels=await page.evaluate(scenario=>{const {old,current,otherInviter,otherConv,outgoing,draw}=groupProof;
       return draw(scenario==='lone'?[old]:scenario==='outgoing'?[old,outgoing]:['accepted','declined'].includes(scenario)?[old,{...current,status:scenario}]:scenario==='unrelated'?[old,{...otherInviter,status:'pending'},{...otherConv,status:'pending'}]:[current,old]);

@@ -9,7 +9,7 @@ const root=path.resolve(import.meta.dirname,'..'),require=createRequire(import.m
 // Exercise the actual adapter and exact discriminator without a browser. A
 // ReminderView has no proven direction, including reminders on our own sends.
 test('reminders resolve either stored direction through the actual entry adapter',async()=>{
- for(const skin of ['classic','holonet','zoom']){
+ for(const skin of ['classic']){
   const source=fs.readFileSync(path.join(root,'skins',skin,'src/entry.mjs'),'utf8');
   const adapter=source.match(/async function openReminder\(r\) \{[\s\S]*?\n\}/)[0];
   const discriminator=source.match(/function messageTarget\(messages, ref\) \{[\s\S]*?\n\}/)[0];
@@ -21,7 +21,7 @@ test('reminders resolve either stored direction through the actual entry adapter
  }
 });
 
-for(const skin of ['classic','holonet','zoom'])test(skin+' Outbox gets its own navigation slot',()=>{
+for(const skin of ['classic'])test(skin+' Outbox gets its own navigation slot',()=>{
  const source=fs.readFileSync(path.join(root,'skins',skin,'src/entry.mjs'),'utf8'),declaration=source.match(/function setupOutboxNav\(\) \{[\s\S]*?\n\}/)[0];
  const nodes=new Map();let placed,badges=0;
  const wrap={before(button){placed={before:this,button};nodes.set('nav-outbox',button);}},review={closest(selector){assert.equal(selector,'.review-wrap');return wrap;},before(button){placed={before:this,button};nodes.set('nav-outbox',button);}};
@@ -33,15 +33,15 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
  const {chromium}=require(process.env.AGENTNET_PLAYWRIGHT||'playwright');
  const server=http.createServer((req,res)=>{
   const u=new URL(req.url,'http://127.0.0.1');if(u.pathname==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');return;}
-  const match=/^\/(classic|holonet|zoom)\/([^/]+)$/.exec(u.pathname);if(!match){res.writeHead(404).end();return;}
+  const match=/^\/(classic)\/([^/]+)$/.exec(u.pathname);if(!match){res.writeHead(404).end();return;}
   try{const [,skin,file]=match;let data=file==='manifest.mjs'?'export default '+fs.readFileSync(path.join(root,'skins',skin,'skin.json'),'utf8'):fs.readFileSync(path.join(root,'skins',skin,'src',file));
-   if(file==='entry.mjs'){data=data.toString();const needle=skin==='zoom'?'\nstart();':'const ready = start();';assert(data.includes(needle));data=data.replace(needle,'globalThis.fixture={'+(skin==='classic'?'showList,':'')+'state,setupOutboxNav,outboxDrafts,resumeOutboxDraft,keepDraft,openDM,openThread,openReminder,loadOverview,topicSelections,topicFresh,syncComposer,renderPending,push:()=>{for(const fn of '+(skin==='holonet'?'schedulePush':'contentSubscribers')+')fn();},setup:()=>{'+(skin==='holonet'?'if(!scheduleUI)setupSchedule();':'state.scheduleReady=true;syncScheduleControls();')+'setupOutboxNav();},schedule:()=>scheduleUI};'+(skin==='zoom'?'':'const ready=Promise.resolve();'));}
+   if(file==='entry.mjs'){data=data.toString();const needle='const ready = start();';assert(data.includes(needle));data=data.replace(needle,'globalThis.fixture={'+(skin==='classic'?'showList,':'')+'state,setupOutboxNav,outboxDrafts,resumeOutboxDraft,keepDraft,openDM,openThread,openReminder,loadOverview,topicSelections,topicFresh,syncComposer,renderPending,push:()=>{for(const fn of contentSubscribers)fn();},setup:()=>{state.scheduleReady=true;syncScheduleControls();setupOutboxNav();},schedule:()=>scheduleUI};'+'const ready=Promise.resolve();');}
    res.setHeader('Content-Type',file.endsWith('.css')?'text/css':'text/javascript');res.end(data);
   }catch(e){res.writeHead(404).end(String(e));}
  });let browser;
  try{await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM,args:['--disable-gpu']});
-  for(const skin of process.env.AGENTNET_OUTBOX_SKIN?[process.env.AGENTNET_OUTBOX_SKIN]:['classic','holonet','zoom'])for(const width of process.env.AGENTNET_OUTBOX_WIDTH?[Number(process.env.AGENTNET_OUTBOX_WIDTH)]:[1280,1024,390])await t.test(skin+' '+width,async()=>{
+  for(const skin of process.env.AGENTNET_OUTBOX_SKIN?[process.env.AGENTNET_OUTBOX_SKIN]:['classic'])for(const width of process.env.AGENTNET_OUTBOX_WIDTH?[Number(process.env.AGENTNET_OUTBOX_WIDTH)]:[1280,1024,390])await t.test(skin+' '+width,async()=>{
    const context=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce'}),page=await context.newPage(),errors=[],consoleMessages=[];page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.stack));page.on('console',m=>{if(['warning','error'].includes(m.type()))consoleMessages.push({type:m.type(),text:m.text(),location:m.location()});});
    try{await page.goto(origin);await page.evaluate(async skin=>{
     const shadow=document.querySelector('#skin').attachShadow({mode:'open'}),sheet=new CSSStyleSheet();sheet.replaceSync(await(await fetch('/'+skin+'/style.css')).text());shadow.adoptedStyleSheets=[sheet];const app=document.createElement('div');app.className='skin-root';shadow.append(app);window.app=app;
@@ -81,7 +81,7 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
    },skin);
    const open=async()=>{if(skin==='classic'&&width===390)await page.evaluate(()=>fixture.showList());await page.locator('#nav-outbox').click();await page.getByRole('dialog',{name:'Outbox',exact:true}).waitFor();};
    await open();const dialog=page.getByRole('dialog',{name:'Outbox',exact:true});
-   if(skin!=='zoom')assert.deepEqual(await page.evaluate(()=>{const button=app.querySelector('.topics-actions > .an-hit');return button?{border:getComputedStyle(button).borderTopStyle,height:getComputedStyle(button).minHeight}:null;}),{border:'solid',height:'44px'},'actual Schedule control uses the skin button treatment and target size');
+   assert.deepEqual(await page.evaluate(()=>{const button=app.querySelector('.topics-actions > .an-hit');return button?{border:getComputedStyle(button).borderTopStyle,height:getComputedStyle(button).minHeight}:null;}),{border:'solid',height:'44px'},'actual Schedule control uses the skin button treatment and target size');
    if(width===390){
     const nav=await page.locator('#nav-outbox').evaluate(outbox=>{
      const root=outbox.closest('.command-nav,.nav-rail'),activity=root.querySelector('#review-btn'),wrap=activity.closest('.review-wrap');
@@ -163,25 +163,10 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
    // Both own-sent and incoming reminders land on the exact stored ID/topic,
    // without inventing a direction absent from ReminderView.
    for(const [index,topic,body]of [[18,'','Own sent reminder original'],[19,'e'.repeat(32),'Incoming reminder original']]){
-    await dialog.getByRole('button',{name:'View reminder: Personal reminder '+index,exact:true}).click();await dialog.getByRole('button',{name:'Open message',exact:true}).click();await dialog.waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>fixture.topicSelections[f.conv]),topic);const exact=page.locator(skin==='zoom'?'article[data-mid="'+(index+1).toString(16).padStart(32,'0')+'"]':'#m-'+(index+1).toString(16).padStart(32,'0'));await exact.waitFor({state:'visible'});assert((await exact.innerText()).includes(body),'exact '+skin+' original text is visible');assert.equal(await page.getByRole('button',{name:'Retry message',exact:true}).count(),0);assert.equal(await page.locator('#body').inputValue(),'Exact named-topic draft');assert(await page.evaluate(()=>fixture.state.files[0]?.file===f.dmFile));await open();await dialog.getByRole('button',{name:'Reminders',exact:true}).click();
+    await dialog.getByRole('button',{name:'View reminder: Personal reminder '+index,exact:true}).click();await dialog.getByRole('button',{name:'Open message',exact:true}).click();await dialog.waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>fixture.topicSelections[f.conv]),topic);const exact=page.locator('#m-'+(index+1).toString(16).padStart(32,'0'));await exact.waitFor({state:'visible'});assert((await exact.innerText()).includes(body),'exact '+skin+' original text is visible');assert.equal(await page.getByRole('button',{name:'Retry message',exact:true}).count(),0);assert.equal(await page.locator('#body').inputValue(),'Exact named-topic draft');assert(await page.evaluate(()=>fixture.state.files[0]?.file===f.dmFile));await open();await dialog.getByRole('button',{name:'Reminders',exact:true}).click();
    }
    // Dedicated view closes with native Escape and returns focus to its nav opener.
    await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert(await page.locator('#nav-outbox').evaluate(b=>b.getRootNode().activeElement===b));
-   if(skin==='holonet'&&width===390){
-    // Match the real backend's ordinary active-assistant DM at keyboard height.
-    await page.evaluate(async()=>{
-     const me=f.overview.me,record={...f.agent,host:me.address,host_key:me.fingerprint};fixture.state.dmNames[record.host]=[record];
-     f.dm.agents=[{pid:'7'.repeat(32),agent_id:record.id,host_here:true,host:{address:record.host,fingerprint:record.host_key,label:'Atlas',state:'self'},state:'active',tasks_from:[],shared:[],can_ask:true}];
-     f.dm.topics[0].state='done';fixture.topicSelections[f.conv]=f.topic;await fixture.openDM(f.conv,structuredClone(f.dm),true,true);fixture.state.files=[];fixture.renderPending();app.querySelector('#body').value='Keyboard draft';fixture.syncComposer();app.querySelector('#body').focus();
-    });await page.setViewportSize({width:390,height:480});await page.waitForFunction(()=>Math.abs(app.getBoundingClientRect().height-innerHeight)<2);
-    const keyboard=await page.evaluate(()=>{
-     const nav=app.querySelector('.command-nav'),outbox=app.querySelector('#nav-outbox'),activity=app.querySelector('#review-btn'),rect=n=>{const r=n.getBoundingClientRect();return{id:n.id,x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height};};
-     return{siblings:outbox.parentElement===nav&&activity.closest('.review-wrap').parentElement===nav&&outbox.nextElementSibling===activity.closest('.review-wrap'),targets:[...nav.querySelectorAll('button')].map(rect),timeline:app.querySelector('#timeline').clientHeight,send:rect(app.querySelector('#send')),font:parseFloat(getComputedStyle(app.querySelector('#body')).fontSize),active:fixture.state.dmData.agents.some(a=>a.state==='active'),overflow:document.documentElement.scrollWidth>innerWidth};
-    });assert(keyboard.active);assert(keyboard.siblings,'Outbox and Activity wrapper are sibling nav items');assert.equal(keyboard.targets.length,6);for(const r of keyboard.targets)assert(r.width>=44&&r.height>=44,'44px nav target '+JSON.stringify(r));
-    for(let i=0;i<keyboard.targets.length;i++)for(let j=i+1;j<keyboard.targets.length;j++){const a=keyboard.targets[i],b=keyboard.targets[j];assert(Math.min(a.right,b.right)-Math.max(a.x,b.x)<=.5||Math.min(a.bottom,b.bottom)-Math.max(a.y,b.y)<=.5,'navigation targets overlap');}
-    assert(keyboard.timeline>=50,'keyboard leaves at least50px of messages: '+JSON.stringify(keyboard));assert(keyboard.send.height>=44&&keyboard.send.bottom<=480+1);assert(keyboard.font>=14);assert(!keyboard.overflow);console.log('HOLONET_KEYBOARD '+JSON.stringify(keyboard));
-    if(process.env.AGENTNET_OUTBOX_SHOTS)await page.screenshot({path:path.join(process.env.AGENTNET_OUTBOX_SHOTS,'holonet-keyboard-390x480.png')});
-   }
    await page.evaluate(()=>stopOutbox());assert.equal(await page.locator('dialog.an-outbox-view').count(),0);assert.deepEqual(errors,[]);console.log('OUTBOX_CONSOLE '+JSON.stringify({skin,width,messages:consoleMessages}));console.log(JSON.stringify({skin,width,compact20:true,history200Deferred:true,CAS1:true,exactPiAndNamedDraftFiles:true,reminders20:true,incomingAndOwnSentReminder:true,friendlyPeople:true,dueBadge:'3→2→1→none',noSend:true,nativeFocusCleanup:true}));
    }catch(e){console.error('OUTBOX_FAILURE',skin,width,await page.evaluate(()=>({errors:window.f?.calls.slice(-12),html:window.app?.innerHTML.slice(-5000)})));throw e;}finally{await context.close();}
   });

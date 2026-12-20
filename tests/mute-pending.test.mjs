@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {createRequire} from 'node:module';
 import {browserEnvironment} from '../scripts/browser.mjs';
 const env=browserEnvironment(),require=createRequire(import.meta.url),{chromium}=require(env.AGENTNET_PLAYWRIGHT);
-for(const skin of ['classic','holonet','zoom'])test(skin+' immediately projects mute, retaining truthful confirmation and recovery',async()=>{
+for(const skin of ['classic'])test(skin+' immediately projects mute, retaining truthful confirmation and recovery',async()=>{
  const source=fs.readFileSync(process.env.AGENTNET_MUTE_BASELINE?'/tmp/agentnet-'+skin+'-mute-before.mjs':new URL('../skins/'+skin+'/src/entry.mjs',import.meta.url),'utf8');
  const a=source.indexOf('const muteIntents'),start=a>=0?a:source.indexOf('async function notifyAct('),end=source.indexOf('// notifyDialog',start),b=source.indexOf('function dmNotifyChips('),c=source.indexOf('// reportSeen',b);assert(start>=0&&end>start&&b>=0&&c>b);
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});

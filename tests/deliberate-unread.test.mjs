@@ -7,15 +7,15 @@ test('standalone personal unread uses atomic snapshots and explicit fresh visits
  const server=http.createServer((req,res)=>{
   const u=new URL(req.url,'http://fixture');
   if(u.pathname==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Unread contract fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><style>body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');return;}
-  const m=/^\/(classic|holonet|zoom)\/([^/]+)$/.exec(u.pathname);if(!m){res.writeHead(404).end();return;}
+  const m=/^\/(classic)\/([^/]+)$/.exec(u.pathname);if(!m){res.writeHead(404).end();return;}
   try{
    let data=m[2]==='manifest.mjs'?'export default '+fs.readFileSync(path.join(collection,'skins',m[1],'skin.json'),'utf8')+';':fs.readFileSync(path.join(collection,'skins',m[1],'src',m[2]));
    if(m[2]==='entry.mjs'){
-    const needle=m[1]==='zoom'?'\nstart();':'const ready = start();';assert(data.toString().includes(needle));
+    const needle='const ready = start();';assert(data.toString().includes(needle));
     // Expose the actual closure's predicates/cached readiness only for failure metadata.
-    const probe='readProbe:()=>{const read=state.readVisit,view=state.dm?state.dmData:state.data,kind=state.dm?"dm":"thread";return {scroller:'+(m[1]==='holonet'?"$('timeline')":'messageScrollRoot()')+',reserveTop:'+(m[1]==='holonet'?'0':'messageTopReserve()')+',flags:{alive,visitPresent:!!read,hostCurrent:!!read&&read.host===currentHost,kindCurrent:read?.kind===kind,idCurrent:!!view&&read?.id===view.id,fresh:!!view&&read?.fresh===view,entering:read?.entering,loading:read?.loading,globalLoading:loading,nativeVisible,visible:document.visibilityState,focused:document.hasFocus(),messageOpening:!!state.messageOpening,dialogOpen:!!root.querySelector(\'dialog[open], [role="dialog"][aria-modal="true"]\'),shown:'+(m[1]==='holonet'?"root.classList.contains('show-conv')||!narrowView.matches":'currentReadViewShown()')+',reviewClosed:'+(m[1]==='holonet'?"$('review').hidden":'!state.reviewOpen')+',allowed:!!read&&!!view&&readAllowed(read,view,kind),ready:'+(m[1]==='holonet'?'true':'viewReadyForRead()')+',watcherPresent:'+(m[1]==='holonet'?'!!read?.watcher':'!!visibleRead')+(m[1]==='zoom'?',headerReady:zoomHeaderReady,headerReserve:zoomHeaderReserve,navigating:Zoom.navigating!==null,level:Zoom.level,queryActive:!!Zoom.query.trim()':'')+'}}}';
-    const names='state,messageMenu,beginDM,beginThread,openDM,openThread,loadDM,loadThread,markDMRead,markPersonalRead,markPersonalUnread,canMarkPersonal,attentionRows,topicSelections,topicFresh,selectReadTopic,leaveReadVisit,restoreAfterReload,showList,openLinkTarget,openMessage,readReloadKey:()=>reloadKey,isLoading:()=>loading,'+probe+(m[1]==='zoom'?',Zoom':'');
-    data=data.toString().replace(needle,'globalThis.fixture={'+names+'};'+(m[1]==='zoom'?'':'const ready=Promise.resolve();'));
+    const probe='readProbe:()=>{const read=state.readVisit,view=state.dm?state.dmData:state.data,kind=state.dm?"dm":"thread";return {scroller:messageScrollRoot(),reserveTop:messageTopReserve(),flags:{alive,visitPresent:!!read,hostCurrent:!!read&&read.host===currentHost,kindCurrent:read?.kind===kind,idCurrent:!!view&&read?.id===view.id,fresh:!!view&&read?.fresh===view,entering:read?.entering,loading:read?.loading,globalLoading:loading,nativeVisible,visible:document.visibilityState,focused:document.hasFocus(),messageOpening:!!state.messageOpening,dialogOpen:!!root.querySelector(\'dialog[open], [role="dialog"][aria-modal="true"]\'),shown:currentReadViewShown(),reviewClosed:!state.reviewOpen,allowed:!!read&&!!view&&readAllowed(read,view,kind),ready:viewReadyForRead(),watcherPresent:!!visibleRead}}}';
+    const names='state,messageMenu,beginDM,beginThread,openDM,openThread,loadDM,loadThread,markDMRead,markPersonalRead,markPersonalUnread,canMarkPersonal,attentionRows,topicSelections,topicFresh,selectReadTopic,leaveReadVisit,restoreAfterReload,showList,openLinkTarget,openMessage,readReloadKey:()=>reloadKey,isLoading:()=>loading,'+probe;
+    data=data.toString().replace(needle,'globalThis.fixture={'+names+'};'+'const ready=Promise.resolve();');
    }
    res.setHeader('Content-Type',m[2].endsWith('.css')?'text/css':'text/javascript');res.end(data);
   }catch(e){res.writeHead(404).end(e.message);}
@@ -24,7 +24,7 @@ test('standalone personal unread uses atomic snapshots and explicit fresh visits
  try{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM});
-  for(const skin of (process.env.AGENTNET_TEST_SKINS||'classic,holonet,zoom').split(','))for(const width of (process.env.AGENTNET_TEST_WIDTHS||'1280,390').split(',').map(Number))await t.test(skin+' '+width,async()=>{
+  for(const skin of (process.env.AGENTNET_TEST_SKINS||'classic').split(','))for(const width of (process.env.AGENTNET_TEST_WIDTHS||'1280,390').split(',').map(Number))await t.test(skin+' '+width,async()=>{
    const context=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce'}),page=await context.newPage(),errors=[];let stage='mount',input=null,expectedRead=null,passed=false;
    page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
    const settle=()=>page.waitForFunction(()=>!fixture.isLoading()&&!(fixture.state.readVisit?.pending.size));
@@ -81,24 +81,14 @@ test('standalone personal unread uses atomic snapshots and explicit fresh visits
      const module=await import('/'+skin+'/entry.mjs');await module.mount(root,host);window.stopSkin=()=>module.unmount(root);
      for(const child of root.children)child.hidden=true;
      const probe=document.createElement('section');probe.id='unread-probe';probe.style.cssText='position:fixed;top:180px;right:20px;z-index:80;width:min(300px,calc(100vw - 40px));text-align:right';
-     if(skin==='zoom'){
-      // Preserve the production root/workspace/stack flex allocation and real zoom-space.
-      const workspace=root.querySelector('.workspace'),stack=workspace.querySelector('.view-stack'),zoom=root.querySelector('#zoom');
-      workspace.hidden=false;
-      for(const child of workspace.children)child.hidden=child!==stack;
-      for(const child of stack.children)child.hidden=child!==zoom;
-      zoom.hidden=false;root.querySelector('#dialog').hidden=false;root.append(probe);root.style.visibility='visible';
-      // The legacy composer/timeline remain inside the original hidden draft-state.
-     }else{
       const area=document.createElement('section');area.style.cssText='height:100%;overflow:auto';root.append(area);
       for(const id of ['composer','timeline','dialog']){const n=root.querySelector('#'+id);n.hidden=false;area.append(n);}
       area.prepend(probe);root.style.cssText='display:block;height:100%;visibility:visible';
-     }
      f.hold=()=>{const d=deferred();f.gates.push(d);f.held.push(d);return f.held.length-1;};
      f.mark=(i,rev,writer=fp,kind='dm')=>{const m=(kind==='dm'?f.dm:f.thread).messages.find(m=>m.id===id(i));m.unread=true;m.attention={rev,writer};};
      f.reads=()=>f.posts.filter(x=>x.p==='/api/act'&&x.body.do==='read');f.clears=()=>f.reads().filter(x=>x.body.attention);
      f.reset=()=>{
-      fixture.leaveReadVisit();Object.assign(fixture.state,{overview,dm:null,dmData:null,thread:null,data:null,draftKey:null,messageOpening:null,files:[]});f.dm=structuredClone(f.original);f.thread={id:id(301),peer:peer.address,key:{pinned:other,pending:false},messages:[row(301,{dir:'out',from:me.address,from_key:fp})]};f.posts=[];f.gets=0;f.gates=[];f.held=[];f.readGate=null;fixture.topicSelections[conv]='';fixture.topicFresh[conv]=false;root.classList.add('show-conv');f.overview.dms=[];if(skin==='zoom')Object.assign(fixture.Zoom,{level:2,dm:conv,person:peer.person,query:'',navigating:null});fixture.beginDM(conv,false);
+      fixture.leaveReadVisit();Object.assign(fixture.state,{overview,dm:null,dmData:null,thread:null,data:null,draftKey:null,messageOpening:null,files:[]});f.dm=structuredClone(f.original);f.thread={id:id(301),peer:peer.address,key:{pinned:other,pending:false},messages:[row(301,{dir:'out',from:me.address,from_key:fp})]};f.posts=[];f.gets=0;f.gates=[];f.held=[];f.readGate=null;fixture.topicSelections[conv]='';fixture.topicFresh[conv]=false;root.classList.add('show-conv');f.overview.dms=[];fixture.beginDM(conv,false);
      };
      f.menu=(m,conv=f.conv)=>{const bubble=document.createElement('div');bubble.className='bubble';bubble.textContent=m.body||'File-only message';const menu=fixture.messageMenu(m,conv,bubble);probe.replaceChildren(bubble,...(menu?[menu]:[]));};
      f.reset();
@@ -146,21 +136,16 @@ test('standalone personal unread uses atomic snapshots and explicit fresh visits
     await page.evaluate(async()=>{f.mark(200,12);await fixture.openLinkTarget(f.conv,'topic',{topic:f.topic});});await settle();assert.equal(await page.evaluate(()=>f.clears().length),1,'same linked destination cannot rearm');
     stage='notification selects its named topic';input=null;expectedRead=null;
     await page.evaluate(async()=>{f.reset();f.mark(1,13);f.mark(200,13,f.other);f.overview.dms=[{id:f.conv,peer:f.original.peer,kind:'dm',unread:2}];fixture.leaveReadVisit();await fixture.openMessage({conv:f.conv,id:f.id(200)});});await settle();await waitRead([200],13,'22222222-22222222-22222222-22222222',1);assert.deepEqual(await page.evaluate(()=>f.clears().flatMap(p=>Object.keys(p.body.attention))),['c8'.padStart(32,'0')],'notification clears only its selected topic');
-    if(skin==='zoom'){stage='Zoom detail selection stays same visit';await page.evaluate(async()=>{f.mark(200,14);await fixture.loadDM(false);f.detailVisit=fixture.state.readVisit;await fixture.Zoom.go(3,{msg:f.id(200)});await fixture.Zoom.go(2,{});});await settle();assert.equal(await page.evaluate(()=>fixture.state.readVisit===f.detailVisit&&f.clears().length===1),true);}
     stage='delayed ACK equal revision other writer';input=null;expectedRead=null;
     await page.evaluate(()=>{f.reset();f.mark(1,4);fixture.leaveReadVisit();f.readGate={};f.readGate.promise=new Promise(r=>f.releaseRead=r);f.delayedOpen=fixture.openDM(f.conv);});await waitRead([1],4,'11111111-11111111-11111111-11111111',1);
     await page.evaluate(async()=>{f.mark(1,4,f.other);await fixture.loadDM(false);f.releaseRead();await f.delayedOpen;});await settle();assert.equal(await page.evaluate(()=>f.dm.messages[0].unread),true);assert.equal(await page.evaluate(()=>f.clears().length),1,'stale full generation cannot clear replacement');
     stage='sent clear remembers plain ID';input=null;expectedRead=null;
     await page.evaluate(async()=>{await f.reset();f.mark(301,10,f.fp,'thread');fixture.leaveReadVisit();await fixture.openThread(f.id(301));});await settle();
-    if(skin==='zoom')assert.deepEqual(await page.evaluate(()=>{
-     const scroller=fixture.readProbe().scroller,canonical=new Set(fixture.attentionRows(fixture.state.data,'thread').map(m=>m.id));
-     return {rowFound:!!scroller.querySelector('#m-'+f.id(301)),selectedIDs:[...scroller.querySelectorAll('[id^="m-"], [data-mid]')].map(n=>n.dataset.mid||n.id.slice(2)).filter(id=>canonical.has(id))};
-    }),{rowFound:true,selectedIDs:['12d'.padStart(32,'0')]},'normal device row carries the identity selected by the actual canonical watcher');
     await waitRead([301],10,'11111111-11111111-11111111-11111111',1);const sentReads=await page.evaluate(()=>f.reads().filter(p=>p.body.ids.includes(f.id(301))).length);assert.equal(sentReads,1);
     await page.evaluate(async()=>{await fixture.loadThread(false);await fixture.loadThread(false);});await settle();assert.equal(await page.evaluate(()=>f.reads().filter(p=>p.body.ids.includes(f.id(301))).length),1,'sent tombstone does not trigger a duplicate plain-ID read');
     assert.deepEqual(errors,[]);assert.equal(await page.title(),'Unread contract fixture');assert.equal(page.url(),origin+'/');
     if(process.env.AGENTNET_STEERING_EVIDENCE){fs.mkdirSync(process.env.AGENTNET_STEERING_EVIDENCE,{recursive:true});await page.evaluate(()=>f.menu(fixture.state.data.messages[0],''));await page.locator('#unread-probe summary').click();await page.screenshot({path:path.join(process.env.AGENTNET_STEERING_EVIDENCE,'unread-'+skin+'-'+width+'.png')});}
-    console.log(JSON.stringify({skin,width,atomic132:true,single:true,scope:true,sentFilesAgentExcerpt:true,readOnly:true,ordinaryVisitorRead:true,currentVisit:true,restored:true,bootstrap:true,validatedLink:true,notificationTopic:true,zoomSameVisit:skin==='zoom',firstFresh:true,superseded:true,failedRetry:true,pendingTopicSameGET:true,Main:true,fullGenerationDelayed:true,sentPlainDedup:true}));
+    console.log(JSON.stringify({skin,width,atomic132:true,single:true,scope:true,sentFilesAgentExcerpt:true,readOnly:true,ordinaryVisitorRead:true,currentVisit:true,restored:true,bootstrap:true,validatedLink:true,notificationTopic:true,firstFresh:true,superseded:true,failedRetry:true,pendingTopicSameGET:true,Main:true,fullGenerationDelayed:true,sentPlainDedup:true}));
     passed=true;
    }finally{if(!passed)await captureFailure().catch(error=>console.log('UNREAD_CAPTURE_ERROR '+error.name));t.diagnostic(skin+' '+width+' last stage: '+stage);await page.evaluate(()=>window.stopSkin?.()).catch(()=>{});await context.close();}
   });

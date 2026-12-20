@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {createRequire} from 'node:module';
 import {browserEnvironment} from '../scripts/browser.mjs';
 const env=browserEnvironment(),{chromium}=createRequire(import.meta.url)(env.AGENTNET_PLAYWRIGHT);
-for(const skin of ['classic','holonet','zoom'])test(skin+' built reply intents retain exact submissions through delayed transport',async()=>{
+for(const skin of ['classic'])test(skin+' built reply intents retain exact submissions through delayed transport',async()=>{
  const source=fs.readFileSync(new URL('../dist/'+skin+'/entry.mjs',import.meta.url),'utf8');
  const between=(a,b)=>{const start=source.indexOf(a),end=source.indexOf(b,start);assert(start>=0&&end>start);return source.slice(start,end)};
  const helper=between('const answerIntents =','// openMessage lands'),decide=between('function decide(a, m, t) {','  if (a === "do_it")')+'}',dialog=between('function dialog({','\nfunction newConversationDialog(');

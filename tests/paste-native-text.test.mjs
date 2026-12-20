@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 // paste event with no text and no file; the native clipboard text wins over
 // its picture, a screenshot (no text) still attaches, and browser text keeps
 // the earlier order without reading native text.
-for (const skin of ["classic", "holonet", "zoom"]) {
+for (const skin of ["classic"]) {
   test(`${skin} pastes native clipboard text before reading a picture`, async () => {
     const { pastePictures } = await import(`../skins/${skin}/src/pictures.mjs`);
     const ev = (t = "") => ({ clipboardData: { files: [], getData: () => t }, prevented: false, preventDefault() { this.prevented = true; } });

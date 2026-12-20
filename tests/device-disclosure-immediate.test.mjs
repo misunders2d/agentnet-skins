@@ -6,7 +6,7 @@ import {browserEnvironment} from '../scripts/browser.mjs';
 const env=browserEnvironment(),require=createRequire(import.meta.url),{chromium}=require(env.AGENTNET_PLAYWRIGHT);
 test('person devices open and close before animation callbacks, leaving exact controls usable',async()=>{
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
- try{for(const skin of ['classic','holonet','zoom'])for(const width of [390,1440]){
+ try{for(const skin of ['classic'])for(const width of [390,1440]){
   const source=fs.readFileSync(new URL('../skins/'+skin+'/src/entry.mjs',import.meta.url),'utf8');
   const dom=source.slice(source.indexOf('const present ='),source.indexOf('// Every operation keeps'));
   const start=source.indexOf('function deviceDisclosure('),end=source.indexOf('\nfunction ',start+1);

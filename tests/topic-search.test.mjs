@@ -11,7 +11,7 @@ test('standalone topic search crosses statuses in its existing scope',{skip:!pro
  const server=http.createServer((req,res)=>{
   const u=new URL(req.url,'http://fixture');
   if(u.pathname==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Topic search fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><style>body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');return;}
-  const match=/^\/(classic|holonet|zoom)\/(topics\.mjs|person-topics\.mjs|link-text\.mjs|choices\.mjs|style\.css)$/.exec(u.pathname);
+  const match=/^\/(classic)\/(topics\.mjs|person-topics\.mjs|link-text\.mjs|choices\.mjs|style\.css)$/.exec(u.pathname);
   if(!match){res.writeHead(404).end();return;}
   res.setHeader('Content-Type',match[2].endsWith('.css')?'text/css':'text/javascript');res.end(fs.readFileSync(path.join(collection,'skins',match[1],'src',match[2])));
  });
@@ -19,7 +19,7 @@ test('standalone topic search crosses statuses in its existing scope',{skip:!pro
  try{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM});
-  for(const skin of (process.env.AGENTNET_TEST_SKINS||'classic,holonet,zoom').split(','))for(const width of (process.env.AGENTNET_TEST_WIDTHS||'1280,390').split(',').map(Number))await t.test(skin+' '+width,async()=>{
+  for(const skin of (process.env.AGENTNET_TEST_SKINS||'classic').split(','))for(const width of (process.env.AGENTNET_TEST_WIDTHS||'1280,390').split(',').map(Number))await t.test(skin+' '+width,async()=>{
    const context=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce'}),page=await context.newPage(),errors=[];let stage='mount';
    page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
    try{
@@ -58,14 +58,12 @@ test('standalone topic search crosses statuses in its existing scope',{skip:!pro
     stage='stale query response';await search.fill('Old');await page.waitForFunction(()=>fixture.held.length===1);await search.fill('Needle');await page.evaluate(async()=>{fixture.held.shift()();await new Promise(requestAnimationFrame);});await loaded();assert.equal(await rows.count(),50);assert.equal(await dialog.getByRole('button',{name:/Stale old response/}).count(),0);
     stage='selection and focus';await rows.getByRole('button',{name:'Needle 02 · done',exact:true}).click();await page.waitForFunction(()=>fixture.chosen.length===1);assert.equal(await dialog.count(),0);assert.deepEqual(await page.evaluate(()=>fixture.chosen),[{id:'2'.padStart(32,'0')}]);assert.equal(await page.evaluate(()=>{const r=document.querySelector('#skin').shadowRoot;return r.querySelector('.topics-bar').contains(r.activeElement);}),true);
     stage='DM group and direct scope';for(const scope of [{conv:'c'.repeat(64)},{conv:'d'.repeat(64)},{peer:'briar/agent-host'}]){await page.evaluate(scope=>fixture.mount(scope),scope);await open();await search.fill('Needle');await loaded();assert.equal(await rows.count(),50);assert.equal(await page.evaluate(()=>new URL(fixture.calls.at(-1),'http://host').searchParams.has('state')),false);await dialog.getByRole('button',{name:'Close',exact:true}).click();}
-    if(skin!=='holonet'){
      stage='flat person all statuses';await page.evaluate(()=>{
       const a='a'.repeat(64),b='b'.repeat(64),roots=[{id:a,created:'2026-01-01',count:1,peer:{person:'briar'}},{id:b,created:'2026-01-02',count:3,peer:{person:'briar'}}];fixture.views={[a]:{id:a,messages:[{body:'Main'}],topics:fixture.topics.slice(0,3)},[b]:{id:b,messages:[{body:'Needle root',unread:true}],main_topic:{state:'archived'},topics:[]}};fixture.mount({conv:a},{roots,main:a,view:fixture.views[a]});
      });await open();await search.fill('Needle');await loaded();assert.equal(await rows.count(),4);for(const state of ['active','done','archived'])assert(await rows.getByRole('button',{name:new RegExp(' · '+state+'$')}).count()>0);await dialog.getByRole('button',{name:'Done',exact:true}).click();await loaded();assert.equal(await rows.count(),4);await search.fill('');await loaded();assert.equal(await rows.count(),1);assert.equal(await rows.getByRole('button',{name:/ · done$/}).count(),1);await search.fill('Needle');await loaded();await rows.getByRole('button',{name:'Needle 03 · archived',exact:true}).click();assert.deepEqual(await page.evaluate(()=>fixture.chosen.at(-1)),{conv:'a'.repeat(64),topic:'3'.padStart(32,'0')});
-    }
     stage='close pending and cleanup';await page.evaluate(()=>fixture.mount({conv:'c'.repeat(64)}));await open();await search.fill('Old');await page.waitForFunction(()=>fixture.held.length===1);await search.press('Escape');assert.equal(await dialog.count(),0);await page.evaluate(async()=>{fixture.held.shift()();await new Promise(requestAnimationFrame);});assert.equal(await dialog.count(),0);assert.equal(await page.evaluate(()=>fixture.root.querySelector('.conv-head').inert||fixture.root.querySelector('.topics-bar').inert),false);
     await open();await search.fill('Needle');await loaded();
-    assert.deepEqual(errors,[]);console.log(JSON.stringify({skin,width,allState:true,pagination:true,categoryWhileSearching:true,clearWhitespace:true,stale:true,scope:true,flatPerson:skin!=='holonet',selectionFocus:true,closePending:true}));
+    assert.deepEqual(errors,[]);console.log(JSON.stringify({skin,width,allState:true,pagination:true,categoryWhileSearching:true,clearWhitespace:true,stale:true,scope:true,flatPerson:true,selectionFocus:true,closePending:true}));
    }finally{t.diagnostic(skin+' '+width+' last stage: '+stage);if(process.env.AGENTNET_STEERING_EVIDENCE){fs.mkdirSync(process.env.AGENTNET_STEERING_EVIDENCE,{recursive:true});await page.screenshot({path:path.join(process.env.AGENTNET_STEERING_EVIDENCE,'topics-'+skin+'-'+width+'.png')});}await page.evaluate(()=>fixture.controls?.stop()).catch(()=>{});await context.close();}
   });
  }finally{await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}

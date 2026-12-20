@@ -12,17 +12,17 @@ test('standalone image chips stay compact and open exact original files', {skip:
  const {chromium}=require(process.env.AGENTNET_PLAYWRIGHT||'playwright');
  const server=http.createServer((req,res)=>{
   if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="skin"></div>');return;}
-  const m=/^\/(classic|holonet|zoom)\/([^/?]+)$/.exec(req.url);
+  const m=/^\/(classic)\/([^/?]+)$/.exec(req.url);
   if(!m){res.writeHead(404).end();return;}
   try{const [,skin,file]=m;let data=file==='manifest.mjs'?'export default '+fs.readFileSync(path.join(root,'skins',skin,'skin.json'),'utf8'):fs.readFileSync(path.join(root,'skins',skin,'src',file));
-   if(file==='entry.mjs'){data=data.toString();const needle=skin==='zoom'?'\nstart();':'const ready = start();';assert(data.includes(needle));data=data.replace(needle,'globalThis.fixture={state,fileChips,releaseOpened};'+(skin==='zoom'?'':'const ready=Promise.resolve();'));}
+   if(file==='entry.mjs'){data=data.toString();const needle='const ready = start();';assert(data.includes(needle));data=data.replace(needle,'globalThis.fixture={state,fileChips,releaseOpened};'+'const ready=Promise.resolve();');}
    res.setHeader('Content-Type',file.endsWith('.css')?'text/css':'text/javascript');res.end(data);
   }catch(e){res.writeHead(404).end(String(e));}
  });let browser;
  try{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM,args:['--disable-gpu']});
-  for(const skin of (process.env.AGENTNET_IMAGE_SKIN?[process.env.AGENTNET_IMAGE_SKIN]:['classic','holonet','zoom']))for(const width of (process.env.AGENTNET_IMAGE_WIDTH?[Number(process.env.AGENTNET_IMAGE_WIDTH)]:[1280,390]))await t.test(skin+' '+width,async()=>{
+  for(const skin of (process.env.AGENTNET_IMAGE_SKIN?[process.env.AGENTNET_IMAGE_SKIN]:['classic']))for(const width of (process.env.AGENTNET_IMAGE_WIDTH?[Number(process.env.AGENTNET_IMAGE_WIDTH)]:[1280,390]))await t.test(skin+' '+width,async()=>{
    const context=await browser.newContext({viewport:{width,height:844},acceptDownloads:true}),page=await context.newPage(),errors=[];page.setDefaultTimeout(4000);
    page.on('pageerror',e=>errors.push(e.message));
    try{

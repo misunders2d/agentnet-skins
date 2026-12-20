@@ -9,13 +9,13 @@ const directory=process.env.AGENTNET_COLLECTION_CANDIDATE||path.resolve(import.m
 const server=http.createServer((req,res)=>{
  const u=new URL(req.url,'http://fixture');
  if(u.pathname==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Standalone steering fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#skin{height:100vh}</style><div id="skin"></div>');return;}
- const m=/^\/(classic|zoom|holonet)\/([^/]+)$/.exec(u.pathname);if(!m){res.writeHead(404).end();return;}
+ const m=/^\/(classic)\/([^/]+)$/.exec(u.pathname);if(!m){res.writeHead(404).end();return;}
  try{
   const base=path.join(directory,'skins',m[1]);
   let data=m[2]==='manifest.mjs'?'export default '+fs.readFileSync(path.join(base,'skin.json'),'utf8')+';':fs.readFileSync(path.join(base,'src',m[2]));
   if(m[2]==='entry.mjs'){
-   const needle=m[1]==='zoom'?'\nstart();':'const ready = start();';assert(data.toString().includes(needle));
-   data=data.toString().replace(needle,'globalThis.fixture={state,setDMAgent,setDMReply,syncComposer,renderDMBody,sendDM,send,sends,renderPending,topicSelections,topicFresh,keepDraft,restoreDraft,noteTyping,cancelReply:typeof cancelReply==="function"?cancelReply:null'+(m[1]==='zoom'?',dmWriteDialog,Zoom':'')+(m[1]==='holonet'?',captureState:()=>({alive,currentHost:currentHost===host,workspaceCurrent:wsNow()===host.workspace.id,draftPresent:!!state.draftKey,dmDraftCurrent:state.draftKey===`dm:${state.dm}`,sending:!!state.sending,dmPresent:!!state.dm,dmDataPresent:!!state.dmData,pendingOpen:!!state.pendingOpen})':'')+'};const ready=Promise.resolve();');
+   const needle='const ready = start();';assert(data.toString().includes(needle));
+   data=data.toString().replace(needle,'globalThis.fixture={state,setDMAgent,setDMReply,syncComposer,renderDMBody,sendDM,send,sends,renderPending,topicSelections,topicFresh,keepDraft,restoreDraft,noteTyping,cancelReply:typeof cancelReply==="function"?cancelReply:null'+'};const ready=Promise.resolve();');
   }
   if(m[2]==='composer-followup.mjs')data=data.toString().replace('const rows=new Map(),seen=new Set();','globalThis.candidateScans=(globalThis.candidateScans||0)+1;const rows=new Map(),seen=new Set();');
   res.setHeader('Content-Type',m[2].endsWith('.css')?'text/css':m[2].endsWith('.svg')?'image/svg+xml':m[2].endsWith('.png')?'image/png':'text/javascript');res.end(data);
@@ -32,14 +32,13 @@ const sourceFrames=stacks=>{
   frames.push({fn,kind,line:Number(m[3]),column:Number(m[4])});if(frames.length===5)return frames;
  }}catch{}return frames;
 };
-const stopObserver=async capture=>{try{await capture?.observer?.evaluate(o=>o.disconnect());await capture?.observer?.dispose();}catch{}if(capture)capture.observer=null;};
 
 test('standalone natural tagged corrections preserve exact attempts, files and drafts',{skip:!process.env.AGENTNET_CHROMIUM},async()=>{
  const {chromium}=require(process.env.AGENTNET_PLAYWRIGHT||'playwright');
  try{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
  browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM||'/usr/bin/chromium'});
- for(const skin of (process.env.AGENTNET_TEST_SKINS||'classic,zoom,holonet').split(','))for(const width of (process.env.AGENTNET_TEST_WIDTHS||'1280,390').split(',').map(Number)){
+ for(const skin of (process.env.AGENTNET_TEST_SKINS||'classic').split(','))for(const width of (process.env.AGENTNET_TEST_WIDTHS||'1280,390').split(',').map(Number)){
   const context=await browser.newContext({viewport:{width,height:844}}),page=await context.newPage(),errors=[];
   latest=page;activeCapture={skin,width,stage:'page and fixture setup',errors,consoleErrorClasses:[]};
   const localCapture=activeCapture;
@@ -82,7 +81,6 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
     area=document.createElement('section');area.id='source-fixture';root.append(area);area.append(root.querySelector('#composer'),root.querySelector('#timeline'));
    }
    Object.assign(fixture.state,{overview,dm:conv,dmData:structuredClone(dm),draftKey:'dm:'+conv,files:[],dmReply:null,answering:null,data:null,thread:null});
-   if(skin==='zoom'){Object.assign(fixture.Zoom,{level:2,dm:conv,person:peer.person});root.querySelector('#dialog').hidden=false;area.append(root.querySelector('#zoom'));root.querySelector('#zoom').hidden=false;root.querySelector('#composer').style.display='none';root.querySelector('#timeline').style.display='none';Object.assign(area.style,{height:'100vh',display:'flex',flexDirection:'column'});}
    root.querySelector('#composer').addEventListener('submit',fixture.send);root.querySelector('#body').addEventListener('input',fixture.noteTyping);if(fixture.cancelReply)root.querySelector('#replying-cancel').addEventListener('click',fixture.cancelReply);root.style.visibility='visible';fixture.setDMAgent(a);fixture.syncComposer();
    window.selectAgent=()=>fixture.setDMAgent(fixture.state.dmData.agents[0]);
    window.reset=(change={})=>{
@@ -93,23 +91,10 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
     Object.assign(fixture.state,{dm:conv,dmData:structuredClone(dm),draftKey:'dm:'+conv,files:[],dmReply:null,answering:null,typedFor:null});
     fixture.topicSelections[conv]='';fixture.topicFresh[conv]=false;window.calls=[];window.posts=[];window.stageFail=false;window.hold=false;window.failNext=false;window.note='Correction sent; native acceptance pending.';
     fixture.setDMAgent(fixture.state.dmData.agents[0]);fixture.syncComposer();fixture.renderPending();
-    if(skin==='zoom'){Object.assign(fixture.Zoom,{level:2,dm:conv,msg:null});fixture.dmWriteDialog(fixture.state.dmData);}
    };
   },skin);
-  if(skin==='holonet')try{activeCapture.observer=await page.evaluateHandle(()=>{
-   const trace={observed:false,changes:0,last8:[]};let observer;
-   const snapshot=()=>({observed:trace.observed,changes:trace.changes,last8:[...trace.last8]});
-   try{
-    const expected='Correction sent; native acceptance pending.',region=document.getElementById('skin')?.shadowRoot?.querySelector('#live');
-    const classify=t=>t===expected?'expected-note':typeof t==='string'&&(!t?'':t.startsWith('Not sent: ')||t.includes('Synthetic staging failure')||t.includes('Response uncertain')||t.includes('exact request'))?'failure':t===''?'empty':'other';
-    const add=node=>{if(node?.nodeType!==Node.TEXT_NODE)return;trace.changes++;trace.last8.push(classify(node.data));if(trace.last8.length>8)trace.last8.shift();};
-    if(region){observer=new MutationObserver(records=>{try{for(const record of records){if(record.type==='characterData')add(record.target);else for(const node of record.addedNodes)add(node);}}catch{}});observer.observe(region,{childList:true,characterData:true,subtree:true});trace.observed=true;}
-   }catch{}
-   return {snapshot,disconnect:()=>{try{observer?.disconnect();}catch{}}};
-  });}catch(e){activeCapture.observerSetupErrorClass=errorClass(e);}
-  const field=skin==='zoom'?page.locator('#write-body'):page.locator('#body');
-  if(skin==='zoom')await page.evaluate(()=>fixture.dmWriteDialog(fixture.state.dmData));
-  const submit=async()=>{if(skin==='zoom')await page.locator('#dialog-ok').click();else await page.locator('#composer').evaluate(f=>f.requestSubmit());};
+  const field=page.locator('#body');
+  const submit=async()=>{await page.locator('#composer').evaluate(f=>f.requestSubmit());};
   const reset=async()=>page.evaluate(()=>window.reset());
   const type=async text=>field.fill((await field.inputValue())+' '+text);
   activeCapture.stage='first followup POST and acceptance notice';
@@ -154,10 +139,9 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
    const r=dm.messages[0];r.exec.state=change.state||'answered';if(change.refused)r.continuation={id:r.lid,key:r.target.fingerprint,host:r.exec.host,attempt:r.exec.attempt,handled:{refused:change.refused}};
    dm.messages.push({id:'f'.repeat(64),kind:'answer',dir:'in',pid:dm.agents[0].pid,reply_to:r.id,body:'Which file should change?',at:'2026-10-14T10:05:00Z',actions:[],can:[]},{id:'1'.repeat(64),kind:'message',dir:'in',from:'briar/phone',body:'Person note',at:'2026-10-14T10:06:00Z',actions:[],can:[]});
    fixture.state.dmData=structuredClone(dm);fixture.setDMAgent(null);fixture.setDMReply(fixture.state.dmData.messages.find(m=>m.id===id));fixture.syncComposer();
-   if(skin==='zoom'){document.getElementById('skin').shadowRoot.querySelector('#dialog').close();fixture.dmWriteDialog(fixture.state.dmData);}
   },{change,id,skin});
   const chip=()=>page.locator('[aria-label="Remove addressed assistant"]:visible');
-  const replying=()=>page.evaluate(skin=>{const root=document.getElementById('skin').shadowRoot;return skin==='zoom'?[...root.querySelectorAll('#dialog .quote')].some(n=>n.textContent.startsWith('Replying to: Which file')):root.querySelector('#replying-label').textContent==='Replying to'&&!root.querySelector('#replying').hidden;},skin);
+  const replying=()=>page.evaluate(skin=>{const root=document.getElementById('skin').shadowRoot;return root.querySelector('#replying-label').textContent==='Replying to'&&!root.querySelector('#replying').hidden;},skin);
   for(const state of ['answered','needs_human','resolved','done']){
    await reset();await replyTo({state});
    assert.equal(await chip().count(),1,skin+' '+state+' shows the derived assistant');assert.equal(await replying(),true,skin+' '+state+' keeps the Reply');
@@ -178,14 +162,14 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
   // The Stop choice and a derived assistant both survive leaving and reopening the draft.
   for(const plain of [true,false]){
    await reset();await replyTo({});if(plain)await chip().first().click();
-   await page.evaluate(skin=>{fixture.keepDraft();Object.assign(fixture.state,{dmReply:null,dmAgent:null,dmPlainReply:false,dmReplyAgent:null});fixture.restoreDraft('dm:'+fixture.state.dm,fixture.state.dmData);if(skin==='zoom'){document.getElementById('skin').shadowRoot.querySelector('#dialog').close();fixture.dmWriteDialog(fixture.state.dmData);}},skin);
+   await page.evaluate(skin=>{fixture.keepDraft();Object.assign(fixture.state,{dmReply:null,dmAgent:null,dmPlainReply:false,dmReplyAgent:null});fixture.restoreDraft('dm:'+fixture.state.dm,fixture.state.dmData);},skin);
    assert.equal(await chip().count(),plain?0:1,skin+' restored, plain='+plain);
    await type('restored');
    if(plain)assert.equal((await ordinary('restored ×')).reply_to,'f'.repeat(64));
    else{await submit();await page.waitForFunction(()=>posts.some(p=>p.path==='/api/request/followup'));assert.equal(await page.evaluate(()=>posts.find(p=>p.path==='/api/request/followup').body.attempt),0);}
   }
   // Removing the Reply itself also removes the assistant that came only from it.
-  await reset();await replyTo({});await page.evaluate(skin=>{fixture.setDMReply(null);if(skin==='zoom'){document.getElementById('skin').shadowRoot.querySelector('#dialog').close();fixture.dmWriteDialog(fixture.state.dmData);}},skin);
+  await reset();await replyTo({});await page.evaluate(skin=>{fixture.setDMReply(null);},skin);
   assert.equal(await page.evaluate(()=>fixture.state.dmAgent),null);assert.equal(await chip().count(),0,'no stale derived assistant');
   await type('no longer a reply');const unbound=await ordinary('reply removed');assert.equal(unbound.reply_to,'','removed Reply sends no reply_to');
   await reset();await replyTo({},'1'.repeat(64));assert.equal(await chip().count(),0,'a reply to a person derives nothing');
@@ -200,10 +184,9 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
    await page.evaluate(fresh=>{const r=dm.messages[0];r.exec.state='answered';dm.messages.push({id:'f'.repeat(64),kind:'answer',dir:'in',pid:dm.agents[0].pid,reply_to:r.id,body:'Which file should change?',at:'2026-10-14T10:05:00Z',actions:[],can:[]});fixture.state.dmData=structuredClone(dm);fixture.setDMAgent(null);if(fresh)fixture.topicFresh[dm.id]=true;fixture.syncComposer();},fresh);
    await field.fill('Typed before Reply');
    await page.evaluate(()=>{const f=new File(['early bytes'],'early.txt');fixture.state.files=[{key:'early',name:f.name,size:f.size,file:f}];fixture.renderPending();});
-   if(skin!=='zoom')assert.equal(await page.evaluate(()=>fixture.state.typedFor?.to),'dm:'+'c'.repeat(64),'real input bound the draft to the chat');
+   assert.equal(await page.evaluate(()=>fixture.state.typedFor?.to),'dm:'+'c'.repeat(64),'real input bound the draft to the chat');
    const id='f'.repeat(64);
-   if(skin==='zoom'){await page.locator('#dialog').evaluate(d=>d.close());await page.evaluate(()=>fixture.renderDMBody(false));await page.locator('#m-'+id+' .mc-bubble').first().click();await page.waitForFunction(()=>!fixture.Zoom.navigating);await page.locator('.zoom-message').getByRole('button',{name:'Reply',exact:true}).click();await page.waitForFunction(()=>!fixture.Zoom.navigating&&document.getElementById('skin').shadowRoot.querySelector('#dialog').open);}
-   else{await page.evaluate(()=>fixture.renderDMBody(false));await page.locator('#m-'+id).getByRole('button',{name:'Reply',exact:true}).click();}
+   await page.evaluate(()=>fixture.renderDMBody(false));await page.locator('#m-'+id).getByRole('button',{name:'Reply',exact:true}).click();
    assert.equal(await field.inputValue(),'Typed before Reply');
   };
   const sendOnce=async()=>{
@@ -223,7 +206,7 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
   for(const gesture of ['×','Cancel']){
    await typedFirst(false);
    if(gesture==='×')await chip().first().click();
-   else await page.locator(skin==='zoom'?'[aria-label="Do not reply to that message"]':'#replying-cancel').click();
+   else await page.locator('#replying-cancel').click();
    assert.equal(await chip().count(),0,gesture);
    await sendOnce();await page.waitForFunction(()=>posts.some(p=>p.path==='/api/dm/send'));
    const plain=await page.evaluate(()=>posts.find(p=>p.path==='/api/dm/send').body);
@@ -253,7 +236,7 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
   await page.evaluate(()=>{const file=new File(['stage bytes'],'stage.txt');fixture.state.files=[{key:'stage',name:file.name,size:file.size,file}];fixture.renderPending();window.stageFail=true;});
   await submit();await page.waitForFunction(()=>document.getElementById('skin').shadowRoot.querySelector('#compose-error').textContent.includes('Synthetic staging failure'));
   assert.equal(await page.evaluate(()=>posts.length),0);
-  await page.locator(skin==='zoom'?'#zoom':'#timeline').getByRole('button',{name:'Retry',exact:true}).click();
+  await page.locator('#timeline').getByRole('button',{name:'Retry',exact:true}).click();
   await page.waitForFunction(()=>posts.some(p=>p.path==='/api/request/followup'));
   assert.equal(await page.evaluate(()=>posts.find(p=>p.path==='/api/request/followup').body.attempt),7);
   assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c.path==='stage').map(c=>[c.name,c.bytes])),[['stage.txt','stage bytes'],['stage.txt','stage bytes']]);
@@ -266,7 +249,7 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
    await page.evaluate(()=>{const newer={...dm.agents[0],pid:'6'.repeat(32),agent_id:'7'.repeat(32)};dm.agents.push(newer);fixture.state.dmData=structuredClone(dm);fixture.setDMAgent(newer);const root=document.getElementById('skin').shadowRoot;root.querySelector('#body').value+=' newer draft';const file=new File(['newer bytes'],'newer.txt');fixture.state.files=[{key:'newer',name:file.name,size:file.size,file}];fixture.renderPending();fixture.syncComposer();window.newerSnapshot={text:root.querySelector('#body').value,pid:fixture.state.dmAgent,file:fixture.state.files[0]};window.hold=false;window.release();});
    await page.waitForFunction(()=>document.getElementById('skin').shadowRoot.querySelector('#compose-error').textContent.includes('exact follow-up'));
    assert.equal(await page.evaluate(()=>{const root=document.getElementById('skin').shadowRoot;return root.querySelector('#body').value===newerSnapshot.text&&fixture.state.dmAgent===newerSnapshot.pid&&fixture.state.files[0]===newerSnapshot.file;}),true);
-   const retry=page.locator(skin==='zoom'?'#zoom':'#timeline').getByRole('button',{name:'Retry',exact:true});await retry.waitFor();
+   const retry=page.locator('#timeline').getByRole('button',{name:'Retry',exact:true});await retry.waitFor();
    await page.evaluate(()=>window.note='Correction sent; native acceptance pending.');await retry.click();
    await page.waitForFunction(()=>posts.filter(p=>p.path==='/api/request/followup').length===2);
    const again=await page.evaluate(()=>posts.filter(p=>p.path==='/api/request/followup')[1]);
@@ -275,14 +258,14 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
    await page.waitForFunction(()=>document.getElementById('skin').shadowRoot.querySelector('#live').textContent==='Correction sent; native acceptance pending.');
    assert.equal(await page.evaluate(()=>{const root=document.getElementById('skin').shadowRoot;return root.querySelector('#body').value===newerSnapshot.text&&fixture.state.dmAgent===newerSnapshot.pid&&fixture.state.files[0]===newerSnapshot.file;}),true);
   activeCapture.stage='shared fanout';
-   if(skin!=='holonet'){
+   {
     await reset();
     await page.evaluate(()=>{
      const b={...dm.agents[0],pid:'6'.repeat(32),agent_id:'7'.repeat(32)};dm.agents.push(b);
      for(const [id,lid]of[['e','5'],['f','6']])dm.messages.push({...dm.messages[0],id:id.repeat(64),lid:lid.repeat(32),pid:b.pid,kind:'question',body:'Beta '+id,target:{...dm.messages[0].target,agent_id:b.agent_id}});
      fixture.state.dmData=structuredClone(dm);const text='@Alpha @Beta mixed captured correction';fixture.state.mentions=[{start:0,name:'Alpha',ref:{kind:'agent',id:dm.agents[0].pid}},{start:7,name:'Beta',ref:{kind:'agent',id:b.pid}}];fixture.state.mentionText=text;
      const parent=dm.messages[0];fixture.setDMReply(parent,true,{to:parent.lid,at:0,len:8,text:'Original'});
-     const root=document.getElementById('skin').shadowRoot;root.querySelector('#body').value=text;if(root.querySelector('#write-body'))root.querySelector('#write-body').value=text;
+     const root=document.getElementById('skin').shadowRoot;root.querySelector('#body').value=text;
      const file=new File(['fanout bytes'],'fanout.txt');fixture.state.files=[{key:'fanout',name:file.name,size:file.size,file}];fixture.renderPending();fixture.syncComposer();window.sharedSnapshot={text,files:fixture.state.files,mentions:fixture.state.mentions};
     });
     // Every selected target is resolved before any shared fanout starts.
@@ -307,23 +290,19 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
     assert.equal(ordinary?.reply_to,'');
    }
   activeCapture.stage='shared fanout';
-   if(skin!=='holonet'){
+   {
     await reset();await page.evaluate(()=>{
      const b={...dm.agents[0],pid:'6'.repeat(32),agent_id:'7'.repeat(32)};dm.agents.push(b);dm.messages.push({...dm.messages[0],id:'e'.repeat(64),lid:'5'.repeat(32),pid:b.pid,target:{...dm.messages[0].target,agent_id:b.agent_id},exec:{...dm.messages[0].exec,attempt:11}});fixture.state.dmData=structuredClone(dm);
-     const text='@Alpha @Beta both current';fixture.state.mentions=[{start:0,name:'Alpha',ref:{kind:'agent',id:dm.agents[0].pid}},{start:7,name:'Beta',ref:{kind:'agent',id:b.pid}}];fixture.state.mentionText=text;const root=document.getElementById('skin').shadowRoot;root.querySelector('#body').value=text;if(root.querySelector('#write-body'))root.querySelector('#write-body').value=text;fixture.syncComposer();
+     const text='@Alpha @Beta both current';fixture.state.mentions=[{start:0,name:'Alpha',ref:{kind:'agent',id:dm.agents[0].pid}},{start:7,name:'Beta',ref:{kind:'agent',id:b.pid}}];fixture.state.mentionText=text;const root=document.getElementById('skin').shadowRoot;root.querySelector('#body').value=text;fixture.syncComposer();
     });await submit();await page.waitForFunction(()=>posts.filter(p=>p.path==='/api/request/followup').length===2);
     assert.deepEqual(await page.evaluate(()=>posts.filter(p=>p.path==='/api/request/followup').map(p=>[p.body.ref.id,p.body.attempt]).sort()),[['4'.repeat(32),7],['5'.repeat(32),11]]);
     assert.equal(await page.evaluate(()=>posts.some(p=>p.path==='/api/dm/agent/ask')),false);
    }
   activeCapture.stage='ordinary human DM';
    // Ordinary human DM sends still use their existing endpoint.
-   await reset();await page.evaluate(()=>{fixture.setDMAgent(null);const root=document.getElementById('skin').shadowRoot;root.querySelector('#body').value='ordinary human message';if(root.querySelector('#write-body'))root.querySelector('#write-body').value='ordinary human message';fixture.syncComposer();});
+   await reset();await page.evaluate(()=>{fixture.setDMAgent(null);const root=document.getElementById('skin').shadowRoot;root.querySelector('#body').value='ordinary human message';fixture.syncComposer();});
    await submit();await page.waitForFunction(()=>posts.some(p=>p.path==='/api/dm/send'));
    assert.equal(await page.evaluate(()=>posts.some(p=>p.path==='/api/request/followup'||p.path==='/api/dm/agent/ask')),false);
-   if(skin==='zoom'){
-    await reset();await type('cancelled correction');await page.locator('#dialog-cancel').click();await page.waitForTimeout(20);assert.equal(await page.evaluate(()=>posts.length),0);
-    await reset();await type('closed correction');await field.press('Escape');await page.waitForTimeout(20);assert.equal(await page.evaluate(()=>posts.length),0);
-   }
   activeCapture.stage='read-only device conversation';
    // AgentNet v0.10.0 (MEL-713): an old device conversation takes no new
    // turn, neither a message nor a correction of its running request. Send
@@ -383,8 +362,7 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
   activeCapture.stage='final lifecycle and page error assertions';
    assert.equal(await page.title(),'Standalone steering fixture');assert.equal(page.url(),origin+'/');
    if(process.env.AGENTNET_STEERING_EVIDENCE){fs.mkdirSync(process.env.AGENTNET_STEERING_EVIDENCE,{recursive:true});await page.screenshot({path:path.join(process.env.AGENTNET_STEERING_EVIDENCE,skin+'-'+width+'.png')});}
-   console.log(JSON.stringify({skin,width,naturalCurrent:true,noChooser:true,multipleReply:true,freshNegatives:11,noTypingScan:true,stagingFailure:true,capturedRetry:true,nativeNotes:true,sharedFanout:skin!=='holonet',ordinaryDM:true,plainReplyContinuation:true,typedBeforeReply:true,handledRefusal:true,deviceReadOnly:true,cancelClose:skin==='zoom'}));
-  await stopObserver(activeCapture);
+   console.log(JSON.stringify({skin,width,naturalCurrent:true,noChooser:true,multipleReply:true,freshNegatives:11,noTypingScan:true,stagingFailure:true,capturedRetry:true,nativeNotes:true,sharedFanout:true,ordinaryDM:true,plainReplyContinuation:true,typedBeforeReply:true,handledRefusal:true,deviceReadOnly:true}));
   assert.deepEqual(errors,[]);await page.evaluate(()=>window.unmount());await context.close();
  }
  }catch(error){
@@ -394,13 +372,11 @@ test('standalone natural tagged corrections preserve exact attempts, files and d
     const root=document.getElementById('skin')?.shadowRoot,expected='Correction sent; native acceptance pending.';
     const classify=t=>t===expected?'expected-note':typeof t==='string'&&(!t?'':t.startsWith('Not sent: ')||t.includes('Synthetic staging failure')||t.includes('Response uncertain')||t.includes('exact request'))?'failure':t===''?'empty':'other';
     const region=id=>{try{const n=root?.querySelector('#'+id);return {exists:!!n,node:n?.nodeName||null,role:n?.getAttribute('role')||null,textClass:classify(n?.textContent||'')};}catch{return {unavailable:true};}};
-    let flags=null;try{flags=globalThis.fixture?.captureState?.()||null;}catch{flags={unavailable:true};}
     const route=p=>typeof p==='string'?(p==='stage'?'stage':p.startsWith('/api/')?p.split('?')[0]:'other'):'other';
     const calls=Array.isArray(window.calls)?window.calls:[],posts=Array.isArray(window.posts)?window.posts:[];
-    return {live:region('live'),composeError:region('compose-error'),flags,orderedCalls:calls.slice(-64).map(c=>({path:route(c.path),method:c.path==='stage'?'STAGE':Object.hasOwn(c,'body')?'POST':'GET'})),recordedPosts:posts.slice(-64).map(p=>({path:route(p.path),method:'POST'})),postCount:posts.length,knownFixtureResponseExpressionTypes:{followup_note:typeof(window.note||expected)},knownFixtureFieldTypes:Object.fromEntries(['overview','dm'].map(name=>[name,Object.fromEntries((name==='overview'?['me','person','people','peers','dms','threads','review','needs_you','held','quarantine','agent_devices','agents','files']:['messages','members','agents','guests','topics']).map(key=>{const v=window[name]?.[key];return[key,v===null?'null':Array.isArray(v)?'array':typeof v];}))]))};
+    return {live:region('live'),composeError:region('compose-error'),orderedCalls:calls.slice(-64).map(c=>({path:route(c.path),method:c.path==='stage'?'STAGE':Object.hasOwn(c,'body')?'POST':'GET'})),recordedPosts:posts.slice(-64).map(p=>({path:route(p.path),method:'POST'})),postCount:posts.length,knownFixtureResponseExpressionTypes:{followup_note:typeof(window.note||expected)},knownFixtureFieldTypes:Object.fromEntries(['overview','dm'].map(name=>[name,Object.fromEntries((name==='overview'?['me','person','people','peers','dms','threads','review','needs_you','held','quarantine','agent_devices','agents','files']:['messages','members','agents','guests','topics']).map(key=>{const v=window[name]?.[key];return[key,v===null?'null':Array.isArray(v)?'array':typeof v];}))]))};
    }));}catch(e){capture.captureErrorClass=errorClass(e);}
-   try{capture.noticeTrace=await activeCapture?.observer?.evaluate(o=>o.snapshot())||null;}catch(e){capture.observerErrorClass=errorClass(e);}
   }
   console.log('STEERING_NOTICE_PASSIVE '+JSON.stringify(capture));throw error;
- }finally{await stopObserver(activeCapture);if(browser)await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
+ }finally{if(browser)await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
 });

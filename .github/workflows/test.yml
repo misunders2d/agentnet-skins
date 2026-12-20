@@ -23,16 +23,15 @@ jobs:
       matrix:
         # Each job builds its own dist, world and evidence directory.
         # World shards (`node scripts/test.mjs --shard ID`, lib.mjs
-        # shardSelection): classic and zoom run only their own skin; rest runs
-        # every other skin (holonet, overlays, scaffolds and any skin added
-        # later) plus the collection-wide gallery acceptance. check runs lint,
+        # shardSelection): classic runs only its own skin; rest runs every
+        # other skin (overlays, scaffolds and any skin added later) plus the
+        # collection-wide gallery acceptance. check runs lint,
         # manifests and the node tests once. tests/shard-selection.test.mjs
         # keeps this list equal to the script's dedicated shards plus rest.
         include:
           - shard: check
             check: true
           - shard: classic
-          - shard: zoom
           - shard: rest
     steps:
       - uses: actions/checkout@v4

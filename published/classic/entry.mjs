@@ -1238,9 +1238,31 @@ function remindDialog(m, r) {
   });
 }
 
-// openReminder opens the message a reminder is about.
-async function openReminder(r) {
-  return openMessage({id:r.message,conv:r.conv});
+// Only an already listed person chat can be a recovered destination.
+function listedOutboxDM(view) {
+ // Browser host omits kind for an ordinary person conversation.
+ return !view.frozen&&view.kind!=='group'&&/^[a-f0-9]{64}$/.test(view.id)&&
+  state.overview?.dms?.some(d=>!d.frozen&&d.kind!=='group'&&d.id===view.id&&d.peer?.person&&d.peer.person===view.peer?.person);
+}
+
+// A reminder already has an exact stored ID. Verify that target before
+// changing panes, even when a sync, a different tab or Escape wins the race.
+async function openReminder(r,current) {
+ const ref={id:r.message,conv:r.conv};
+ const view=await api((r.conv?'/api/dm?id=':'/api/thread?id=')+encodeURIComponent(r.conv||r.message),undefined,currentHost);
+ if(!current())return;
+ if(view.frozen||(!r.conv&&view.id!==ref.id&&view.topic?.id!==view.id))throw Error('Conversation unavailable.');
+ const target=messageTarget(view.messages||[],ref);
+ const moved=r.conv&&view.id!==r.conv;
+ if(moved&&view.kind==='group')throw Error('Conversation unavailable.');
+ if(target?.deleted)return {deleted:true};
+ if(moved){
+  if(!listedOutboxDM(view)||!target)return {unavailable:true};
+  ref.conv=view.id;
+ }
+ if(!target)throw Error('Original unavailable.');
+ if(r.conv)return openDMMessage(ref.conv,ref,true,view);
+ return openThread(view.id,target.id,view,true,true);
 }
 
 // Outbox adapts only this skin's existing drafts, reminder actions and host.
@@ -1257,27 +1279,49 @@ function outboxDrafts() {
   return {key,record:d,title,text:d.text||'',files:(d.files||[]).filter(f=>f.file||f.bytes),detail:dm?(d.newTopic?'New topic':topic?(state.dmData?.id===id?state.dmData.topics?.find(t=>t.id===topic)?.title:'')||'Named topic':topic===''?'Main flow':'Original topic unavailable'):(origin?.binding?.id||d.agent_id?namedAgentLabel(origin?.binding?.id||d.agent_id,origin?.binding?.host||summary?.agent_host||summary?.peer||''):'Original thread')};
  });
 }
-async function resumeOutboxDraft(key,draft) {
+async function resumeOutboxDraft(key,draft,current) {
  const host=currentHost,gen=state.gen,dm=key.startsWith('dm:'),id=dm?key.slice(3):key;
  if(!(/^[0-9a-f]{64}$/.test(id)&&dm||/^[0-9a-f]{32}$/.test(id)&&!dm)||state.drafts[key]!==draft)throw Error('The original draft changed.');
  const view=await api((dm?'/api/dm?id=':'/api/thread?id=')+encodeURIComponent(id),undefined,host);
- if(!alive||host!==currentHost||gen!==state.gen||state.drafts[key]!==draft||view.id!==id)throw Error('The original destination changed.');
+ if(!current())return;
+ if(!alive||host!==currentHost||gen!==state.gen||state.drafts[key]!==draft)throw Error('The original destination changed.');
+ if(dm&&view.kind!=='group'&&view.id!==id&&/^[a-f0-9]{64}$/.test(view.id)){
+  // A recovery may unite two DMs. The host's answer belongs to its own
+  // conversation. Never re-key the original draft or its attachments.
+  const listed=()=>listedOutboxDM(view);
+  return {listed,open:async isCurrent=>{
+   const next=await api('/api/dm?id='+encodeURIComponent(view.id),undefined,host);
+   if(!isCurrent())return;
+   if(!listed()||next.id!==view.id||!listedOutboxDM(next)||next.peer.person!==view.peer.person)throw Error('The destination changed.');
+   await openDM(next.id,next,true,true);
+  }};
+ }
+ if(view.id!==id)throw Error('The original destination changed.');
  if(dm){
   const topic=draft.topic??(Object.hasOwn(topicSelections,id)?topicSelections[id]:undefined);
-  if(topic===undefined||topic&&!(view.topics||[]).some(t=>t.id===topic))throw Error('The original topic is unavailable.');
+  if(topic===undefined||topic&&!(view.topics||[]).some(t=>t.id===topic))return {draftError:'The original topic is unavailable.'};
   topicSelections[id]=topic;topicFresh[id]=!!draft.newTopic;
   scheduleUI?.close();await openDM(id,view,true,true);
  }else{
   const binding=directBinding(view),original=draft.origin?.binding;
-  if(original&&(binding.host!==original.host||binding.key!==original.key||binding.id!==original.id)||draft.agent_id&&binding.id&&draft.agent_id!==binding.id)throw Error('The original agent binding changed.');
+  if(original&&(binding.host!==original.host||binding.key!==original.key||binding.id!==original.id)||draft.agent_id&&binding.id&&draft.agent_id!==binding.id)return {draftError:'The original agent binding changed.'};
   scheduleUI?.close();await openThread(id,undefined,view,true,true);
  }
  if(!alive||host!==currentHost||gen!==state.gen||(dm?state.dm!==id:state.thread!==id))return;
  // Navigation already saved the chat being left; never clear or re-create files.
  restoreDraft(key,view);state.draftKey=key;syncComposer();$('body').focus();
 }
+function reminderLink(r) {
+ return {id:r.message,title:collapsedText(r.title)||'View original message',chat:r.conv?outboxChatText(r.conv):whoText(r.from),open:current=>openReminder(r,current)};
+}
+function outboxReminderHistory() {
+ if(!canRemind())return [];
+ return (state.overview.reminder_history||[]).filter(r=>r.state==='done'||r.state==='cancelled').map(r=>({
+  ...reminderLink(r),state:r.state,deleted:r.deleted===true,when:dueText(r.ended||r.updated)
+ }));
+}
 function outboxReminders() {
- return [...(canRemind()?projectedReminders():[])].sort((a,b)=>(Number(b.overdue)-Number(a.overdue))||a.due.localeCompare(b.due)).map(r=>({id:r.message,title:collapsedText(r.title)||'A message',chat:r.conv?outboxChatText(r.conv):whoText(r.from),when:dueText(r.due),detail:'From '+whoText(r.from),overdue:r.overdue,open:()=>openReminder(r),change:()=>remindDialog({id:r.message,body:r.title||''},r),done:()=>remindAct('/api/remind/done',r.message),cancel:()=>remindAct('/api/remind/cancel',r.message)}));
+ return [...(canRemind()?projectedReminders():[])].sort((a,b)=>(Number(b.overdue)-Number(a.overdue))||a.due.localeCompare(b.due)).map(r=>({...reminderLink(r),when:dueText(r.due),detail:'From '+whoText(r.from),overdue:r.overdue,change:()=>remindDialog({id:r.message,body:r.title||''},r),done:()=>remindAct('/api/remind/done',r.message),cancel:()=>remindAct('/api/remind/cancel',r.message)}));
 }
 function outboxChanged(open) {
  const nav=outboxFilter;if(nav){nav.classList.toggle('selected',open);nav.setAttribute('aria-current',open?'page':'false');nav.setAttribute('aria-pressed',String(open));}
@@ -1287,8 +1331,18 @@ function outboxChanged(open) {
  state.readVisit?.watcher?.evaluate();
  if(!open&&state.dm)void markDMRead();
 }
+async function openOriginalSave(conv,current) {
+ const view=await api('/api/dm?id='+encodeURIComponent(conv),undefined,currentHost);
+ if(!current())return;
+ if(view.id!==conv)throw Error('Original chat unavailable.');
+ await openDM(conv,view,true,true);
+ if(!current()||state.dm!==conv)return;
+ syncScheduleControls();
+ await scheduleUI?.openCreate();
+}
 function outboxOptions() {
- return {outboxRoot:root,onOutboxChange:outboxChanged,chatText:outboxChatText,getDrafts:outboxDrafts,resumeDraft:resumeOutboxDraft,getReminders:outboxReminders,getReminderStatus:()=>[...reminderFlights().keys()].map(reminderStatus),openOriginalSave:async conv=>{const host=currentHost,gen=state.gen;await openDM(conv);if(!alive||host!==currentHost||gen!==state.gen||state.dm!==conv)return;if(typeof syncScheduleControls==='function')syncScheduleControls();await scheduleUI?.openCreate();}};
+ return {outboxRoot:root,onOutboxChange:outboxChanged,chatText:outboxChatText,getDrafts:outboxDrafts,resumeDraft:resumeOutboxDraft,
+  getReminders:outboxReminders,getReminderHistory:outboxReminderHistory,getReminderStatus:()=>[...reminderFlights().keys()].map(reminderStatus),openOriginalSave};
 }
 function updateOutboxBadge() {
  const button=outboxFilter,badge=button?.querySelector('#outbox-due');if(!button||!badge)return;

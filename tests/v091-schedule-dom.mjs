@@ -31,7 +31,7 @@ const saved=new Map();let denied=false;
 globalThis.localStorage={getItem:k=>saved.get(k)||null,setItem:(k,v)=>{if(denied)throw Error('denied');saved.set(k,v);},removeItem:k=>{if(denied)throw Error('denied');saved.delete(k);}};
 const conv='a'.repeat(64),other='b'.repeat(64);let serial=0,checks=0;
 function fixture(options={}){
- const doc=new Events(),win=new Events();win.crypto=globalThis.crypto;doc.defaultView=win;doc.createElement=tag=>new Element(tag,doc);
+ const doc=new Events(),win=new Events();win.crypto=globalThis.crypto;win.URL=URL;doc.defaultView=win;doc.createElement=tag=>new Element(tag,doc);
  const root=doc.createElement('section');root.connected=true;const sentinel=doc.createElement('p');sentinel.textContent='Entry-owned';root.append(sentinel);
  const file=options.file||new File(['original actual bytes'],'draft.txt');
  const original={text:'[@Casey](agentnet:person/abc) captured encoded body',topic:'topic',replyTo:'reply',files:options.noFiles?[]:[{key:'one',name:file.name,size:file.size,file}]};
@@ -83,6 +83,31 @@ const row=(state='pending',id='1'.repeat(32),rev=1)=>({id,conv,topic:'topic',bod
 const ambient=['window','document','fetch','IntersectionObserver','MutationObserver'];const descriptors=ambient.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]);
 for(const key of ambient)Object.defineProperty(globalThis,key,{configurable:true,get(){throw Error('ambient '+key+' used');}});
 try{
+ // A confirmed mutation is newer than the last list, even if the next GET fails.
+ for(const change of ['Cancel schedule','Send now','Save schedule changes']){
+  const r=row();let offline=false;
+  const f=fixture({rows:new Map([[r.id,r]]),outbox:true,list:()=>{if(offline)throw Error('offline');return [structuredClone(r)];}});
+  await f.controller.openOutbox();await f.click('View scheduled message: Invoice desk');
+  if(change==='Save schedule changes'){await f.click('Edit schedule');f.input('Scheduled message text','kept new text');}
+  offline=true;await f.click(change);
+  assert(words(f.root).includes('Could not refresh scheduled messages.'));
+  if(change==='Save schedule changes'){
+   assert(words(f.root).includes('kept new text'));await f.click('View scheduled message: Invoice desk');await f.click('Cancel schedule');
+   assert.equal(f.calls.find(c=>c.path==='/api/schedule/cancel').body.rev,2);
+  }
+  assert.equal(visibleArticles(f).length,0,'no stale active row remains');
+  f.stop();checks++;
+ }
+ // An earlier uncertain intent can still be checked or forgotten in a paused chat.
+ {
+  const f=fixture({lose:true,outbox:true});await f.controller.openCreate();await f.click('Save schedule');
+  f.controller.close();f.ctx.frozen=true;await f.controller.openCreate();
+  assert(f.button('Retry same save').disabled);
+  await f.click('Check saved state');assert(words(f.root).includes('Saved state found'));
+  await f.click('Forget…');await f.click('Forget unconfirmed save');
+  assert.equal(count(f,'/api/schedule/create'),1);assert.equal(f.clears.length,0);
+  f.stop();checks++;
+ }
  // Public create API: native modal, explicit local/UTC time and verified ceiling.
  {
   const f=fixture();assert.equal(f.calls.length,0);assert.equal(f.captures,0);assert.deepEqual(f.blocks,[false]);f.push();await tick();assert.equal(f.calls.length,0);
@@ -247,7 +272,10 @@ try{
  {
   const file=new File(['ORIGINAL'],'held.txt'),record={text:'Exact unsent text',files:[{file,name:file.name}]},opened=[];
   const f=fixture({outbox:true,getDrafts:()=>[{key:'dm:'+conv,record,title:'Invoice desk',text:record.text,files:record.files,detail:'Invoice review'},{key:'metadata',record:{agent_id:'kept'},title:'Metadata only',text:'',files:[]}],resumeDraft:(key,draft)=>opened.push({key,draft})});
-  await f.controller.openOutbox('drafts');assert.equal(visibleArticles(f).length,1);assert.equal(f.calls.length,0);await f.click('Resume draft: Invoice desk');assert.equal(opened[0].draft,record);assert.equal(opened[0].draft.files[0].file,file);assert.equal(opened[0].key,'dm:'+conv);f.stop();checks++;
+  const urls=new Set();
+  f.win.URL={createObjectURL:blob=>{assert.equal(blob,file);const url=URL.createObjectURL(blob);urls.add(url);return url;},
+   revokeObjectURL:url=>{assert(urls.delete(url));URL.revokeObjectURL(url);}};
+  await f.controller.openOutbox('drafts');assert.equal(visibleArticles(f).length,1);assert.equal(f.calls.length,0);await f.click('Resume draft: Invoice desk');assert.equal(opened[0].draft,record);assert.equal(opened[0].draft.files[0].file,file);assert.equal(opened[0].key,'dm:'+conv);assert.equal(urls.size,0,'draft URLs are released after navigation');f.stop();checks++;
  }
  // Twenty reminders stay as compact summaries; only one explicit detail exists.
  {

@@ -1,5 +1,14 @@
 # Source provenance
 
+## Outbox recovery — December 21, 2026
+
+Pulp inherits the Outbox screens and navigation from the pinned Comic build.
+Classic adapts the matching shared schedule controls to its own draft store,
+message rendering and navigation. Both use the optional deletion flag on
+reminder history. An empty preview alone leaves the original link available.
+The Telegram Web A and TDLib references and the local recovery cases are
+recorded in AgentNet’s interaction coverage under Outbox recovery.
+
 ## Holonet and Zoom removed — December 20, 2026
 
 Owner decision: the collection keeps Classic and Pulp; Comic and Office stay built into AgentNet. The Holonet and Zoom skin sources, their packages in `published/`, their gallery entries and the tests that existed only for them were removed. The scaffold made by `npm run new-skin -- <id> "Name" --standalone` now starts from Classic, and the test-only QA Orbit copy is now made from Classic. The sections below are historical: they describe the collection as it was when each was written, including Holonet and Zoom.

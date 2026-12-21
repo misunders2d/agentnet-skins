@@ -1238,17 +1238,30 @@ function remindDialog(m, r) {
   });
 }
 
+// Only an already listed person chat can be a recovered destination.
+function listedOutboxDM(view) {
+ // Browser host omits kind for an ordinary person conversation.
+ return !view.frozen&&view.kind!=='group'&&/^[a-f0-9]{64}$/.test(view.id)&&
+  state.overview?.dms?.some(d=>!d.frozen&&d.kind!=='group'&&d.id===view.id&&d.peer?.person&&d.peer.person===view.peer?.person);
+}
+
 // A reminder already has an exact stored ID. Verify that target before
 // changing panes, even when a sync, a different tab or Escape wins the race.
 async function openReminder(r,current) {
  const ref={id:r.message,conv:r.conv};
  const view=await api((r.conv?'/api/dm?id=':'/api/thread?id=')+encodeURIComponent(r.conv||r.message),undefined,currentHost);
  if(!current())return;
- if(view.frozen||(r.conv?view.id!==r.conv:view.id!==ref.id&&view.topic?.id!==view.id))throw Error('Conversation unavailable.');
+ if(view.frozen||(!r.conv&&view.id!==ref.id&&view.topic?.id!==view.id))throw Error('Conversation unavailable.');
  const target=messageTarget(view.messages||[],ref);
+ const moved=r.conv&&view.id!==r.conv;
+ if(moved&&view.kind==='group')throw Error('Conversation unavailable.');
+ if(target?.deleted)return {deleted:true};
+ if(moved){
+  if(!listedOutboxDM(view)||!target)return {unavailable:true};
+  ref.conv=view.id;
+ }
  if(!target)throw Error('Original unavailable.');
- if(target.deleted)return {deleted:true};
- if(r.conv)return openDMMessage(r.conv,ref,true,view);
+ if(r.conv)return openDMMessage(ref.conv,ref,true,view);
  return openThread(view.id,target.id,view,true,true);
 }
 
@@ -1272,26 +1285,26 @@ async function resumeOutboxDraft(key,draft,current) {
  const view=await api((dm?'/api/dm?id=':'/api/thread?id=')+encodeURIComponent(id),undefined,host);
  if(!current())return;
  if(!alive||host!==currentHost||gen!==state.gen||state.drafts[key]!==draft)throw Error('The original destination changed.');
- if(dm&&view.kind==='dm'&&view.id!==id&&/^[a-f0-9]{64}$/.test(view.id)){
+ if(dm&&view.kind!=='group'&&view.id!==id&&/^[a-f0-9]{64}$/.test(view.id)){
   // A recovery may unite two DMs. The host's answer belongs to its own
   // conversation. Never re-key the original draft or its attachments.
-  const listed=()=>state.overview?.dms?.some(d=>d.kind!=='group'&&d.id===view.id&&d.peer?.person&&d.peer.person===view.peer?.person);
+  const listed=()=>listedOutboxDM(view);
   return {listed,open:async isCurrent=>{
    const next=await api('/api/dm?id='+encodeURIComponent(view.id),undefined,host);
    if(!isCurrent())return;
-   if(!listed()||next.id!==view.id||next.peer?.person!==view.peer.person)throw Error('The destination changed.');
+   if(!listed()||next.id!==view.id||!listedOutboxDM(next)||next.peer.person!==view.peer.person)throw Error('The destination changed.');
    await openDM(next.id,next,true,true);
   }};
  }
  if(view.id!==id)throw Error('The original destination changed.');
  if(dm){
   const topic=draft.topic??(Object.hasOwn(topicSelections,id)?topicSelections[id]:undefined);
-  if(topic===undefined||topic&&!(view.topics||[]).some(t=>t.id===topic))throw Error('The original topic is unavailable.');
+  if(topic===undefined||topic&&!(view.topics||[]).some(t=>t.id===topic))return {draftError:'The original topic is unavailable.'};
   topicSelections[id]=topic;topicFresh[id]=!!draft.newTopic;
   scheduleUI?.close();await openDM(id,view,true,true);
  }else{
   const binding=directBinding(view),original=draft.origin?.binding;
-  if(original&&(binding.host!==original.host||binding.key!==original.key||binding.id!==original.id)||draft.agent_id&&binding.id&&draft.agent_id!==binding.id)throw Error('The original agent binding changed.');
+  if(original&&(binding.host!==original.host||binding.key!==original.key||binding.id!==original.id)||draft.agent_id&&binding.id&&draft.agent_id!==binding.id)return {draftError:'The original agent binding changed.'};
   scheduleUI?.close();await openThread(id,undefined,view,true,true);
  }
  if(!alive||host!==currentHost||gen!==state.gen||(dm?state.dm!==id:state.thread!==id))return;

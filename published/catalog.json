@@ -7,18 +7,18 @@
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
       "version": "1.15.0",
       "api": 1,
-      "agentnet": "v0.11.31",
-      "digest": "55d3c20ec8483ad744ed4206a5e1d73fa79c3ce2fea6eca3042c3a0c1b173516",
+      "agentnet": "v0.11.34",
+      "digest": "eb69571d0ef461fb3364bf1d8234326928af6fe9654085e3aa7341c19eebc8e8",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "f26b4e8b362e63dfb8b4650e91e8604eb155bc41d4dc30ca713270ae529b022a",
+          "sha256": "63e59019b5b4673afc58b84273ffc9a14f2527fe747fec6ef928e87a5920e89e",
           "size": 884
         },
         {
           "path": "entry.mjs",
-          "sha256": "12893f3ff892a26fa26e96749ff351e8373ab664b2e0f55ffff301f77463ad3c",
-          "size": 536732
+          "sha256": "e8037e22d57d3017206f301af293d0377b5186f22229f1b5eda6d921138ae18a",
+          "size": 537905
         },
         {
           "path": "composer-followup.mjs",
@@ -27,7 +27,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "8479526af9348b7dc4767e93e57dff386b9a52afbf6f515a65909627410a3d0b",
+          "sha256": "5a95a769bd7cfebeb3c3ad4be64023876d682ec3fa34977b703d417133710e97",
           "size": 900
         },
         {
@@ -152,8 +152,8 @@
         },
         {
           "path": "choices.mjs",
-          "sha256": "7f29fa3966967f41abe76a12fb7b7eaa93c4acb30a35156c7d3ead5ba5ca54ae",
-          "size": 7717
+          "sha256": "4236ad963ddd76f94ce097f34c14959a37e32f25e2e5a9d950e288fee47d96e2",
+          "size": 11060
         },
         {
           "path": "unread-review.mjs",
@@ -207,25 +207,25 @@
       "id": "pulp",
       "name": "Pulp",
       "description": "A 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, every topic opens with a chapter card, requests for your OK arrive as a glowing case, and your agents wear costumes. Everything Comic does, in a new look.",
-      "version": "1.13.0",
+      "version": "1.14.0",
       "api": 1,
-      "agentnet": "v0.11.31",
-      "digest": "04daa16fcf6d6e562600850f59d88ac77aa193bb5e8b23aac81b2d45efd2539d",
+      "agentnet": "v0.11.34",
+      "digest": "8964a8ffe41185f665a61a0bc7a9d1870d08946a39b4fee97a3e90a90460aba7",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "d008386fbaea6825292eacd6a4d1854cff47ea4e1c27c0ccb94b992d978a5af4",
+          "sha256": "df511c9255c863c79fbcedc05b9aca048d56f90055224f42282815828fa77608",
           "size": 1435
         },
         {
           "path": "entry.mjs",
-          "sha256": "5799d7520379e21d3a7e45c86ba7e91a26b336cb191aaa40445580f7a8d49fdc",
-          "size": 1693054
+          "sha256": "1348b235076481d06e6dbe4a8ea4d05177bf5b3e8e2ffdc68a4ceec858ccca73",
+          "size": 1712977
         },
         {
           "path": "style.css",
-          "sha256": "257b10e14f49ff344ac25c73f5530f9fa493e7cb676bdfb069fd3f244965c6e2",
-          "size": 100976
+          "sha256": "6b69cf0b125de9411eaa60f7a7b5b35f6a545231ce3a5a62143806c209802875",
+          "size": 101104
         },
         {
           "path": "document.css",

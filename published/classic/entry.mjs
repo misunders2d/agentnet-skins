@@ -11,7 +11,7 @@ import { reactionChoices, recordReaction, humanReactionOrder } from "./reaction-
 import {collectiveOptions, parseCollective, collectiveHref} from './collective-mentions.mjs';
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
-import { connectMessageFiles, messageContext, messageFileSlot, placeMessageRows } from "./choices.mjs";
+import { connectMessageFiles, historyPaging, messageContext, messageFileSlot, placeMessageRows } from "./choices.mjs";
 import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { avatarPicture, openPictureEditor, pastePictures } from "./pictures.mjs";
@@ -130,6 +130,11 @@ function openPersonMain(p,dms) {
  if(main){void choosePersonTopic(main,'');return true;}return false;
 }
 const sends = pendingSends(host, () => { if (alive) renderBody(false); });
+const olderHistory = historyPaging({
+  el, current: () => alive && state.dm === state.dmData?.id ? state.dmData : null,
+  host: () => currentHost, send: (id, owner) => api("/api/dm/history/older", { id }, owner),
+  redraw: () => { if (alive) renderDMBody(false); },
+});
 const state = { contentRevision:0, reviewOpen:false, scheduleReady:false, scheduleBlocking:false, thread: null, data: null, seq: -1, answering: null, lastSeen: {}, presence: {},
   drafts: {}, draftKey: null, replyReceiver: null, replyReceiverHost: null, receiverCatalog: null, receiverCatalogSeq: 0, receiverBindings: [], sending: false, hub: null, hubUp: null, query: "", singlesOpen: {}, directoryOpen: false,
   dm: null, dmData: null, dmReply: null, dmAgent: null, seenReported: {}, pendingOpen: null, clickedAtStart: null,
@@ -282,6 +287,7 @@ function restoreTimelineEdits(edits, container, focused, view) {
   for (const edit of edits) {
     const { box } = edit;
     if (container.contains(box)) continue;
+    box.followStored?.(view);
     const row = container.querySelector(box.messageSelector);
     const bubble = row?.matches(".bubble, .zoom-message") ? row : row?.querySelector(".bubble");
     const body = bubble?.querySelector(".body") || null;
@@ -3184,14 +3190,15 @@ function renderDMBody(scrollToEnd) {
   if (!base) return;
   const t = { ...base, messages: sends.merge("dm:" + base.id, base.messages) };
   const tl = $("timeline");
+  const olderAnchor = olderHistory.anchor(tl, base);
   const atEnd = tl.scrollHeight - tl.scrollTop - tl.clientHeight < 60;
   if(topicSelections[t.id]&&!(t.topics||[]).some(x=>x.id===topicSelections[t.id])&&!pendingTopic(t.messages,topicSelections[t.id]))topicSelections[t.id]="";
   const shown=t.messages.filter(m=>(m.topic||'')===(topicSelections[t.id]||''));
   topicUI.update({conv:t.id},t.topics,topicSelections[t.id],flatTopicScope(t),topicMetadata(t));
   prepareMediaRender(base,"dm");
-  fillTimeline(tl, "dm:"+t.id+":"+(topicSelections[t.id]||""), t, shown.length ? withDays(groupedSends(shown), ({m, compact}, prev) => dmMsg(m, t, prev, compact), r => r.m)
+  fillTimeline(tl, "dm:"+t.id+":"+(topicSelections[t.id]||""), t, olderHistory.row(base, state.overview?.directory), shown.length ? withDays(groupedSends(shown), ({m, compact}, prev) => dmMsg(m, t, prev, compact), r => r.m)
     : el("li", { class: "hint empty-list" }, "No messages yet. What you write here goes to " + (humanGroup(t) ? "the current members of " + t.title : t.peer.label) + " only."));
-  if (scrollToEnd || atEnd) tl.scrollTop = tl.scrollHeight;
+  if (!olderHistory.restore(tl, olderAnchor, base) && (scrollToEnd || atEnd)) tl.scrollTop = tl.scrollHeight;
   syncVisibleRead();
   reportSeen();
 }
@@ -5089,9 +5096,24 @@ function editInPlace(m, conv, bubble, rebased = null) {
   box.originalFiles = existingFilesEl;
   box.editSource = origEditSource;
   if (rebased) bubble.editSource = origEditSource;
-  box.editMessageId = m.id;
   box.editDraftId = JSON.stringify([conv || "", m.dir || "", m.id || "", origEditSource.revision]);
-  box.messageSelector = bubble.matches("[data-mid]") ? '[data-mid="' + CSS.escape(m.id) + '"]' : "#m-" + CSS.escape(m.id);
+  const bindEdit = row => {
+    m = row;
+    box.editMessageId = m.id;
+    box.messageSelector = bubble.matches("[data-mid]") ? '[data-mid="' + CSS.escape(m.id) + '"]' : "#m-" + CSS.escape(m.id);
+  };
+  bindEdit(m);
+  if (conv && m.queued_send && m.dir === "out" && m.from && m.lid && m.lid === m.id) {
+    // Only the queue-to-outbox handoff changes this editor's physical ID.
+    // Keep the original revision and files for the stale edit check below.
+    box.followStored = view => {
+      if (view?.id !== conv || !view.messages) return;
+      const matches = view.messages.filter(x => x.dir === "out" && x.from === m.from && x.lid === m.lid && !x.excerpt_pid);
+      if (matches.length !== 1 || matches[0].queued_send) return;
+      bindEdit(matches[0]);
+      delete box.followStored;
+    };
+  }
   const ta = el("textarea", { rows: "3", "aria-label": "New text" });
   const decoded = decodeMentions(replyText(shownText(m))); // edited as @Name; each untouched mention keeps its exact reference
   let spans = rebased?.textEdited ? rebased.spans.map(s => ({ ...s })) : decoded.spans;
@@ -7552,7 +7574,7 @@ function start() {
     refetch(false);
   });
   // What the person has in front of them, reported when it changes.
-  on($("timeline"), "scroll", () => {visibleRead?.watcher.evaluate();reportSeen();});
+  on($("timeline"), "scroll", () => { if (state.dm) olderHistory.scroll($("timeline")); visibleRead?.watcher.evaluate(); reportSeen(); });
   on(document, "visibilitychange", () => {visibleRead?.watcher.evaluate();reportSeen();});
   on(window, "focus", () => {visibleRead?.watcher.evaluate();reportSeen();});
   // A desktop alert's click opens this page on its conversation (#conv=ID,

@@ -37,12 +37,19 @@ const overview={version:'fixture',seq:1,topic_list:true,me,person:me,persons:tru
 f.refresh=()=>{overview.seq++;changed({type:'change',seq:overview.seq})};
 f.incoming=body=>{
  const rows=threads[source].messages,id=(rows.length+1).toString(16).repeat(32);
- rows.push({...rows[0],id,lid:id,body,at:'2026-10-28T10:01:00Z'});
+ rows.push({...rows[0],attachments:[],id,lid:id,body,at:'2026-10-28T10:01:00Z'});
  f.refresh();
 };
 f.addReply=(body,quote)=>{
  const rows=threads[source].messages,id=(rows.length+1).toString(16).repeat(32);
  rows.push({...rows[0],id,lid:id,body,quote,at:'2026-10-28T10:01:00Z'});
+ f.refresh();
+};
+f.fileReads=[];
+f.setAnimation=(gif,openable)=>{
+ const row=threads[source].messages[0];
+ f.gif=gif;
+ row.attachments=[{name:'little.gif',size:gif.length,openable,availability:openable?'available':'unavailable'}];
  f.refresh();
 };
 f.addVideo=()=>{threads[source].messages[0].attachments=[{name:'fixture.mp4',size:1000,openable:true}];};
@@ -68,6 +75,7 @@ f.enable=()=>{overview.files={max_file:1024,max_count:10};overview.seq++;changed
 const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fixture',name:'Drop fixture',state:'enrolled',address:me.address},skins:[],onSkinsChange(){return()=>{}},onOpen:fn=>opened=fn,listen(fn){changed=fn;return()=>{}},
  android:android?{visible:()=>visible,onVisibility(fn){visibilityListeners.add(fn);return()=>visibilityListeners.delete(fn);},legacyDrafts:async()=>({drafts:[]})}:undefined,
  onFileDrop:nativeMode?fn=>{nativeListeners.add(fn);return()=>nativeListeners.delete(fn)}:undefined,
+ file:async(id,index,dir)=>{f.fileReads.push({id,index,dir});return {bytes:new Uint8Array(f.gif)};},
  stage:async file=>{f.uploads.push({name:file.name,size:file.size,bytes:[...new Uint8Array(await file.arrayBuffer())]});return 'staged-'+f.uploads.length},
  api:async(p,b)=>{
   if(p.startsWith('/api/overview')){
@@ -82,7 +90,7 @@ const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fi
    if(id===source&&f.queuedTopic?.queued_send)f.queuedTopicRead=true;
    return structuredClone(threads[id]);
   }
-  if(p==='/api/dm/send')return new Promise((resolve,reject)=>f.writes.push({body:b,resolve,reject}));
+  if(p==='/api/message/react'&&f.reacted){f.reacted.push(b);return {note:'Reacted'}}\n  if(p==='/api/dm/send')return new Promise((resolve,reject)=>f.writes.push({body:b,resolve,reject}));
   if(p.startsWith('/api/agents'))return{agents:[]};
   if(p.includes('/groups/invitations'))return[];
   if(p.startsWith('/api/typing/status'))return{send:false,scopes:[]};
@@ -101,6 +109,32 @@ const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fi
   }
   return {};
  }};
+if(new URL(location).searchParams.has('online')){
+ let active=false, configured=true;
+ const listeners=new Set(),notify=()=>listeners.forEach(l=>l());
+ f.lookups=[];f.reacted=[];
+ const item=(kind,slug)=>({kind,slug,title:slug.replace('-',' '),width:160,height:100,credit:'Test studio'});
+ const requireOn=()=>{if(!active||!configured)throw Error('No consent')};
+ f.takeKey=()=>{active=configured=false;notify()};
+ host.klipy={
+  get configured(){return configured},enabled:()=>active,subscribe:l=>{listeners.add(l);return()=>listeners.delete(l)},
+  consent:on=>{active=on;notify()},
+  search:async(kind,q,n)=>{
+   requireOn();f.lookups.push([kind,q,n]);
+   if(q==='slow')await new Promise(done=>f.releaseQuery=done);
+   return {items:[item(kind,(q||'trending')+'-'+n)],more:n===1};
+  },
+  resolve:async(kind,ids)=>{requireOn();f.lookups.push(['resolve',...ids]);return ids.map(id=>item(kind,id))},
+  image:async m=>{
+   requireOn();f.lookups.push(['picture',m.slug]);
+   if(m.slug==='broken-1'){
+    if(!f.failedImage){f.failedImage=true;throw Error('Preview failed')}
+    await new Promise(done=>f.releaseImage=done);
+   }
+   return new Blob([Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'),c=>c.charCodeAt(0))],{type:'image/gif'});
+  },
+ };
+}
 const base='/skin/'+skin+'/',manifest=await(await fetch(base+'skin.json')).json();
 if(manifest.document){const style=new CSSStyleSheet();style.replaceSync((await(await fetch(base+manifest.document)).text()).replaceAll('url(m/','url('+base+'m/'));document.adoptedStyleSheets=[style]}
 const shadow=document.querySelector('#skin').attachShadow({mode:'open'}),style=new CSSStyleSheet();style.replaceSync(await(await fetch(base+manifest.style)).text());shadow.adoptedStyleSheets=[style];const root=document.createElement('div');root.className='skin-root';shadow.append(root);
@@ -546,6 +580,232 @@ test('MEL-911 cold preview and controls follow the latest outstanding notificati
      assert.equal(await latest.isVisible(),true,skin+' a late earlier read must keep the latest chat open');
     }
    }finally{await page.close();}
+  }
+ }finally{await browser.close();await new Promise(r=>server.close(r));}
+});
+
+test('MEL-951 Classic keeps local sticker choices through navigation, refused sends and sync',async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ const origin='http://127.0.0.1:'+server.address().port;
+ const wave='👋 [Sticker · Wave · an1/wave]', rocket='🚀 [Sticker · Rocket · an1/rocket]';
+ try {
+  for(const [width,height] of [[1440,900],[390,844],[320,592]]){
+   const touch=width<500;
+   const page=await browser.newPage({viewport:{width,height},isMobile:touch,hasTouch:touch,reducedMotion:touch?'reduce':'no-preference'});
+   page.setDefaultTimeout(3500);
+   const errors=[],assets=[];
+   page.on('pageerror',err=>errors.push(err.message));
+   page.on('request',req=>{if(!req.url().startsWith(origin+'/')&&!req.url().startsWith('blob:'))errors.push('external request');if(req.url().endsWith('/media-pack-data.mjs'))assets.push(req.url());});
+   const button=name=>name.startsWith('Favorite ')?page.locator('.pack-dialog').getByRole('button',{name,exact:true}):page.getByRole('button',{name,exact:true});
+   const press=locator=>touch?locator.tap():locator.click();
+   const open=()=>press(page.locator('#media-picker')), field=page.locator('#body'),chip=page.locator('#media-chip'),timeline=page.locator('#timeline');
+   try {
+    await page.goto(origin+'/?skin=classic');
+    await page.waitForFunction(()=>window.ready);
+    await page.evaluate(()=>fixture.open('c'.repeat(64)));
+    await field.fill('Keep caption');
+    assert.equal(assets.length,0,'pack loaded before first use');
+    const start=Date.now();
+    await open();
+    await button('Add Wave sticker').waitFor();
+    assert.ok(Date.now()-start<1100,'picker did not open immediately');
+    const dialog=page.getByRole('dialog',{name:'Stickers'}),search=dialog.getByRole('searchbox');
+    assert.equal(await dialog.getByRole('button',{name:'GIFs',exact:true}).count(),0);
+    await button('Add Wave sticker').scrollIntoViewIfNeeded();
+    await button('Add Wave sticker').locator('canvas').waitFor();
+    assert.equal(await dialog.evaluate(d=>d.scrollWidth>d.clientWidth||d.getBoundingClientRect().bottom>innerHeight||d.getBoundingClientRect().top<0),false);
+    await press(button('Favorite Wave sticker'));
+    assert.equal(await button('Favorite Wave sticker').getAttribute('aria-pressed'),'true');
+    await press(dialog.getByRole('button',{name:'Stickers',exact:true}));
+    await button('Add Rocket sticker').waitFor();
+    await search.fill('absent');await dialog.getByText('No matching stickers.').waitFor();
+    await search.fill('wave');await press(button('Add Wave sticker'));
+    await chip.getByText('Wave sticker').waitFor();
+    assert.equal(await field.inputValue(),'Keep caption');
+    assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+    await page.evaluate(()=>fixture.open('d'.repeat(64)));
+    await timeline.getByText('Same ID in another chat').waitFor();
+    assert.equal(await chip.isVisible(),false);
+    await page.evaluate(()=>fixture.open('c'.repeat(64)));
+    await chip.getByText('Wave sticker').waitFor();
+    assert.equal(await field.inputValue(),'Keep caption');
+    await open();await button('Add Wave sticker').waitFor();
+    assert.equal(await button('Favorite Wave sticker').getAttribute('aria-pressed'),'true');
+    await press(button('Favorite Wave sticker'));
+    await dialog.getByText('Recent',{exact:true}).waitFor();
+    await press(button('Close Stickers'));
+    const began=Date.now();
+    await press(page.locator('#send'));
+    const inline=timeline.locator('.media-inline').first();
+    await inline.waitFor();
+    assert.ok(Date.now()-began<1100,'pending message waited for the host');
+    assert.equal(await field.inputValue(),'');
+    await page.waitForFunction(()=>fixture.writes.length===1);
+    assert.equal(await page.evaluate(()=>fixture.writes[0].body.body),'Keep caption\n\n'+wave);
+    assert.equal(await page.evaluate(()=>fixture.uploads.length),0);
+    const player=button((touch?'Play ':'Pause ')+'Wave sticker');
+    await player.waitFor();
+    if(touch)assert.ok(await player.locator('canvas').evaluate(c=>c.width>0&&c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(x=>x>0)));
+    await press(player);
+    await button((touch?'Pause ':'Play ')+'Wave sticker').waitFor();
+    await page.evaluate(()=>fixture.writes[0].reject(Error('Synthetic media refusal')));
+    await chip.getByText('Wave sticker').waitFor();
+    assert.equal(await field.inputValue(),'Keep caption');
+    await press(button('Remove Wave sticker'));
+    assert.equal(await chip.isVisible(),false);
+    await open();await press(dialog.getByRole('button',{name:'Stickers',exact:true}));
+    await button('Add Rocket sticker').scrollIntoViewIfNeeded();
+    await button('Add Rocket sticker').locator('img').waitFor();
+    await press(button('Add Rocket sticker'));
+    await press(page.locator('#send'));
+    await page.waitForFunction(()=>fixture.writes.length===2);
+    assert.equal(await page.evaluate(()=>fixture.writes[1].body.body),'Keep caption\n\n'+rocket);
+    await field.fill('Newer draft');
+    await page.evaluate(()=>fixture.writes[1].reject(Error('Refused sticker')));
+    await page.locator('#compose-error').filter({hasText:/Refused sticker/}).waitFor();
+    assert.equal(await field.inputValue(),'Newer draft');
+    assert.equal(await chip.isVisible(),false);
+    await page.evaluate(({wave,rocket})=>{fixture.incoming('A caption\n\n'+rocket);fixture.incoming('> '+wave+'\n\n    '+wave+'\n\n'+wave.replace('an1/wave','an1/unknown'));},{wave,rocket});
+    await timeline.locator('.msg.in').getByText(/an1\/unknown/).waitFor();
+    assert.equal(await timeline.locator('.msg.in .media-inline').count(),1,'quote, code and unknown names must remain text');
+    await timeline.locator('.msg.in .media-inline img[alt="Rocket sticker"]').waitFor();
+    assert.equal(assets.length,1,'one lazy, local pack');
+    const gif=Buffer.from('R0lGODlhKAAoAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAEgAAACwAAAAAKAAoAAACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQAh+QQAEgAAACwAAAAAKAAoAIAAAP8AAAACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQA7','base64');
+    await page.evaluate(bytes=>fixture.setAnimation(bytes,false),[...gif]);
+    await timeline.getByText('Not available',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>fixture.fileReads),[]);
+    await page.evaluate(()=>fixture.setAnimation(fixture.gif,true));
+    await timeline.locator('.file-with-motion').scrollIntoViewIfNeeded();
+    const animation=timeline.locator('.inline-file-motion');
+    await animation.waitFor();
+    assert.equal(await animation.getAttribute('aria-label'),touch?'Play little.gif':'Pause little.gif');
+    await press(animation);
+    await animation.locator(touch?'img':'canvas').waitFor();
+    await page.evaluate(()=>fixture.incoming('Refresh with playback'));
+    await timeline.getByText('Refresh with playback',{exact:true}).waitFor();
+    await animation.locator(touch?'img':'canvas').first().waitFor();
+    assert.deepEqual(await page.evaluate(()=>fixture.fileReads),[{id:'1'.repeat(32),dir:'in',index:0}]);
+    await press(timeline.locator('.file-with-motion').getByRole('button',{name:'Open',exact:true}));
+    const viewer=page.getByRole('dialog',{name:'little.gif'});
+    await viewer.locator('.file-motion').waitFor();
+    await press(viewer.getByRole('button',{name:'Close preview'}));
+    await page.evaluate(()=>fixture.setAnimation(fixture.gif,false));
+    await timeline.getByText('Not available',{exact:true}).waitFor();
+    await animation.waitFor({state:'detached'});
+    await open();
+    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),press(button('Add your own'))]);
+    await chooser.setFiles({name:'little.gif',mimeType:'image/gif',buffer:gif});
+    await page.locator(touch?'#attach-list canvas':'#attach-list img').waitFor();
+    assert.equal(await field.inputValue(),'Newer draft');
+    await press(page.locator('#send'));
+    await page.waitForFunction(()=>fixture.writes.length===3);
+    assert.deepEqual(await page.evaluate(()=>fixture.uploads),[{name:'little.gif',size:gif.length,bytes:[...gif]}]);
+    assert.equal(await page.evaluate(()=>fixture.writes[2].body.body),'Newer draft');
+    assert.deepEqual(errors,[]);
+   } finally { await page.close(); }
+  }
+ } finally {await browser.close();await new Promise(r=>server.close(r));}
+});
+
+test('MEL-951 Classic keeps online choices opt-in and MEL-953 opens the whole emoji list',async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ const origin='http://127.0.0.1:'+server.address().port;
+ try{
+  for(const [width,height] of [[1440,960],[390,844],[320,592]]){
+   const touch=width<500;
+   const page=await browser.newPage({viewport:{width,height},hasTouch:touch,isMobile:touch,reducedMotion:touch?'reduce':'no-preference'});
+   page.setDefaultTimeout(3500);
+   const errors=[];
+   page.on('pageerror',err=>errors.push(err.message));
+   page.on('request',req=>{if(!req.url().startsWith(origin+'/')&&!req.url().startsWith('blob:'))errors.push('external request');});
+   const field=page.locator('#body'),dialog=page.locator('.pack-dialog'),grid=dialog.locator('.pack-results');
+   const control=(name,scope=dialog)=>scope.getByRole('button',{name,exact:true});
+   const press=locator=>touch?locator.tap():locator.click();
+   const open=()=>press(page.locator('#media-picker'));
+   const fits=async()=>assert(await dialog.evaluate(n=>n.scrollWidth<=n.clientWidth&&n.getBoundingClientRect().top>=0&&n.getBoundingClientRect().bottom<=innerHeight),'All controls fit at '+width);
+   try {
+    await page.goto(origin+'/?skin=classic&online');
+    await page.waitForFunction(()=>window.ready);
+    await page.evaluate(()=>fixture.open('c'.repeat(64)));
+    await field.fill('Caption');await open();
+    await control('Search online').waitFor();
+    await dialog.getByRole('searchbox').fill('kept private');
+    await press(control('GIFs'));
+    await dialog.getByText(/IP address and searches/).waitFor();
+    await fits();
+    assert.deepEqual(await page.evaluate(()=>fixture.lookups),[]);
+    await press(control('Enable KLIPY'));
+    await control('Add trending 1 GIF').locator('img,canvas').waitFor();
+    const box=dialog.getByRole('searchbox');
+    assert.equal(await box.inputValue(),'');
+    assert.deepEqual(await page.evaluate(()=>fixture.lookups[0]),['gif','',1]);
+    await fits();
+    await press(control('Search for love'));
+    await control('Add love 1 GIF').waitFor();
+    await press(control('Load more'));
+    await control('Add love 2 GIF').waitFor();
+    await box.fill('broken');
+    await press(control('Retry broken 1 GIF'));
+    await page.waitForFunction(()=>!!fixture.releaseImage);
+    const busy=control('Add broken 1 GIF');
+    assert.equal(await busy.getAttribute('aria-disabled'),'true');
+    await busy.focus();await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(()=>fixture.lookups.filter(a=>a[0]==='picture'&&a[1]==='broken-1').length),2);
+    assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+    assert.equal(await field.inputValue(),'Caption');
+    await page.evaluate(()=>fixture.releaseImage());
+    await busy.locator('img,canvas').waitFor();
+    assert.equal(await busy.getAttribute('aria-disabled'),null);
+    await box.fill('slow');
+    await page.waitForFunction(()=>!!fixture.releaseQuery);
+    await box.fill('dog');
+    await control('Add dog 1 GIF').waitFor();
+    await page.evaluate(()=>fixture.releaseQuery());
+    assert.equal(await control('Add slow 1 GIF').count(),0);
+    await press(control('Favorite dog 1 GIF'));
+    await press(control('Add dog 1 GIF'));
+    await page.locator('#media-chip').getByText('dog 1 GIF',{exact:true}).waitFor();
+    assert.equal(await field.inputValue(),'Caption');
+    assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+    await press(control('Remove dog 1 GIF',page));await field.fill('');
+    await open();await control('Send dog 1 GIF').locator('img,canvas').waitFor();
+    assert.equal(await control('Favorite dog 1 GIF').getAttribute('aria-pressed'),'true');
+    const start=Date.now();
+    await press(control('Send dog 1 GIF'));
+    await page.locator('#timeline .media-inline').first().waitFor();
+    assert.ok(Date.now()-start<1100,'pending bubble before the answer');
+    await page.waitForFunction(()=>fixture.writes.length===1);
+    assert.deepEqual(await page.evaluate(()=>fixture.writes.map(w=>w.body.body)),['🎞️ [GIF · KLIPY · dog-1]']);
+    await field.fill('Newer');await page.evaluate(()=>fixture.writes[0].reject(Error('Held online refusal')));
+    await page.locator('#compose-error').filter({hasText:'Held online refusal'}).waitFor();
+    assert.equal(await field.inputValue(),'Newer');
+    await page.evaluate(()=>fixture.incoming('🎞️ [GIF · KLIPY · reader-1]'));
+    const incoming=page.locator('#timeline .msg.in [data-online-clip]');
+    await incoming.scrollIntoViewIfNeeded();
+    assert.equal(await page.evaluate(()=>fixture.lookups.some(a=>a.includes('reader-1'))),false);
+    await press(control('Load from KLIPY',incoming));
+    await incoming.getByText('KLIPY · Test studio').waitFor();
+    await open();await press(control('Turn off KLIPY'));
+    await incoming.getByText('KLIPY is off on this device.').waitFor();
+    await page.evaluate(()=>fixture.takeKey());
+    await control('GIFs').waitFor({state:'detached'});
+    assert.equal(await control('Search online').count(),0);
+    await press(control('Emoji'));
+    await control('Insert 😀').waitFor();
+    assert(await grid.locator('.pack-emoji button').count()>1000);
+    await fits();await box.fill('rocket');await press(control('Insert 🚀'));
+    assert((await field.inputValue()).includes('🚀'));
+    await press(page.locator('#timeline .react-pick summary').first());
+    await press(control('More emoji',page));
+    await control('React 😀').waitFor();
+    await box.fill('rocket');await press(control('React 🚀'));
+    await page.waitForFunction(()=>fixture.reacted.length===1);
+    assert.equal(await page.evaluate(()=>fixture.reacted[0].emoji),'🚀');
+    assert.equal(await page.evaluate(()=>fixture.writes.length),1);
+    assert.deepEqual(errors,[]);
+   } finally { await page.close(); }
   }
  }finally{await browser.close();await new Promise(r=>server.close(r));}
 });

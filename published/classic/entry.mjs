@@ -1,3 +1,4 @@
+import {mountMediaPicker,splitMediaDraft,mediaText,mediaSummary,motionButton,isAnimatedImageBytes,draftPicture,mountAnimation} from './media-picker.mjs';
 import {watchVisibleRows} from './visible-rows.mjs';
 import {nativeActivityDetail} from './native-activity.mjs';
 import {mountVideoFile,videoFileName} from './video-file.mjs';
@@ -233,13 +234,24 @@ const pending = workspaceState ? (workspaceState[pendingKey] ??= {busy: false}) 
 const pendingChanged = () => { if (alive) syncComposer(); };
 const pendingAccepted = ({key, text, files, reply, answering}) => {
   if (!alive || state.draftKey !== key || !samePickedQuote(state.dmReply?.fragment,reply?.fragment)) return;
-  if ($('body').value === text) { $('body').value = ''; grow(); state.typedFor = null; state.mentions = []; state.mentionText = ''; }
+  if (mediaDraft.value() === text) { mediaDraft.restore(''); grow(); state.typedFor = null; state.mentions = []; state.mentionText = ''; }
   if (reply && state.dmReply?.id === reply.id && samePickedQuote(state.dmReply.fragment,reply.fragment)) setDMReply(null);
   if (answering && state.answering?.id === answering.id) setAnswering(null);
   dropFiles(files); keepDraft();
 };
 pending.changed = pendingChanged; pending.accepted = pendingAccepted;
 Object.defineProperty(state, 'sending', {get: () => pending.busy, set: value => {pending.busy = value; pending.changed?.();}});
+
+const mediaDraft = mountMediaPicker({
+  host, fingerprint:()=>state.overview?.me?.fingerprint,
+  quick:()=>state.dm && !state.files.length && !state.dmReply && !state.dmAgent && !state.answering &&
+    !selectedAgentPIDs().length && !topicFresh[state.dm] && !state.sending && !groupContextWaiting(),
+  submit:()=>void send(),
+  root, el, field:$("body"), trigger:$("media-picker"), chip:$("media-chip"), signal:abort.signal,
+  canAttach:() => filesAllowed(), attach:() => $("file-input").click(),
+  current:() => JSON.stringify([state.gen,state.draftKey,targetId(),topicSelections[state.dm],topicFresh[state.dm],state.dmReply?.id,state.answering?.id]),
+  changed() { noteTyping(); closeMentions(); keepDraft(); syncComposer(); },
+});
 
 const modules = { typing: () => import('./typing.mjs'), drivespace: () => import('./drivespace.mjs'),
   'drivespace-setup': () => import('./drivespace-setup.mjs'), 'assistant-setup': () => import('./assistant-setup.mjs') };
@@ -554,23 +566,25 @@ function syncVisibleRead() {
 }
 function prepareMediaRender(t,kind) {
  const next=new Map();
- for(const m of attentionRows(t,kind))if(!m.deleted)for(const [i,f] of (m.attachments||m.files||[]).entries())if(videoFileName(f.name)){const dir=kind==='dm'&&humanGroup(t)&&(m.synced_from||m.via)?'in':m.dir;next.set(dir+':'+m.id+':'+(f.index===undefined?i:f.index),JSON.stringify([m.revision||0,revisionKeyOf(m),f.name,f.size,f.openable,f.availability]));}
+ for(const m of attentionRows(t,kind))if(!m.deleted)for(const [i,f] of (m.attachments||m.files||[]).entries())if(videoFileName(f.name)||/\.(?:gif|webp)$/i.test(f.name)){const dir=kind==='dm'&&humanGroup(t)&&(m.synced_from||m.via)?'in':m.dir;next.set(dir+':'+m.id+':'+(f.index===undefined?i:f.index),JSON.stringify([m.revision||0,revisionKeyOf(m),f.name,f.size,f.openable,f.availability]));}
  for(const [key,item]of videoFiles)if(next.get(key)!==item.signature){item.player.deactivate();item.player.destroy();videoFiles.delete(key);}
 }
-function videoFileSlot(m,file,index,openable) {
+function mediaFileSlot(m,file,index,video) {
  const key=m.dir+':'+m.id+':'+index,signature=JSON.stringify([m.revision||0,revisionKeyOf(m),file.name,file.size,file.openable,file.availability]),old=videoFiles.get(key);
  if(old&&old.signature===signature)return old.node;
- old?.player.destroy();const host=currentHost,epoch=mediaEpoch,node=el('span',{class:'file-video'});
- const player=mountVideoFile({root:node,file:{...file,openable},sniffVideo,load:()=>host.file(m.id,index,m.dir),download:async()=>{const f=await host.file(m.id,index,m.dir);if(!alive||host!==currentHost||epoch!==mediaEpoch)return;const url=URL.createObjectURL(new Blob([f.bytes],{type:'application/octet-stream'}));state.opened.push(url);const link=el('a',{href:url,download:file.name,class:'text-btn'},'Download '+file.name);node.append(link);link.click();},allowed:()=>alive&&host===currentHost&&epoch===mediaEpoch&&nativeVisible,onVisibility:host.android?.onVisibility?.bind(host.android)});
+ old?.player.destroy();const host=currentHost,epoch=mediaEpoch,node=el('span',{class:video?'file-video':'file-animation'});
+ const source={root:node,file:{...file,openable:true},load:()=>host.file(m.id,index,m.dir),
+   allowed:()=>alive&&host===currentHost&&epoch===mediaEpoch&&nativeVisible,onVisibility:host.android?.onVisibility?.bind(host.android)};
+ const player=video?mountVideoFile({...source,sniffVideo,download:async()=>{const f=await host.file(m.id,index,m.dir);if(!alive||host!==currentHost||epoch!==mediaEpoch)return;const url=URL.createObjectURL(new Blob([f.bytes],{type:'application/octet-stream'}));state.opened.push(url);const link=el('a',{href:url,download:file.name,class:'text-btn'},'Download '+file.name);node.append(link);link.click();}}):mountAnimation({...source,el});
  videoFiles.set(key,{node,player,signature});return node;
 }
 function scheduleDraft(conv) {
  const active=state.dm===conv,raw=active?null:state.drafts['dm:'+conv]||{};
- return {text:active?$('body').value:raw.text||'',files:active?state.files:raw.files||[],topic:topicSelections[conv]||undefined,newTopic:!!topicFresh[conv],replyTo:active?state.dmReply?.id:raw.reply?.id,fragment:active?state.dmReply?.fragment:raw.reply?.fragment,agent:active?state.dmAgent:raw.agent};
+ return {text:active?mediaDraft.value():raw.text||'',files:active?state.files:raw.files||[],topic:topicSelections[conv]||undefined,newTopic:!!topicFresh[conv],replyTo:active?state.dmReply?.id:raw.reply?.id,fragment:active?state.dmReply?.fragment:raw.reply?.fragment,agent:active?state.dmAgent:raw.agent};
 }
 function applyScheduleDraft(conv,next) {
  if(state.dm!==conv){const key='dm:'+conv,old=state.drafts[key]||{};state.drafts[key]={...old,text:next.text,files:next.files,reply:next.replyTo?old.reply:null};return;}
- $('body').value=next.text;const write=$('write-body');if(write)write.value=next.text;
+ mediaDraft.restore(next.text);const write=$('write-body');if(write)write.value=next.text;
  dropFiles(state.files.filter(f=>!(next.files||[]).includes(f)));state.files=next.files||[];
  if(!next.replyTo&&state.dmReply)setDMReply(null);
  if(!next.text){state.mentions=[];state.mentionText='';state.typedFor=null;}
@@ -679,7 +693,7 @@ const mentionName = (s) => String(s || "").replace(/[\[\]\r\n]/g, "").trim().sli
 const mentionPlain = (s) => typeof s === "string" ? s.replace(mentionRef, (all, name, kind, id) => kind!=="collective" || parseCollective("agentnet:collective/"+id)?"@"+name:all) : s;
 const collapsedText = s => mentionPlain(maskSpoilers(s || ""));
 const firstLine = (s, n) => {
-  const l = previewText(collapsedText(s)).split("\n")[0]; // a person mention reads as @Name
+  const l = previewText(collapsedText(mediaSummary(s))).split("\n")[0]; // a person mention reads as @Name
   return l.length > n ? l.slice(0, n - 1).trimEnd() + "…" : l;
 };
 const announce = (t) => { if (alive) $("live").textContent = t; };
@@ -929,7 +943,7 @@ function dropFiles(sent) {
 function pendingChips(ul, removed) {
   ul.hidden = !state.files.length;
   fill(ul, ...state.files.map((f) => el("li", { class: "attach-chip" },
-    f.url ? el("img", { src: f.url, alt: "", class: "attach-thumb" }) : el("span", { class: "file-icon", "aria-hidden": "true" }, fileExt(f.name)),
+    f.url ? draftPicture(el, f.url) : el("span", { class: "file-icon", "aria-hidden": "true" }, fileExt(f.name)),
     el("span", { class: "file-text" }, el("span", { class: "file-name" }, f.name), el("span", { class: "file-size" }, (f.nativeReading ? "Adding…" : f.nativeError ? "Couldn’t attach · remove and drop again" : size(f.size)) + (f.reattachRequired ? " · Reattach after restart" : ""))),
     el("button", { type: "button", class: "icon-btn remove-file", "aria-label": "Remove " + f.name, title: "Remove",
       onclick: () => { removeFile(f.key); if (removed) removed(); } }, "×"))));
@@ -982,7 +996,7 @@ function fileChips(m, files) {
   return el("div", { class: "files" }, files.map((f, i) => {
     const idx = f.index === undefined ? i : f.index;
     if(waitsForTap(f))return el("span",{class:"file"},el("span",{class:"file-icon","aria-hidden":"true"},fileExt(f.name)),el("span",{class:"file-text"},el("span",{class:"file-name"},f.name),el("span",{class:"file-size"},size(f.size))),messageFileSlot(el, () => fileFetchSlot(m,f,idx)));
-    if(videoFileName(f.name)&&(!sentHere||f.openable===true)&&f.openable!==false&&!['requestable','requested','unavailable'].includes(f.availability))return messageFileSlot(el, () => videoFileSlot(m,f,idx,true));
+    if(videoFileName(f.name)&&(!sentHere||f.openable===true)&&f.openable!==false&&!['requestable','requested','unavailable'].includes(f.availability))return messageFileSlot(el, () => mediaFileSlot(m,f,idx,true));
     // An opened file keeps its Download link when the view is drawn again.
     const rev = Number(m.revision || 0), revKey = revisionKeyOf(m);
     for (const viewer of root.querySelectorAll(".file-viewer")) {
@@ -1005,11 +1019,16 @@ function fileChips(m, files) {
             : open;
     const toDrive = state.dm && state.dmData && state.dmData.peer.person && (sentHere ? f.openable === true : f.availability !== "unavailable" && f.openable !== false)
       && el("button", { type: "button", class: "text-btn file-drive", title: "Copy this file to the DM's Google Drive space (outside encryption)", onclick: () => saveToDrive(m, idx, f.name) }, "To project space…");
-    return el("span", { class: "file" }, el("span", { class: "file-icon", "aria-hidden": "true" }, fileExt(f.name)),
+    const card = el("span", { class: "file" }, el("span", { class: "file-icon", "aria-hidden": "true" }, fileExt(f.name)),
       el("span", { class: "file-text" }, el("span", { class: "file-name" }, f.name),
         el("span", { class: "file-size" }, f.saved ? "Saved: " + f.saved : size(f.size)),
         f.note && el("span", { class: "file-note" }, f.note)),
       action, toDrive, slot);
+    // No speculative requests for unavailable history, big or cleared files.
+    if (action === open && f.openable === true && f.size > 0 && f.size <= 3 * 1024 * 1024 && /\.(?:gif|webp)$/i.test(f.name)) {
+      return el("span",{class:"file-with-motion"},messageFileSlot(el, () => mediaFileSlot(m,f,idx,false)),card);
+    }
+    return card;
   }));
 }
 
@@ -1056,7 +1075,7 @@ async function openFile(id, i, name, button, slot, dir, rev = 0, revKey = "") {
       if (!alive || gen !== state.gen || !isCurrentFileRevision(id, dir, rev, revKey)) { URL.revokeObjectURL(url); return; }
       state.opened.push(url);
       const viewer = el("dialog", { class: "file-viewer", "aria-label": name, "data-file-open": id + ":" + i, "data-file-dir": dir, "data-file-rev": String(rev), ...(revKey ? { "data-file-rev-key": revKey } : {}) },
-        picture,
+        isAnimatedImageBytes(bytes) ? motionButton(el, picture, name, "file-motion", 1024) : picture,
         el("div", { class: "file-viewer-actions" },
           el("a", { href: url, download: name, class: "text-btn" }, "Save " + name),
           state.overview?.person && el("button", { type: "button", class: "btn", onclick: () => editProfilePicture("", url) }, "Use as my picture"),
@@ -3041,7 +3060,7 @@ function beginDM(id, readEntry = true) {
     state.replyReceiver = null;
     state.replyReceiverHost = null;
     state.receiverCatalog = null;
-    $("body").value = "";
+    mediaDraft.restore("");
     grow();
     setKind("message");
     setAnswering(null);
@@ -3148,7 +3167,7 @@ function showPendingGroup(opening){
   fill(notice,el("p",{},groupContextWait));
   fill($("timeline"),el("p",{class:"hint"},"Waiting for verified group details."));
   const draft=state.draftKey===null&&state.drafts["dm:"+state.dm];
-  if(draft){$("body").value=draft.text||"";state.files=draft.files||[];renderPending();grow();}
+  if(draft){mediaDraft.restore(draft.text||"");state.files=draft.files||[];renderPending();grow();}
   showPane("conv");if(opening)commitConversation();setHubBack();syncComposer();
 }
 
@@ -3308,14 +3327,14 @@ async function askGuestUpdate(p) {
   const id = existing?.id || (await api("/api/dm/new", {address: p.address})).id;
   $("dialog").close();
   await loadOverview(); await openDM(id);
-  $("body").value = guestUpdateDraft(member);
+  mediaDraft.restore(guestUpdateDraft(member));
   grow(); keepDraft(); $("body").focus();
 }
 
 // dmMsg is one DM message. Who wrote it is what the sending AgentNet says,
 // shown as that: a person's name is their claim, an agent is marked.
 function dmMsg(m, t, prev, compact = false) {
-  if (m._local) return el("li", {id:"m-"+m.id,class:"msg out"}, el("div", {class:"col"}, el("div", {class:"bubble"}, m.pid && el("p", {"data-agent-recipient":"",title:m.pid}, "To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")), !compact && el("p", {class:"body"}, collapsedText(shownWithoutMarker(m.body))), el("p",{class:"hint"},(m.attachments || m.files || []).map(f=>f.name).join(", "))), el("div", {class:"foot",role:"status"}, m.state_text, m._failed && el("button", {type:"button",class:"text-btn",onclick:m._retry}, "Retry"))));
+  if (m._local) return el("li", {id:"m-"+m.id,class:"msg out"}, el("div", {class:"col"}, el("div", {class:"bubble"}, m.pid && el("p", {"data-agent-recipient":"",title:m.pid}, "To @"+(agentOf(m.pid)?agentName(agentOf(m.pid)):"agent")), !compact && pendingBody(m), el("p",{class:"hint"},(m.attachments || m.files || []).map(f=>f.name).join(", "))), el("div", {class:"foot",role:"status"}, m.state_text, m._failed && el("button", {type:"button",class:"text-btn",onclick:m._retry}, "Retry"))));
   if (m.event) {
     return el("li", { id: "m-" + m.id, class: "event-line" }, el("span", {}, m.event), el("time", { datetime: m.sent_at || m.at, title: fullStamp(m.sent_at || m.at) }, sentWhen(m)));
   }
@@ -3807,7 +3826,8 @@ function mentionNodes(text, t = state.dmData) {
   return out;
 }
 function formattedNodes(text, compact = false, quote = false) {
-  return messageMarkdown(text, { el, compact, ...(quote ? {quoteDocument:root.ownerDocument,parseCollective}:{}),
+  return messageMarkdown(text, { el, compact, ...(quote ? {quoteDocument:root.ownerDocument,parseCollective,
+    media:text?.includes(" · an1/") || text?.includes(" · KLIPY · ") ? mediaDraft.line : undefined}:{}),
     mention: raw => compact ? [mentionPlain(raw)] : mentionNodes(raw, state.dm ? state.dmData : null) });
 }
 // decodeMentions gives text as it is edited (@Name) and its exact mentions.
@@ -4291,7 +4311,7 @@ function startSend(key, text, files, reply, answering, t, kind, retry, id, topic
     topic, _topicRoot: topicRoot, dir: "out", from: state.overview?.me?.address || "", body: quotedBody(reply?.fragment,text), kind, at: new Date().toISOString(), reply_to: reply?.id || answering?.id || "", quote: reply?.id || "",
     attachments: files.map(f => ({name:f.name,size:f.size,openable:false})), files: files.map(f => ({name:f.name,size:f.size,openable:false})) }, retry);
   if (!resending && alive && state.draftKey === key && samePickedQuote(state.dmReply?.fragment,reply?.fragment)) {
-    if ($("body").value === text) { $("body").value = ""; grow(); state.typedFor = null; state.mentions = []; state.mentionText = ""; }
+    if (mediaDraft.value() === text) { mediaDraft.restore(""); grow(); state.typedFor = null; state.mentions = []; state.mentionText = ""; }
     if (reply && state.dmReply === reply) setDMReply(null);
     if (answering && state.answering === answering) setAnswering(null);
     // Asked: the composer writes to the conversation again (as Comic does);
@@ -4304,7 +4324,7 @@ function failSend(id, key, ws, text, files, reply, answering, reason, mentions, 
   if (!sends.fail(id, reason)) return; // a pushed durable message already merged
   if (!alive) return; // the current renderer owns drafts; this failed turn keeps its Retry
   const here = alive && wsNow() === ws && state.draftKey === key;
-  const d = here ? {text: $("body").value, files: state.files, agent: state.dm ? state.dmAgent : null, reply:state.dmReply} : draftsOf(ws)[key] || {text:"",files:[]};
+  const d = here ? {text: mediaDraft.value(), files: state.files, agent: state.dm ? state.dmAgent : null, reply:state.dmReply} : draftsOf(ws)[key] || {text:"",files:[]};
   // Restore only into an empty draft still aimed where this send was: a newer chosen
   // assistant keeps its target even with no text, and an assistant that can no longer
   // be asked is not replaced by the conversation. Otherwise this turn keeps its Retry.
@@ -4312,7 +4332,7 @@ function failSend(id, key, ws, text, files, reply, answering, reason, mentions, 
   const restore = !followup && !d.text && !(d.files || []).length && !d.reply && !newerTarget && eligible;
   if (restore) {
     if (here) {
-      $("body").value = text; state.mentions = mentions || []; state.mentionText = text; grow();
+      mediaDraft.restore(text); state.mentions = mentions || []; state.mentionText = $("body").value; grow();
       state.files = files; renderPending(); if (reply) setDMReply(reply, !agent); if (answering) setAnswering(answering); if (agent && !state.dmAgent && agentOf(agent)) setDMAgent(agentOf(agent)); /* never over a newer target */ keepDraft(); syncComposer();
     } else draftsOf(ws)[key] = {...d, text, files, reply, answering, mentions, ...(agent ? {agent} : {})};
     sends.remove(id);
@@ -4329,7 +4349,7 @@ async function sendDM(retry) {
     // loading (a list row opens at its latest message) no longer moves the view.
     if (state.messageOpening?.conv === t.id) state.messageOpening = null;
     trackMentions();
-    const text=$("body").value, mentions=(state.mentions || []).slice(), agents=selectedAgentPIDs(text,mentions);
+    const text=mediaDraft.value(), mentions=(state.mentions || []).slice(), agents=selectedAgentPIDs(text,mentions);
     if (agents.length > 1) {
       try{agents.forEach(selectedComposerFollowup);}catch(e){$("compose-error").textContent=e.message;return;}
       if (askGone()) { kindHint(); return; }
@@ -4340,7 +4360,7 @@ async function sendDM(retry) {
       const group=sendID();
       const plans=agents.map((agent,index)=>({id:sendID(),key,text,reply:state.dmReply?.fragment?state.dmReply:null,agent,files:files.map(f=>({...f,staged:index===0?f.staged:"",url:null})),kind,t,topic,mentions,receiverSelection,nativeReceiver,nativeSessions,receiverContext,fanout:true,group,followup:selectedComposerFollowup(agent),host:currentHost,ws:wsNow(),me:state.overview?.me}));
       if (topicFresh[t.id]) {topicSelections[t.id]=topic;topicFresh[t.id]=false;}
-      $("body").value="";state.mentions=[];state.mentionText="";state.dmAgent=null;state.typedFor=null;
+      mediaDraft.restore("");state.mentions=[];state.mentionText="";state.dmAgent=null;state.typedFor=null;
       if (state.dmReply?.fragment) setDMReply(null);
       state.files=state.files.filter(f=>!files.includes(f));grow();renderPending();keepDraft();syncComposer();
       await Promise.all(plans.map(plan=>sendDM(plan)));
@@ -4349,7 +4369,7 @@ async function sendDM(retry) {
     }
   }
   if(!retry){try{requestPIDs().forEach(selectedComposerFollowup);}catch(e){$("compose-error").textContent=e.message;return;}}
-  const {key,text,reply,agent,files,kind} = retry || {key:state.draftKey,text:$("body").value,reply:state.dmReply,agent:state.dmAgent,files:state.files.slice(),kind:kindValue()==="task"?"task":"question"};
+  const {key,text,reply,agent,files,kind} = retry || {key:state.draftKey,text:mediaDraft.value(),reply:state.dmReply,agent:state.dmAgent,files:state.files.slice(),kind:kindValue()==="task"?"task":"question"};
   const topic = retry ? retry.topic : topicFresh[t.id] ? sendID() : topicSelections[t.id] || "";
   const group = retry?.group || "";
   const id = retry?.id || sendID(), mentions = retry?.mentions || (state.mentions || []).slice();
@@ -4784,7 +4804,7 @@ function beginThread(id, readEntry = true) {
     state.receiverCatalog = null;
     state.targetCatalog = null;
     state.targetCatalogSeq = (state.targetCatalogSeq || 0) + 1;
-    $("body").value = "";
+    mediaDraft.restore("");
     grow();
     setKind("message");
     setAnswering(null);
@@ -5044,7 +5064,7 @@ function reactPicker(m, conv) {
   });
   d.append(el("summary", { "aria-label": "Add a reaction", title: "Add a reaction" }, "＋"),
     el("div", { class: "react-menu", role: "group", "aria-label": "Choose a reaction" },
-      el("div", { class: "react-head" }, el("strong", {}, "Choose a reaction"), el("button", { type: "button", class: "react-close", "aria-label": "Close", onclick: close }, "✕")),
+      el("div", { class: "react-head" }, el("button", { type: "button", class: "text-btn", onclick:()=>{ close();mediaDraft.openEmoji(send); } },"More emoji"), el("button", { type: "button", class: "react-close", "aria-label": "Close", onclick: close }, "✕")),
       el("div", { class: "react-grid" }, reactionChoices(quickEmoji).map((e) => el("button", { type: "button", "aria-label": "React " + e, onclick: () => send(e) }, e)))));
   return d;
 }
@@ -5273,7 +5293,7 @@ function editInPlace(m, conv, bubble, rebased = null) {
     const locked = saving || stale;
     fileList.hidden = !draftFiles.length;
     fill(fileList, ...draftFiles.map(f => el("li", { class: "attach-chip", "data-edit-file": f.kind === "keep" ? "keep:" + f.keep : "new:" + f.key },
-      f.url ? el("img", { src: f.url, alt: "", class: "attach-thumb" }) : el("span", { class: "file-icon", "aria-hidden": "true" }, fileExt(f.name)),
+      f.url ? draftPicture(el, f.url) : el("span", { class: "file-icon", "aria-hidden": "true" }, fileExt(f.name)),
       el("span", { class: "file-text" },
         el("span", { class: "file-name" }, f.name),
         el("span", { class: "file-size" }, (f.kind === "new" ? "New · " : "") + size(f.size))),
@@ -5536,6 +5556,13 @@ function bodyOf(m) {
     body.spoilerSource = { id: m.id, dir: m.dir, from: m.from, revision: m.revision, text };
   if (canDo(m, "edit")) body.editSource = editSourceOf(m);
   return body;
+}
+
+// An optimistic bubble uses the picked item before an answer arrives.
+function pendingBody(m, files = []) {
+  const {caption, item} = splitMediaDraft(shownWithoutMarker(m.body));
+  const text = [collapsedText(caption), ...files].filter(Boolean).join("\n");
+  return el("p", {class:"body"}, text, item && mediaDraft.line(mediaText(item),true));
 }
 
 function messageBody(m) {
@@ -5869,7 +5896,7 @@ async function openMessage(ref) {
 }
 
 function renderMsg(m, byId, prev, t) {
-  if (m._local) return el("li", {id:"m-"+m.id,class:"msg out"}, el("div", {class:"col"}, el("div", {class:"bubble"}, el("p", {class:"body"}, [collapsedText(shownWithoutMarker(m.body)),...(m.attachments || m.files || []).map(f=>f.name)].filter(Boolean).join("\n"))), el("div", {class:"foot",role:"status"}, m.state_text, m._failed && el("button", {type:"button",class:"text-btn",onclick:m._retry}, "Retry"))));
+  if (m._local) return el("li", {id:"m-"+m.id,class:"msg out"}, el("div", {class:"col"}, el("div", {class:"bubble"}, pendingBody(m, (m.attachments || m.files || []).map(f=>f.name))), el("div", {class:"foot",role:"status"}, m.state_text, m._failed && el("button", {type:"button",class:"text-btn",onclick:m._retry}, "Retry"))));
   const cont = continues(m, prev);
   const parent = m.reply_to && byId[m.reply_to];
   const actions = m.actions || [];
@@ -6523,10 +6550,10 @@ state.typedFor = null;
 // retargetDraft: the person chose this target in the mention list, with the
 // To line in view, so the text typed so far now belongs to it.
 function retargetDraft() {
-  if ($("body").value) state.typedFor = { key: state.draftKey, to: targetId() };
+  if (mediaDraft.hasContent()) state.typedFor = { key: state.draftKey, to: targetId() };
 }
 function noteTyping() {
-  if (!$("body").value) { state.typedFor = null; return; }
+  if (!mediaDraft.hasContent()) { state.typedFor = null; return; }
   if (!state.typedFor) state.typedFor = { key: state.draftKey, to: targetId() };
 }
 function boundElsewhere() {
@@ -6592,7 +6619,7 @@ function setAnswering(m) {
 // empty message.
 function keepDraft() {
   if (state.draftKey === null) return;
-  const text = $("body").value;
+  const text = mediaDraft.value();
   if (text || state.answering || state.dmReply || state.dmAgent || state.deviceAgentID || state.replyReceiver || state.replyReceiverHost || state.files.length) {
     state.drafts[state.draftKey] = { text, origin:state.dm?{kind:"dm",id:state.dm}:{kind:"thread",id:state.thread,binding:state.data?directBinding(state.data):undefined}, ...(state.dm?{topic:topicSelections[state.dm]||"",newTopic:!!topicFresh[state.dm]}:{}), kind: kindValue(), answering: state.answering, reply: state.dmReply, plain_reply: !!state.dmReply && !!state.dmPlainReply, agent: state.dmAgent, agent_id: state.dm ? "" : state.deviceAgentID || "", files: state.files, typedFor: state.typedFor, mentions: validMentions(state.mentions, text), reply_receiver: state.replyReceiver, ...(state.replyReceiverHost ? { reply_receiver_host: state.replyReceiverHost } : {}) };
   }
@@ -6601,7 +6628,7 @@ function keepDraft() {
 
 function restoreDraft(key, t) {
   const d = state.drafts[key];
-  $("body").value = d ? d.text : "";
+  mediaDraft.restore(d ? d.text : "");
   state.mentions = validMentions(d && d.mentions, $("body").value); // exact as kept, or dropped visibly, never matched by name
   if (d && Array.isArray(d.mentions) && state.mentions.length < d.mentions.length) announce("Some mentions in this draft are no longer exact; their text stays.");
   state.mentionText = $("body").value;
@@ -6636,6 +6663,7 @@ function restoreDraft(key, t) {
 function syncComposer() {
   $("mention-button").hidden = !state.dm || dmHumanGuest() && !guestAuthor(); // a guest mentions only while joined
   $("mention-button").disabled = state.sending;
+  $("media-picker").hidden = !state.dm && !state.answering;
   $("mention-button").setAttribute("aria-label", "Mention a person or assistant");
   $("mention-button").title = "Mention a person or assistant (" + (mac ? "⌘2" : "Ctrl+2") + ")";
   $("mention-button").setAttribute("aria-keyshortcuts", mac ? "Meta+2" : "Control+2");
@@ -6645,6 +6673,7 @@ function syncComposer() {
     const blocked = !d || !!d.frozen || revoked || (dmHumanGuest(d) && !guestAuthor(d)) || (dmVisitor(d) && !selectedAgentPIDs().some(pid => agentOf(pid)?.can_ask));
     $("composer").hidden = dmVisitor(d) && blocked;
     $("body").disabled = blocked;
+    $("media-picker").disabled = blocked || state.sending || askGone();
     $("send").disabled = blocked || state.files.some(file => file.nativeReading || file.nativeError) || state.sending || askGone();
     const a = state.dmAgent && agentOf(state.dmAgent);
     // Asking an agent: a question, or a task when the invitation lets you give it tasks.
@@ -6672,6 +6701,7 @@ function syncComposer() {
   if (t && !asks && kindValue() !== "message" && !state.answering) setKind("message");
   const blocked = !t || !!t.key.pending;
   $("body").disabled = blocked;
+  $("media-picker").disabled = blocked || state.sending || !state.answering;
   $("send").disabled = blocked || state.files.some(file => file.nativeReading || file.nativeError) || state.sending || deviceAgentMissing();
   $("kind").disabled = blocked || !!state.answering;
   $("body").placeholder = !t ? "" : t.key.pending ? "Sending is blocked until you trust the new key" : "Write to " + whoText(t.peer);
@@ -6691,7 +6721,7 @@ async function send(ev, retry) {
   if (state.sending || !t || t.key.pending) return; // only a loaded conversation with its trusted device key
   // Everything this send needs is fixed now: switching conversation or a
   // refresh while it is on its way changes none of it.
-  let key = retry?.key || state.draftKey, text = retry ? retry.text : $("body").value, answering = retry ? retry.answering : state.answering, files = retry ? retry.files : answering ? [] : state.files.slice();
+  let key = retry?.key || state.draftKey, text = retry ? retry.text : mediaDraft.value(), answering = retry ? retry.answering : state.answering, files = retry ? retry.files : answering ? [] : state.files.slice();
   if (!retry && !answering) { $("compose-error").textContent = deviceReadOnly; return; }
   const group = retry?.group || "";
   const id = retry?.id || sendID(), mentions = retry?.mentions || (state.mentions || []).slice();
@@ -6919,7 +6949,7 @@ function hasUnsentDrafts() {
   if ($("dialog").open && $("dialog-body").querySelector(".shared-resource-editor")) return true;
   if(state.scheduleBlocking)return true;
   const pending = (d) => d && (d.text || d.answering || d.reply || d.agent || d.agent_id || d.reply_receiver || d.reply_receiver_host || d.typedFor || (d.files && d.files.length));
-  if (sends.unsent() || $("body").value || state.answering || state.dmReply || state.dmAgent || state.deviceAgentID || state.replyReceiver || state.replyReceiverHost || state.typedFor || state.files.length ||
+  if (sends.unsent() || mediaDraft.hasContent() || state.answering || state.dmReply || state.dmAgent || state.deviceAgentID || state.replyReceiver || state.replyReceiverHost || state.typedFor || state.files.length ||
     Object.values(state.drafts).some(pending) || (state.dialogRestore && $("dialog").open)) return true;
   const w = wsAPI();
   if (w) {

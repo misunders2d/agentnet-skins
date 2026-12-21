@@ -1,5 +1,29 @@
 # Source provenance
 
+## Emoji, GIFs and stickers — December 21, 2026
+
+Pulp builds the shared picker from the pinned AgentNet revision. Classic
+uses its own dialog and draft controls. Its build verifies that the
+reference parser matches AgentNet's `web/src/features/media-pack.mjs`.
+The lazy data module contains the pinned sticker artwork, English
+Emojibase labels and search terms, and license notices. Classic displays
+emoji with the device's fonts.
+
+The 48 bundled stickers are Volpeon's Blobfox and BunHD artwork (Apache
+2.0), Google's animated Noto files (CC BY 4.0) and static Noto objects
+(Apache 2.0). Sources, changes and checksums are in the pinned
+`internal/ui/web/media-pack/`. The packages include no KLIPY content or
+client key. Only the host handles lookups, after relay configuration
+and device consent. A received item waits for a tap.
+
+AgentNet records the inspected Telegram Desktop sources under MEL-951
+and MEL-953 in `docs/INTERACTION_COVERAGE.md`. Both skins keep recent
+emoji with the scrollable categories and separate local packs and saved
+items from online results. The Classic regressions in
+`tests/reaction-picker-refresh.test.mjs` cover keyboard and touch input,
+held and refused sends, preview failure and retry, late results and
+revoking access.
+
 ## Outbox recovery — December 21, 2026
 
 Pulp inherits the Outbox screens and navigation from the pinned Comic build.

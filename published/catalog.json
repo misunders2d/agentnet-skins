@@ -8,17 +8,17 @@
       "version": "1.15.1",
       "api": 1,
       "agentnet": "v0.11.35",
-      "digest": "984c406b8ec48a0209fb6fb2a1a019c555c37b0858139abc090c6658be9921ba",
+      "digest": "4810ecf4c5ac29478ea50f02b3535f211a13ebd46a4a4cef8148384b1b3e53d6",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "a70a9e80042247f284e14895bb85cce7cdbd754070af666929a73a5a189130ce",
-          "size": 884
+          "sha256": "2763006466c952dc19ad7c63b3600bed20739840958a52d199df3287b6ae80b8",
+          "size": 886
         },
         {
           "path": "entry.mjs",
-          "sha256": "e8b6defb4a7a951db3545c6c4dd5863f58ac7b978e72d4ccaa45f755722f3824",
-          "size": 540306
+          "sha256": "915763f6fcb850a0422f19ddc86ae113192d2493783886c9221fa72091294711",
+          "size": 542390
         },
         {
           "path": "composer-followup.mjs",
@@ -27,18 +27,18 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "4574914499119358e98ea64f7ffe8f72bc49e655311925bb64b9f7470af7de7c",
-          "size": 900
+          "sha256": "9680cb0d89b386da0576685711b8e41410c2047d717d329e0d4a30a16dafe363",
+          "size": 902
         },
         {
           "path": "style.css",
-          "sha256": "2346bcfd2ade417534a5f4d8599fe8fad7970f39eea8f82803c564e30c068048",
-          "size": 74526
+          "sha256": "6dbb6e2d06993cf777fbdaa8d6d5d48d328c60a081997db2b92de704f85503e3",
+          "size": 88270
         },
         {
           "path": "template.mjs",
-          "sha256": "67ac671ff4ee237134ffd8a47ed821dffce5e87e1961fba333e8254687360610",
-          "size": 13928
+          "sha256": "d169275b5fff279a685058ac02e3d32720b0f4cf70485ea70379bd95a6e81ba8",
+          "size": 14132
         },
         {
           "path": "typing.mjs",
@@ -51,11 +51,6 @@
           "size": 9529
         },
         {
-          "path": "drivespace.css",
-          "sha256": "cb535337a73f092e56ddcbea4a286ac81cbee8d6756b4ec11ece5742678c4e21",
-          "size": 1280
-        },
-        {
           "path": "drivespace-setup.mjs",
           "sha256": "afe7ce702b93faa3bb71ad7ca8de01037b17816329014cc32f56fd88a9a3372d",
           "size": 5537
@@ -64,11 +59,6 @@
           "path": "assistant-setup.mjs",
           "sha256": "2d46fcbdceeef74f94611be71db6cdb2c5d64281c453aac3ceefb1c3d99671c4",
           "size": 21662
-        },
-        {
-          "path": "assistant-setup.css",
-          "sha256": "a2dc47b58efff9a89742bd3679a87d541a842bf26d64ed1579b18e8bf9ba2ddb",
-          "size": 5559
         },
         {
           "path": "qr.mjs",
@@ -117,13 +107,23 @@
         },
         {
           "path": "message-markdown.mjs",
-          "sha256": "65d3c21afa10ac10549c2289d103e275a46313a9e72e3be9ed74329912a76292",
-          "size": 24596
+          "sha256": "73d41d18363d6525196f793aed5143ebb92b6d6ffe551344cdf3bdf41f0ba1b6",
+          "size": 25062
         },
         {
           "path": "reaction-preferences.mjs",
           "sha256": "e5601c862b65f754b4880fae50371e1d4ce5188c53d91a8d8a037a1ae6d8c197",
           "size": 1927
+        },
+        {
+          "path": "media-picker.mjs",
+          "sha256": "e75ac93e7c3454a706b5920efebc867b60554b031014df8f2f5daaad18e8942f",
+          "size": 41897
+        },
+        {
+          "path": "media-pack-data.mjs",
+          "sha256": "2c0f90650dde50a851d53a2528ecf82ecb8f6a12e2129dc4a66bc2a47b115fd0",
+          "size": 1378976
         },
         {
           "path": "native-request.mjs",
@@ -210,22 +210,22 @@
       "version": "1.14.1",
       "api": 1,
       "agentnet": "v0.11.35",
-      "digest": "01ce6cf41471560e48c89439a90c306beff06e3eef705a78ad8a09a356656a54",
+      "digest": "5a72f2e6c75151c5fdcb5a6e85a4bdca60a5c2bc22d9b1322f29ec1ad2ba4190",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "b71725d21ebe141f185d25ea6cc5405d42248cf31354790add5583c32cc82263",
-          "size": 1435
+          "sha256": "16e9c7e9fc5c7ea25fcfbae263557e527d46e047b8a928ad11a741fcf3b913fa",
+          "size": 1480
         },
         {
           "path": "entry.mjs",
-          "sha256": "a0a925ca7837962883ffc6c3c85c3919b9ae88fd6f6178dc890c992ba960d779",
-          "size": 1721494
+          "sha256": "c3d28cc1eda7778c239866eeaccf96efef7e0da5eafce3a643e4c905e676c083",
+          "size": 1772210
         },
         {
           "path": "style.css",
-          "sha256": "c61259b757f6bad3e2377b3d7633df59479f0ca10d9e9564043d73779abb31be",
-          "size": 101446
+          "sha256": "6cf52cad85193b6cb7f134522f0078c3204d590a193ee6e3f9d78aeb516a3f1b",
+          "size": 104999
         },
         {
           "path": "document.css",
@@ -251,6 +251,11 @@
           "path": "m/chunks/chunk-QQWQR7LL.mjs",
           "sha256": "9dbaaa1b267ebd74b96fc498735a78d76804f1e96e532871291c937cf83694e7",
           "size": 638
+        },
+        {
+          "path": "m/chunks/media-pack-data-5ATVMBVE.mjs",
+          "sha256": "52eab1a2f13702eebd9e6d733500b15b8dd993982b35960163c9facca77aa711",
+          "size": 1237353
         },
         {
           "path": "m/emoji/en/data.json",

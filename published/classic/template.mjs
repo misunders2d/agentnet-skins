@@ -107,6 +107,7 @@ export const markup = `
       </div>
       <div class="compose-box">
         <ul id="attach-list" class="attach-list" aria-label="Files to send" hidden></ul>
+        <div id="media-chip" class="media-chip" hidden></div>
         <label class="sr-only" for="body">Your message</label>
         <div id="mentions" class="mentions" role="group" aria-label="Added assistants" hidden></div>
         <textarea id="body" rows="1" placeholder="Write a message" aria-controls="mentions" aria-expanded="false"></textarea>
@@ -114,6 +115,7 @@ export const markup = `
           <button type="button" id="attach" class="icon-btn attach" aria-label="Attach images or files" title="Attach images or files (or paste an image)">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
+          <button type="button" id="media-picker" class="icon-btn" aria-label="Stickers" title="Stickers" aria-haspopup="dialog">☺</button>
           <button type="button" id="mention-button" class="icon-btn" aria-label="Mention an added assistant" title="Mention an added assistant">@</button>
           <input type="file" id="file-input" multiple hidden>
           <fieldset id="kind" class="kind" hidden>

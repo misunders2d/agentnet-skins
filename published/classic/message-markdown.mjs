@@ -6,7 +6,7 @@ const quoteSpans = new WeakMap();
 
 // Text and safe elements only. Compact Zoom bubbles are a single button;
 // links and spoilers become interactive only inside the opened message.
-export function messageMarkdown(text, { el, mention, compact = false, quoteDocument, parseCollective = () => false }) {
+export function messageMarkdown(text, { el, mention, compact = false, quoteDocument, media, parseCollective = () => false }) {
   if (!text) return [];
   // Most timeline entries are plain messages and need no Markdown token tree.
   if (!compact && !/[\\`*_~[\]<>!&#\n\r|^:@\t]|www\.|^ {4}|^ {0,3}(?:[-+=]|\d{1,9}[.)]\s)/i.test(text)) {
@@ -46,8 +46,15 @@ export function messageMarkdown(text, { el, mention, compact = false, quoteDocum
     return control;
   }
 
-  function inline(tokens) {
-    return tokens.flatMap(t => {
+  function inline(tokens, top = false) {
+    return tokens.flatMap((t,i) => {
+      // Only complete plain lines in top-level paragraphs. Keep links,
+      // quotes, code, spoilers and other Markdown literal.
+      if (top && media && t.type === "text" && !t.tokens && t.raw === t.text &&
+          (!i || tokens[i-1].type === "br") && (i+1 === tokens.length || tokens[i+1].type === "br")) {
+        const item = media(t.text);
+        if (item) return [item];
+      }
       switch (t.type) {
         case "text": return t.tokens ? inline(t.tokens) : [textOf(decode(t.text),t)];
         case "br": return [el("br")];
@@ -81,7 +88,7 @@ export function messageMarkdown(text, { el, mention, compact = false, quoteDocum
     });
   }
 
-  function blocks(tokens) {
+  function blocks(tokens, top = false) {
     return tokens.flatMap(t => {
       if (t.type === "space" || t.type === "def") return [];
       if (t.type === "hr") return [el(compact ? "br" : "hr")];
@@ -104,14 +111,14 @@ export function messageMarkdown(text, { el, mention, compact = false, quoteDocum
       }
       const content = t.type === "html" ? [textOf(spoilerFallback(t.text),t)]
         : t.type === "blockquote" ? blocks(t.tokens || [])
-        : t.tokens ? inline(t.tokens) : [textOf(decode(t.text || t.raw || ""),t)];
+        : t.tokens ? inline(t.tokens, top && t.type === "paragraph") : [textOf(decode(t.text || t.raw || ""),t)];
       const children = t.type === "heading" ? el("strong", {}, content) : content;
       return compact ? [el("span", {}, children), el("br")]
         : [el(t.type === "blockquote" ? "blockquote" : "p", {}, children)];
     });
   }
 
-  return blocks(tokens);
+  return blocks(tokens, true);
 }
 
 const messageLinkSelector = "a[data-message-link]";

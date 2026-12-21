@@ -11,12 +11,22 @@ const root=path.resolve(import.meta.dirname,'..'),require=createRequire(import.m
 test('reminders resolve either stored direction through the actual entry adapter',async()=>{
  for(const skin of ['classic']){
   const source=fs.readFileSync(path.join(root,'skins',skin,'src/entry.mjs'),'utf8');
-  const adapter=source.match(/async function openReminder\(r\) \{[\s\S]*?\n\}/)[0];
+  const adapter=source.match(/async function openReminder\(r,current\) \{[\s\S]*?\n\}/)[0];
   const discriminator=source.match(/function messageTarget\(messages, ref\) \{[\s\S]*?\n\}/)[0];
-  const open=new Function('openMessage',adapter+';return openReminder;')(ref=>ref),target=new Function(discriminator+';return messageTarget;')();
+  const make=new Function('api','currentHost','openDMMessage','openThread',discriminator+';'+adapter+';return openReminder;');
   for(const dir of ['out','in']){
    const original={id:dir==='out'?'a'.repeat(32):'b'.repeat(32),dir,topic:dir==='out'?'':'c'.repeat(32)},reminder={message:original.id,conv:'d'.repeat(64)};
-   const ref=await open(reminder);assert.equal(ref.id,original.id);assert.equal(ref.conv,reminder.conv);assert.equal(target([original],ref),original,skin+' reminder opens exact '+dir+' original');
+   const view={id:reminder.conv,messages:[original]},calls=[];
+   const open=make(async()=>view,{},(conv,ref,read,v)=>calls.push([conv,ref,read,v]),(id,msg)=>calls.push([id,msg]));
+   await open(reminder,()=>true);
+   assert.deepEqual(calls.shift(),[view.id,{id:original.id,conv:view.id},true,view],skin+' reminder opens exact '+dir+' original');
+   await open(reminder,()=>false);
+   original.deleted=true;assert.deepEqual(await open(reminder,()=>true),{deleted:true});
+   original.deleted=false;view.id='e'.repeat(64);
+   await assert.rejects(open(reminder,()=>true),/unavailable/);
+   assert.deepEqual(calls,[],'cancelled, deleted and mismatched targets never navigate');
+   view.topic={id:view.id};
+   await open({message:original.id},()=>true);assert.deepEqual(calls,[[view.id,original.id]],'device reply opens its exact parent thread');
   }
  }
 });
@@ -58,6 +68,9 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
     f.overview={version:'fixture',me:{address:person.address,fingerprint:fp,agent:false},person,people:[peer],threads:[{id:threadID,peer:peer.address,title:'Pi exact thread',count:1,agent_host:peer.address,agent_key:key,agent_id:agentID}],dms:[{id:conv,peer,title:'Briar DM'},{id:second,peer:{...peer,label:'Other person'},title:'Other DM'}],review:[],quarantine:[],needs_you:[],held:[],links:[],reminders,remind:true,schedules:true,peers:[],agent_devices:[peer.address],files:{max_file:1048576,max_count:8}};
     const host={version:1,workspace:{id:'outbox-'+skin,handle:'fixed'},onOpen(){},listen(fn){f.subscribers.push(fn);return()=>{f.subscribers=f.subscribers.filter(x=>x!==fn);};},stage:async file=>{f.staged=file;return'opaque';},api:async(path,body)=>{
      f.calls.push({path,...body===undefined?{}:{body:structuredClone(body)}});const u=new URL(path,'http://fixture');
+     if(f.holdPath===u.pathname){
+      f.holdPath=null;await new Promise(resolve=>{f.release=resolve;});f.release=null;
+     }
      if(body!==undefined){
       if(path==='/api/schedule/edit'){const r=f.records.find(x=>x.id===body.id);if(r.rev!==body.rev)throw Error('revision changed');Object.assign(r,body,{rev:r.rev+1});return structuredClone(r);}
       if(path==='/api/schedule/send_now'){const r=f.records.find(x=>x.id===body.id);if(r.rev!==body.rev)throw Error('revision changed');Object.assign(r,{rev:r.rev+1,state:'needs_review',detail:'The recipient has no verified device.'});return structuredClone(r);}
@@ -83,7 +96,32 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
    },skin);
    const open=async()=>{if(skin==='classic'&&width===390)await page.evaluate(()=>fixture.showList());await page.locator('#nav-outbox').click();await page.getByRole('dialog',{name:'Outbox',exact:true}).waitFor();};
    await open();const dialog=page.getByRole('dialog',{name:'Outbox',exact:true});
+   const button=name=>dialog.getByRole('button',{name,exact:true});
+   const capture=async name=>{
+    const dir=process.env.AGENTNET_OUTBOX_SHOTS;if(!dir)return;
+    fs.mkdirSync(dir,{recursive:true});await page.screenshot({path:path.join(dir,skin+'-'+width+'-'+name+'.png')});
+   };
+   const hold=async(path,trigger,feedback)=>{
+    await page.evaluate(path=>{delete f.start;f.holdPath=path;},path);
+    await trigger.evaluate(e=>e.addEventListener('click',event=>{if(event.isTrusted)f.start=performance.now();},{once:true}));
+    await trigger.click();
+    await page.waitForFunction(()=>!!f.release);
+    const label=dialog.getByText(feedback,{exact:true});await label.waitFor();
+    const ms=await label.evaluate(async e=>{
+     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+     const box=e.getBoundingClientRect();
+     if(box.height<1||box.bottom<=0||box.top>=innerHeight)throw Error('feedback outside viewport');
+     return performance.now()-f.start;
+    });
+    assert(ms>=0&&ms<1100,feedback+' took '+ms+' ms');console.log('OUTBOX_HELD',width,feedback,Math.round(ms));
+   };
+   const release=()=>page.evaluate(async()=>{f.release();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+
    assert.deepEqual(await page.evaluate(()=>{const button=app.querySelector('.topics-actions > .an-hit');return button?{border:getComputedStyle(button).borderTopStyle,height:getComputedStyle(button).minHeight}:null;}),{border:'solid',height:'44px'},'actual Schedule control uses the skin button treatment and target size');
+   await page.evaluate(()=>{f.listUnavailable=true;});await button('Scheduled').click();
+   await dialog.getByRole('alert').filter({hasText:'Could not refresh scheduled messages'}).waitFor();
+   await page.evaluate(()=>{f.listUnavailable=false;});await button('Try again').click();
+   await button('Try again').waitFor({state:'detached'});
    if(width===390){
     const nav=await page.locator('#nav-outbox').evaluate(outbox=>{
      const root=outbox.closest('.contact-modes');
@@ -141,7 +179,9 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
      await page.evaluate(()=>{f.records[0].detail='A deadline changed the review reason.';fixture.push();});
      await details.getByText('A deadline changed the review reason.',{exact:true}).waitFor();
      await page.evaluate(()=>{f.listUnavailable=true;});
-     await details.getByRole('button',{name:'Send now',exact:true}).click();
+     await hold('/api/schedule/send_now',button('Send now'),'Preparing to send…');
+     assert(await button('Send now').isDisabled());
+     await release();
      await row.getByText('The recipient has no verified device.',{exact:true}).waitFor();
      assert.equal(await row.getByText(detail,{exact:true}).count(),0);
      await page.evaluate(()=>{f.listUnavailable=false;});
@@ -157,6 +197,26 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
    const first=dialog.locator('[data-schedule-id]').first();const rh=await first.boundingBox();assert(rh.height<150,'compact schedule row '+rh.height);await page.evaluate(()=>fixture.push());await page.waitForFunction(()=>f.calls.filter(c=>c.path.startsWith('/api/schedules?')).length>=2);assert(!await page.evaluate(()=>f.calls.some(c=>c.path==='/api/schedules?all=1')));
    await dialog.getByRole('button',{name:'Show history',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#skin').shadowRoot.querySelectorAll('[data-schedule-id]').length===220);await dialog.getByRole('button',{name:'Hide history',exact:true}).click();assert.equal(await dialog.locator('[data-schedule-id]').count(),20);
    await first.click();await dialog.getByRole('button',{name:'Edit schedule',exact:true}).click();const field=dialog.getByRole('textbox',{name:'Scheduled message text',exact:true});await field.fill('Editing while pushed');await field.evaluate(e=>window.originalEdit=e);const openedRevision=await page.evaluate(()=>{const revision=f.records[0].rev++;fixture.push();return revision;});assert(await field.evaluate(e=>e===window.originalEdit));assert.equal(await field.inputValue(),'Editing while pushed');await dialog.getByRole('button',{name:'Save schedule changes',exact:true}).click();await dialog.getByRole('status').filter({hasText:'revision changed'}).waitFor();assert.equal(await page.evaluate(()=>f.calls.find(c=>c.path==='/api/schedule/edit').body.rev),openedRevision);
+   await first.click();await button('Edit schedule').click();
+   await hold('/api/schedule/audience',button('Review audience'),'Checking audience…');
+   await button('Drafts').click();await button('Scheduled').click();
+   await first.click();await button('Edit schedule').click();await release();
+   assert(await button('Review audience').isEnabled());
+   assert.equal(await button('Confirm reviewed audience').count(),0);
+   await button('Keep saved schedule').click();
+   // A deferred read must never lock a new tab or change the chat after a
+   // later choice. Both the original text and the File object must survive.
+   for(const away of ['Reminders','Back to Drafts','Escape']){
+    await button('Drafts').click();
+    await hold('/api/thread',button('Resume draft: Pi exact thread'),'Opening draft in Pi exact thread…');
+    if(away==='Back to Drafts')await capture('opening-draft');
+    if(away==='Escape')await page.keyboard.press('Escape');else await button(away).click();
+    if(away==='Reminders')assert(await button('View reminder: Personal reminder 0').isEnabled());
+    await release();
+    assert(await page.evaluate(()=>fixture.state.dm===f.conv&&fixture.state.drafts[f.threadID].files[0].file===f.threadFile));
+    if(away==='Escape'){assert(!await dialog.isVisible());await open();}
+    else assert(await dialog.isVisible());
+   }
    await dialog.getByRole('button',{name:'Drafts',exact:true}).click();assert.equal(await dialog.getByRole('button',{name:/^Resume draft:/}).count(),2);await page.evaluate(()=>{f.thread.topic.agent_id='b'.repeat(32);});await dialog.getByRole('button',{name:'Resume draft: Pi exact thread',exact:true}).click();await dialog.getByRole('status').filter({hasText:'original destination'}).waitFor();assert(await page.evaluate(()=>fixture.state.drafts[f.threadID].files[0].file===f.threadFile));await page.evaluate(()=>{f.thread.topic.agent_id=f.agentID;});await dialog.getByRole('button',{name:'Resume draft: Pi exact thread',exact:true}).click();await dialog.waitFor({state:'hidden'});const pi=await page.evaluate(()=>({id:fixture.state.thread,agent:fixture.state.deviceAgentID,text:app.querySelector('#body').value,file:fixture.state.files[0]?.file===f.threadFile}));assert.deepEqual(pi,{id:'f'.repeat(32),agent:'a'.repeat(32),text:'Exact Pi draft',file:true});
    await open();await dialog.getByRole('button',{name:'Drafts',exact:true}).click();await page.evaluate(()=>{f.savedTopics=f.dm.topics;f.dm.topics=[];});await dialog.getByRole('button',{name:'Resume draft: Briar',exact:true}).click();await dialog.getByRole('status').filter({hasText:'original destination'}).waitFor();assert(await page.evaluate(()=>fixture.state.drafts['dm:'+f.conv].files[0].file===f.dmFile));await page.evaluate(()=>{f.dm.topics=f.savedTopics;});await dialog.getByRole('button',{name:'Resume draft: Briar',exact:true}).click();await dialog.waitFor({state:'hidden'});assert.deepEqual(await page.evaluate(()=>({id:fixture.state.dm,topic:fixture.topicSelections[f.conv],text:app.querySelector('#body').value,file:fixture.state.files[0]?.file===f.dmFile})),{id:'c'.repeat(64),topic:'e'.repeat(32),text:'Exact named-topic draft',file:true});
    await open();await dialog.getByRole('button',{name:'Reminders',exact:true}).click();assert.equal(await dialog.getByRole('button',{name:/^View reminder:/}).count(),20);assert.equal(await dialog.getByRole('button',{name:'Done',exact:true}).count(),0);assert(!/briar\/desk|atlas\/desk/.test(await dialog.innerText()),'reminder rows use friendly people/device words');assert.match(await dialog.getByRole('button',{name:'View reminder: Personal reminder 18',exact:true}).innerText(),/From You/);assert.match(await dialog.getByRole('button',{name:'View reminder: Personal reminder 19',exact:true}).innerText(),/From Briar/);
@@ -168,6 +228,33 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
    for(const [index,topic,body]of [[18,'','Own sent reminder original'],[19,'e'.repeat(32),'Incoming reminder original']]){
     await dialog.getByRole('button',{name:'View reminder: Personal reminder '+index,exact:true}).click();await dialog.getByRole('button',{name:'Open message',exact:true}).click();await dialog.waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>fixture.topicSelections[f.conv]),topic);const exact=page.locator('#m-'+(index+1).toString(16).padStart(32,'0'));await exact.waitFor({state:'visible'});assert((await exact.innerText()).includes(body),'exact '+skin+' original text is visible');assert.equal(await page.getByRole('button',{name:'Retry message',exact:true}).count(),0);assert.equal(await page.locator('#body').inputValue(),'Exact named-topic draft');assert(await page.evaluate(()=>fixture.state.files[0]?.file===f.dmFile));await open();await dialog.getByRole('button',{name:'Reminders',exact:true}).click();
    }
+   await page.evaluate(()=>{
+    const base={conv:f.conv,from:f.dm.peer.address,ended:'2026-10-24T10:30:00Z',state:'done'};
+    fixture.state.overview.reminder_history=[
+     {...base,message:'a'.repeat(32),title:'Never show deleted text',deleted:true},
+     {...base,message:'1'.repeat(32),title:'',state:'cancelled'},
+     {...base,message:f.dm.messages[1].id,title:'Original in another topic'},
+    ];
+    fixture.push();
+   });
+   const history=dialog.locator('details.an-schedule-history');
+   await history.locator('summary').click();
+   assert.equal(await history.getByRole('button').count(),2);
+   assert.equal(await history.getByText('Deleted message',{exact:true}).count(),1);
+   assert(!/Never show deleted text/.test(await dialog.innerText()));
+   await history.scrollIntoViewIfNeeded();await capture('reminder-history');
+   const past=history.getByRole('button').filter({hasText:'Original in another topic'});
+   await hold('/api/dm',past,'Opening message in Briar…');
+   await button('Back to Reminders').click();await release();
+   assert(await dialog.isVisible());assert.equal(await page.evaluate(()=>fixture.topicSelections[f.conv]),'e'.repeat(32));
+   await page.evaluate(()=>{f.dm.messages[1].deleted=true;});
+   await past.click();await dialog.getByText('That message was deleted.',{exact:true}).waitFor();
+   assert.equal(await dialog.getByRole('button',{name:/Retry|Try again/}).count(),0);
+   await button('Back to Reminders').click();
+   await history.getByRole('button').filter({hasText:'View original message'}).click();
+   await dialog.waitFor({state:'hidden'});await page.locator('#m-'+'1'.repeat(32)).waitFor({state:'visible'});
+   assert.equal(await page.locator('#body').inputValue(),'Exact named-topic draft');
+   await open();await button('Reminders').click();
    // Dedicated view closes with native Escape and returns focus to its nav opener.
    await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert(await page.locator('#nav-outbox').evaluate(b=>b.getRootNode().activeElement===b));
    await page.evaluate(()=>stopOutbox());assert.equal(await page.locator('dialog.an-outbox-view').count(),0);assert.deepEqual(errors,[]);console.log('OUTBOX_CONSOLE '+JSON.stringify({skin,width,messages:consoleMessages}));console.log(JSON.stringify({skin,width,compact20:true,history200Deferred:true,CAS1:true,exactPiAndNamedDraftFiles:true,reminders20:true,incomingAndOwnSentReminder:true,friendlyPeople:true,dueBadge:'3→2→1→none',noSend:true,nativeFocusCleanup:true}));

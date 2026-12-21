@@ -134,7 +134,7 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
     if(repaint&&viewing()&&inOutbox&&pane!=='list'&&!busy)paint();
   }
   function close(){
-    const wasOutbox=inOutbox;inOutbox=false;opening=null;checking=null;listFailed=false;
+    const wasOutbox=inOutbox;inOutbox=false;leaveOpening();checking=null;listFailed=false;
     epoch++;listRequest++;historyRequest++;pane=null;selected=null;selectedReminder=null;review=null;approved=undefined;rows=[];snapshot=null;audience=null;found=null;forgetting=false;loading=false;notice='';historyOpen=false;historyRows=[];historyLoaded=false;historyLoading=false;
     if(dialog.open)dialog.close();dialog.remove();content.replaceChildren();
     if(wasOutbox)onOutboxChange?.(false);
@@ -162,7 +162,7 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
   async function openOutbox(tab='list'){
     if(!active())return;
     const kind=tab==='scheduled'?'list':tab;if(!['list','drafts','reminders'].includes(kind))return;
-    opening=null;checking=null;listFailed=false;selectedReminder=null;
+    leaveOpening();checking=null;listFailed=false;selectedReminder=null;
     if(!inOutbox)show(kind,true);
     else{epoch++;listRequest++;historyRequest++;pane=kind;selected=null;editing=false;review=null;approved=undefined;historyOpen=false;historyRows=[];historyLoaded=false;historyLoading=false;notice='';loading=false;paint();}
     if(kind==='list'){
@@ -290,23 +290,57 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
   }
   // An open belongs to this pane and this click. It never locks the writes
   // or another tab. The adapter checks current() before applying a late view.
-  async function resume(label,run){
+  function leaveOpening(){
+    for(const url of opening?.urls||[])win.URL.revokeObjectURL(url);
+    opening=null;
+  }
+  function previewDraft(draft,current){
+    const preview=node('section','',{className:'an-draft-preview'});
+    preview.setAttribute('aria-label','Your draft');
+    preview.append(node('strong','Your draft'),node('p',draft.text));
+    for(const f of draft.files||[]){
+      if(!f.file?.size||f.nativeReading||f.nativeError){
+        preview.append(para(f.name+(f.nativeReading?' · Adding file…':' · File unavailable')));continue;
+      }
+      const link=node('a','Save '+f.name,{download:f.name,href:'#',className:'text-btn file-download'});
+      link.onclick=e=>{
+        if(!current()){e.preventDefault();return;}
+        if(link.getAttribute('href')==='#'){
+          link.href=win.URL.createObjectURL(f.file);
+          opening.urls.push(link.href);
+        }
+      };
+      preview.append(link);
+    }
+    content.append(preview);
+  }
+  async function resume(label,run,draft){
     if(!viewing()||opening||!run)return;
     const version=epoch,back=button('Back to '+(pane==='list'?'Scheduled':pane==='drafts'?'Drafts':'Reminders'),()=>{
-      if(current()){opening=null;paint();}
+      if(current()){leaveOpening();paint();}
     });
-    const current=()=>opening===back&&viewing(version);
-    opening=back;notice='';
+    const current=()=>opening?.back===back&&viewing(version);
+    opening={back,urls:[]};notice='';
     const status=para(label,'status');
-    content.replaceChildren(status,back);back.focus?.();
+    const nav=node('div','',{className:'an-schedule-nav'});nav.append(back);
+    content.replaceChildren(status,nav);back.focus?.();
+    if(draft)previewDraft(draft,current);
     try{
       const result=await run(current);
       if(!current())return;
       if(result?.deleted)status.textContent='That message was deleted.';
-      else close();
+      else if(result?.listed){
+        status.textContent='These messages are part of another chat now. Your draft stays here, unsent.';
+        const go=button('Open that chat',()=>{
+          if(!current()||!result.listed())return;
+          leaveOpening();void resume('Opening chat…',result.open);
+        });
+        opening.update=()=>{if(result.listed()){if(!go.isConnected)nav.append(go);}else go.remove();};
+        opening.update();
+      }else close();
     }catch{
       if(!current())return;
-      opening=null;notice='That original destination could not be opened. Try again when it is available.';paint();
+      leaveOpening();notice='That original destination could not be opened. Try again when it is available.';paint();
     }
   }
   function paintDrafts(){
@@ -314,7 +348,7 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
     content.append(para('Unsent on this device. Files held in this window are not a promise of attachment persistence after reload.'));
     if(!drafts.length)content.append(para('No unsent drafts on this device.'));
     for(const draft of drafts){
-      const article=node('article','',{className:'an-outbox-row'}),open=button('',()=>void resume('Opening draft in '+draft.title+'…',current=>resumeDraft(draft.key,draft.record,current)),!resumeDraft);
+      const article=node('article','',{className:'an-outbox-row'}),open=button('',()=>void resume('Opening draft in '+draft.title+'…',current=>resumeDraft(draft.key,draft.record,current),draft),!resumeDraft);
       open.className+=' an-outbox-summary an-outbox-draft';open.setAttribute('aria-label','Resume draft: '+draft.title);
       open.append(node('strong',draft.title,{className:'an-outbox-chat'}),node('span',maskSpoilers(draft.text||'').trim().slice(0,140)||'Attachment draft',{className:'an-outbox-preview'}),node('span',draft.detail||'Unsent draft',{className:'hint an-outbox-meta'}));
       if(draft.files?.length)open.append(node('span',draft.files.map(f=>typeof f==='string'?f:f.name).join(', '),{className:'an-outbox-files'}));
@@ -377,7 +411,8 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
     return article;
   }
   function paint(){
-    if(!viewing()||opening)return;
+    if(!viewing())return;
+    if(opening){opening.update?.();return;}
     update(false);createButton.setAttribute('aria-pressed',String(pane==='create'));listButton.setAttribute('aria-pressed',String(pane==='list'));for(const [key,b]of tabButtons)b.setAttribute('aria-pressed',String(pane===key));runtime.hidden=inOutbox&&pane!=='list';
     content.replaceChildren();if(notice)content.append(para(notice,'status'));
     if(inOutbox&&pane==='drafts'){paintDrafts();return;}

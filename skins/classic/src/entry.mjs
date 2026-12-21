@@ -1271,7 +1271,19 @@ async function resumeOutboxDraft(key,draft,current) {
  if(!(/^[0-9a-f]{64}$/.test(id)&&dm||/^[0-9a-f]{32}$/.test(id)&&!dm)||state.drafts[key]!==draft)throw Error('The original draft changed.');
  const view=await api((dm?'/api/dm?id=':'/api/thread?id=')+encodeURIComponent(id),undefined,host);
  if(!current())return;
- if(!alive||host!==currentHost||gen!==state.gen||state.drafts[key]!==draft||view.id!==id)throw Error('The original destination changed.');
+ if(!alive||host!==currentHost||gen!==state.gen||state.drafts[key]!==draft)throw Error('The original destination changed.');
+ if(dm&&view.kind==='dm'&&view.id!==id&&/^[a-f0-9]{64}$/.test(view.id)){
+  // A recovery may unite two DMs. The host's answer belongs to its own
+  // conversation. Never re-key the original draft or its attachments.
+  const listed=()=>state.overview?.dms?.some(d=>d.kind!=='group'&&d.id===view.id&&d.peer?.person&&d.peer.person===view.peer?.person);
+  return {listed,open:async isCurrent=>{
+   const next=await api('/api/dm?id='+encodeURIComponent(view.id),undefined,host);
+   if(!isCurrent())return;
+   if(!listed()||next.id!==view.id||next.peer?.person!==view.peer.person)throw Error('The destination changed.');
+   await openDM(next.id,next,true,true);
+  }};
+ }
+ if(view.id!==id)throw Error('The original destination changed.');
  if(dm){
   const topic=draft.topic??(Object.hasOwn(topicSelections,id)?topicSelections[id]:undefined);
   if(topic===undefined||topic&&!(view.topics||[]).some(t=>t.id===topic))throw Error('The original topic is unavailable.');

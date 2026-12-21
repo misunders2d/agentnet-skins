@@ -255,6 +255,32 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
    await dialog.waitFor({state:'hidden'});await page.locator('#m-'+'1'.repeat(32)).waitFor({state:'visible'});
    assert.equal(await page.locator('#body').inputValue(),'Exact named-topic draft');
    await open();await button('Reminders').click();
+   // A recovered DM is served under its current ID. A stale overview must
+   // not invent a destination or make another request to the old ID.
+   await page.evaluate(()=>{
+    f.dm.id='9'.repeat(64);f.dm.messages=[];f.dm.topics=[];
+    fixture.state.drafts['dm:'+f.conv].files.push(
+     {key:'drop',file:new File([],'dropping.txt'),nativeReading:true,name:'dropping.txt'},
+     {key:'interrupted',file:new File([],'failed.txt'),nativeError:'Interrupted',name:'failed.txt'});
+   });
+   await button('Drafts').click();await button('Resume draft: Briar').click();
+   await dialog.getByText(/Your draft stays here, unsent/).waitFor();
+   assert.equal(await button('Open that chat').count(),0);
+   const draft=dialog.getByRole('region',{name:'Your draft'});
+   assert.equal(await draft.getByText('Exact named-topic draft',{exact:true}).count(),1);
+   assert.equal(await draft.getByRole('link').count(),1,'unread and interrupted native drops have no download bytes');
+   await draft.getByText(/dropping.txt · Adding file/).waitFor();
+   await draft.getByText(/failed.txt · File unavailable/).waitFor();
+   const saved=page.waitForEvent('download');await draft.getByRole('link',{name:'Save kept.txt'}).click();
+   const download=await saved;assert.equal(fs.readFileSync(await download.path(),'utf8'),'keep');await download.delete();
+   const oldGets=()=>page.evaluate(()=>f.calls.filter(c=>c.path.startsWith('/api/dm?')&&c.path.includes(f.conv)).length);
+   const beforePush=await oldGets();
+   await page.evaluate(()=>{fixture.state.overview.dms.push({id:f.dm.id,kind:'dm',peer:f.dm.peer});fixture.push();});
+   await button('Open that chat').waitFor();assert.equal(await oldGets(),beforePush);
+   await capture('moved');await button('Open that chat').click();await dialog.waitFor({state:'hidden'});
+   assert(await page.evaluate(()=>fixture.state.dm===f.dm.id&&!app.querySelector('#body').value&&!fixture.state.files.length&&
+    fixture.state.drafts['dm:'+f.conv].text==='Exact named-topic draft'&&fixture.state.drafts['dm:'+f.conv].files[0].file===f.dmFile));
+   await open();
    // Dedicated view closes with native Escape and returns focus to its nav opener.
    await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert(await page.locator('#nav-outbox').evaluate(b=>b.getRootNode().activeElement===b));
    await page.evaluate(()=>stopOutbox());assert.equal(await page.locator('dialog.an-outbox-view').count(),0);assert.deepEqual(errors,[]);console.log('OUTBOX_CONSOLE '+JSON.stringify({skin,width,messages:consoleMessages}));console.log(JSON.stringify({skin,width,compact20:true,history200Deferred:true,CAS1:true,exactPiAndNamedDraftFiles:true,reminders20:true,incomingAndOwnSentReminder:true,friendlyPeople:true,dueBadge:'3→2→1→none',noSend:true,nativeFocusCleanup:true}));

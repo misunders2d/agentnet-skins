@@ -885,6 +885,9 @@ button.an-outbox-summary:hover, .an-outbox-summary:focus-visible { background: v
 .an-outbox-preview { grid-area: preview; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .an-outbox-status { grid-area: status; }
 .an-outbox-reason { grid-column: 1 / -1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.an-draft-preview { margin-top: 1rem; overflow-wrap: anywhere; }
+.an-draft-preview p { white-space: pre-wrap; user-select: text; }
+.an-draft-preview a { display: block; box-sizing: border-box; min-height: 44px; padding-block: 12px; }
 .an-outbox-draft { grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr); grid-template-areas: "chat preview" "meta files"; }
 .an-outbox-meta { grid-area: meta; }
 .an-outbox-files { grid-area: files; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

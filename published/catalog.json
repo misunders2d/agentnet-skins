@@ -210,7 +210,7 @@
       "version": "1.14.1",
       "api": 1,
       "agentnet": "v0.11.35",
-      "digest": "a97d57e9a09881c3d98beca1fde74c53bbca758398f8472342a98f5535349b1e",
+      "digest": "424048d3de77fa6a5750e6c18ba6d5ded0986da5f101b71c1716b5c79329ca10",
       "files": [
         {
           "path": "skin.json",
@@ -219,13 +219,13 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "470433c2099d0b32f9676adc907223e813571c3736e440f025b873bcd08a6fd6",
-          "size": 1773051
+          "sha256": "decd37ee87cf0da15dda82f0e7e997ca6b00876be4f89abe901de20e51c329a0",
+          "size": 1773248
         },
         {
           "path": "style.css",
-          "sha256": "871859974d99102682fa7df9e8d67e46a8aa753f388d7590693bca68a9540b66",
-          "size": 105091
+          "sha256": "41a6f00ba69404c9e6996c43a5aa95bd09156314fdb38a7b1c38c1240d2b7e07",
+          "size": 105090
         },
         {
           "path": "document.css",

@@ -5,14 +5,14 @@
       "id": "classic",
       "name": "Classic",
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
-      "version": "1.15.1",
+      "version": "1.15.2",
       "api": 1,
-      "agentnet": "v0.11.35",
-      "digest": "4810ecf4c5ac29478ea50f02b3535f211a13ebd46a4a4cef8148384b1b3e53d6",
+      "agentnet": "v0.11.36",
+      "digest": "d8828b680a84a579546848dc882cf3769d532529c8c43f97c5b43a1d93f84ff6",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "2763006466c952dc19ad7c63b3600bed20739840958a52d199df3287b6ae80b8",
+          "sha256": "f488088ed88027149b936360fe90e5b91c01476f5071f64dc88aff2622de775e",
           "size": 886
         },
         {
@@ -27,7 +27,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "9680cb0d89b386da0576685711b8e41410c2047d717d329e0d4a30a16dafe363",
+          "sha256": "eddd9a7147d5844ee5335c569c3755793b5c106ee9597cbac177c95ab9994e09",
           "size": 902
         },
         {
@@ -207,30 +207,30 @@
       "id": "pulp",
       "name": "Pulp",
       "description": "A 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, every topic opens with a chapter card, requests for your OK arrive as a glowing case, and your agents wear costumes. Everything Comic does, in a new look.",
-      "version": "1.14.1",
+      "version": "1.14.2",
       "api": 1,
-      "agentnet": "v0.11.35",
-      "digest": "424048d3de77fa6a5750e6c18ba6d5ded0986da5f101b71c1716b5c79329ca10",
+      "agentnet": "v0.11.36",
+      "digest": "27f6602cc5e3b056d3761c6d60f4badc3000ef282efc034e4c97e685bdaf63e2",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "16e9c7e9fc5c7ea25fcfbae263557e527d46e047b8a928ad11a741fcf3b913fa",
+          "sha256": "bdb697fcca679c76638d99fa6f32c93ab26958dac837cbcc810b9ea0b731de62",
           "size": 1480
         },
         {
           "path": "entry.mjs",
-          "sha256": "decd37ee87cf0da15dda82f0e7e997ca6b00876be4f89abe901de20e51c329a0",
-          "size": 1773248
+          "sha256": "c24caef73c2559bfab48b591b3bbf00aa6a197fd7bb601a95096985c611fa50b",
+          "size": 1773165
         },
         {
           "path": "style.css",
-          "sha256": "41a6f00ba69404c9e6996c43a5aa95bd09156314fdb38a7b1c38c1240d2b7e07",
-          "size": 105090
+          "sha256": "93df7fb36024e5ba4e3d7c6fa50cd14412559d3d874943128eb3528a7f24b359",
+          "size": 104281
         },
         {
           "path": "document.css",
-          "sha256": "5f8b496a88697f826eae22db2a6173fbc04a471eb856922b0d568892ecb9562d",
-          "size": 9564
+          "sha256": "c9c194529c890e43977c47142dfcd34056b33bfa78ebe9d0264cd1a77019da68",
+          "size": 9517
         },
         {
           "path": "m/chunks/Composer.video-SCFKF553.mjs",
@@ -349,8 +349,8 @@
         },
         {
           "path": "m/fonts/twemoji.woff2",
-          "sha256": "5d141786e7df2be7a886855c79d081f11ae469f2776a85b755488e82142a1773",
-          "size": 479168
+          "sha256": "88951ae02fff8a84d6912e13e3dcc6e8819108a676216f3056e78b9f435fc433",
+          "size": 478252
         },
         {
           "path": "m/pdf/jbig2_nowasm_fallback.js",

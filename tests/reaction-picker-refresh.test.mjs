@@ -780,6 +780,8 @@ test('MEL-951 Classic shows GIFs without a press, can turn them off, and MEL-953
     assert.ok(Date.now()-start<1100,'pending bubble before the answer');
     await page.waitForFunction(()=>fixture.writes.length===1);
     assert.deepEqual(await page.evaluate(()=>fixture.writes.map(w=>w.body.body)),['🎞️ [GIF · KLIPY · dog-1]']);
+    // Waiting to be sent, it already has no bubble, and its words read on the chat's own background.
+    assert(await page.locator('#timeline .msg.out .bubble').last().evaluate(b=>{const s=getComputedStyle(b);return s.padding==='0px'&&s.color===getComputedStyle(b.closest('.skin-root')).color;}),'no bubble around a GIF being sent');
     await field.fill('Newer');await page.evaluate(()=>fixture.writes[0].reject(Error('Held online refusal')));
     await page.locator('#compose-error').filter({hasText:'Held online refusal'}).waitFor();
     assert.equal(await field.inputValue(),'Newer');

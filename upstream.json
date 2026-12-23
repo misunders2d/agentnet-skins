@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/misunders2d/agentnet.git",
-  "version": "v0.11.36",
-  "commit": "8bd2b7b61300caf557e47cbf71946fd6385b57da",
-  "candidate": "v0.11.36",
+  "version": "v0.11.37",
+  "commit": "b407390fd7b095424a7e4a4eb995bf3dfd4d5308",
+  "candidate": "v0.11.37",
   "hostApi": 1
 }

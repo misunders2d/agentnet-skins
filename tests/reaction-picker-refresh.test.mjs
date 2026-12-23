@@ -110,7 +110,7 @@ const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fi
   return {};
  }};
 if(new URL(location).searchParams.has('online')){
- let active=false, configured=true;
+ let active=true, configured=true;
  const listeners=new Set(),notify=()=>listeners.forEach(l=>l());
  f.lookups=[];f.reacted=[];
  const item=(kind,slug)=>({kind,slug,title:slug.replace('-',' '),width:160,height:100,credit:'Test studio'});
@@ -127,6 +127,7 @@ if(new URL(location).searchParams.has('online')){
   resolve:async(kind,ids)=>{requireOn();f.lookups.push(['resolve',...ids]);return ids.map(id=>item(kind,id))},
   image:async m=>{
    requireOn();f.lookups.push(['picture',m.slug]);
+   if(f.down)throw Error('Offline');
    if(m.slug==='broken-1'){
     if(!f.failedImage){f.failedImage=true;throw Error('Preview failed')}
     await new Promise(done=>f.releaseImage=done);
@@ -708,7 +709,7 @@ test('MEL-951 Classic keeps local sticker choices through navigation, refused se
  } finally {await browser.close();await new Promise(r=>server.close(r));}
 });
 
-test('MEL-951 Classic keeps online choices opt-in and MEL-953 opens the whole emoji list',async()=>{
+test('MEL-951 Classic shows GIFs without a press, can turn them off, and MEL-953 opens the whole emoji list',async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
  const origin='http://127.0.0.1:'+server.address().port;
@@ -730,13 +731,14 @@ test('MEL-951 Classic keeps online choices opt-in and MEL-953 opens the whole em
     await page.waitForFunction(()=>window.ready);
     await page.evaluate(()=>fixture.open('c'.repeat(64)));
     await field.fill('Caption');await open();
+    await press(control('Turn off KLIPY'));await page.evaluate(()=>{fixture.lookups.length=0});
     await control('Search online').waitFor();
     await dialog.getByRole('searchbox').fill('kept private');
     await press(control('GIFs'));
-    await dialog.getByText(/IP address and searches/).waitFor();
+    await dialog.getByText(/IP address, searches and the clips/).waitFor();
     await fits();
     assert.deepEqual(await page.evaluate(()=>fixture.lookups),[]);
-    await press(control('Enable KLIPY'));
+    await press(control('Turn on KLIPY'));
     await control('Add trending 1 GIF').locator('img,canvas').waitFor();
     const box=dialog.getByRole('searchbox');
     assert.equal(await box.inputValue(),'');
@@ -782,11 +784,20 @@ test('MEL-951 Classic keeps online choices opt-in and MEL-953 opens the whole em
     await page.locator('#compose-error').filter({hasText:'Held online refusal'}).waitFor();
     assert.equal(await field.inputValue(),'Newer');
     await page.evaluate(()=>fixture.incoming('🎞️ [GIF · KLIPY · reader-1]'));
-    const incoming=page.locator('#timeline .msg.in [data-online-clip]');
+    const incoming=page.locator('#timeline .msg.in [data-online-clip]').first();
     await incoming.scrollIntoViewIfNeeded();
-    assert.equal(await page.evaluate(()=>fixture.lookups.some(a=>a.includes('reader-1'))),false);
-    await press(control('Load from KLIPY',incoming));
+    // Shown without a press.
     await incoming.getByText('KLIPY · Test studio').waitFor();
+    assert(await page.locator('#timeline .msg.in .bubble').last().evaluate(b=>{const a=b.querySelector('img,canvas').getBoundingClientRect(),r=b.getBoundingClientRect();return getComputedStyle(b).padding==='0px'&&Math.abs(a.top-r.top)<=1&&Math.abs(a.left-r.left)<=1;}),'no bubble around a GIF sent alone');
+    // A failed one is asked for again when the device is back online.
+    // The chat may scroll by itself meanwhile, and a clip out of view waits.
+    await page.evaluate(()=>{fixture.down=true;fixture.incoming('🎞️ [GIF · KLIPY · later-1]')});
+    const later=page.locator('#timeline .msg.in [data-online-clip]').nth(1),inView=async(seen)=>{
+     for(const end=Date.now()+3500;!await seen.count();){assert(Date.now()<end,'the clip settles in view');await later.scrollIntoViewIfNeeded();await page.waitForTimeout(50);}
+    };
+    await inView(page.locator('#timeline .msg.in [data-online-clip=failed]'));
+    await page.evaluate(()=>{fixture.down=false;dispatchEvent(new Event('online'))});
+    await inView(later.locator('img,canvas'));
     await open();await press(control('Turn off KLIPY'));
     await incoming.getByText('KLIPY is off on this device.').waitFor();
     await page.evaluate(()=>fixture.takeKey());

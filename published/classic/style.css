@@ -1599,6 +1599,9 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
 .media-chip .icon-btn { margin-inline-start: auto; }
 .media-inline { display: block; position: relative; width: min(128px, 100%); max-width: 100%; }
 .media-inline img, .media-inline canvas, .media-inline-play { display: block; width: 128px; max-width: 100%; height: auto; }
+/* A GIF sent alone is the message: no bubble around it. */
+.bubble:has(> .gif-alone:only-child) { padding: 0; background: none; }
+.gif-alone .media-inline > img, .gif-alone .media-motion, .gif-alone canvas { border-radius: 12px; overflow: hidden; }
 .media-motion { position: relative; min-width: 44px; min-height: 44px; }
 .media-motion span { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 30px; height: 30px; background: rgb(0 0 0 / .72); color: white; border-radius: 50%; font-size: 14px; }
 .file-motion, .file-motion canvas { display: block; max-width: 100%; margin-inline: auto; }

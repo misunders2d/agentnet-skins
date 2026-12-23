@@ -5,20 +5,20 @@
       "id": "classic",
       "name": "Classic",
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
-      "version": "1.15.2",
+      "version": "1.15.3",
       "api": 1,
-      "agentnet": "v0.11.36",
-      "digest": "d8828b680a84a579546848dc882cf3769d532529c8c43f97c5b43a1d93f84ff6",
+      "agentnet": "v0.11.37",
+      "digest": "52b317c2aa5b80d91fe298d3cc9b2ffbdd231bb9237b0cf001a9e9894b45a894",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "f488088ed88027149b936360fe90e5b91c01476f5071f64dc88aff2622de775e",
+          "sha256": "a5629acd0fa4c870e282d6f622cb5e525558bdeeb380beeb5a4bb1ddbea8daa5",
           "size": 886
         },
         {
           "path": "entry.mjs",
-          "sha256": "915763f6fcb850a0422f19ddc86ae113192d2493783886c9221fa72091294711",
-          "size": 542390
+          "sha256": "35ddb1b401ec48c35c53ac56b9e46e686360da14064822ad5d3e26294c173775",
+          "size": 542553
         },
         {
           "path": "composer-followup.mjs",
@@ -27,13 +27,13 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "eddd9a7147d5844ee5335c569c3755793b5c106ee9597cbac177c95ab9994e09",
+          "sha256": "0f37f374318c4b61a666495b9a8d1d642f12c8799add43b0121bc9a2dd17e9db",
           "size": 902
         },
         {
           "path": "style.css",
-          "sha256": "6dbb6e2d06993cf777fbdaa8d6d5d48d328c60a081997db2b92de704f85503e3",
-          "size": 88270
+          "sha256": "78c2ab1c038aa5e35c1749601ad16911ea647e5b5cd4a4fd1d19a1881c3bd818",
+          "size": 88520
         },
         {
           "path": "template.mjs",
@@ -117,8 +117,8 @@
         },
         {
           "path": "media-picker.mjs",
-          "sha256": "e75ac93e7c3454a706b5920efebc867b60554b031014df8f2f5daaad18e8942f",
-          "size": 41897
+          "sha256": "4b2cd10dc710a912506cf9f10f6722f1b8165cb3f22a149ff835e16cd3bf0d76",
+          "size": 42689
         },
         {
           "path": "media-pack-data.mjs",
@@ -207,25 +207,25 @@
       "id": "pulp",
       "name": "Pulp",
       "description": "A 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, every topic opens with a chapter card, requests for your OK arrive as a glowing case, and your agents wear costumes. Everything Comic does, in a new look.",
-      "version": "1.14.2",
+      "version": "1.14.3",
       "api": 1,
-      "agentnet": "v0.11.36",
-      "digest": "27f6602cc5e3b056d3761c6d60f4badc3000ef282efc034e4c97e685bdaf63e2",
+      "agentnet": "v0.11.37",
+      "digest": "5aa4d5260bfb4225aea815b25b1e43da1151d3e403f99248653f19bdf9925487",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "bdb697fcca679c76638d99fa6f32c93ab26958dac837cbcc810b9ea0b731de62",
+          "sha256": "c3e11ce3bdd384c9eed6b5f876485253cfaead0a2dc67b679588300252989f70",
           "size": 1480
         },
         {
           "path": "entry.mjs",
-          "sha256": "c24caef73c2559bfab48b591b3bbf00aa6a197fd7bb601a95096985c611fa50b",
-          "size": 1773165
+          "sha256": "7b245918418c1774bce2aaae94964ddd66bed02f02b82ea701e1e376939cbe26",
+          "size": 1774608
         },
         {
           "path": "style.css",
-          "sha256": "93df7fb36024e5ba4e3d7c6fa50cd14412559d3d874943128eb3528a7f24b359",
-          "size": 104281
+          "sha256": "0a3cb5f9a29c3691a635a823260dbcf2a3d40ad5ba8ec7aae447aea0ae36d604",
+          "size": 105414
         },
         {
           "path": "document.css",

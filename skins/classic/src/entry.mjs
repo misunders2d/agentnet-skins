@@ -1,4 +1,4 @@
-import {mountMediaPicker,splitMediaDraft,mediaText,mediaSummary,motionButton,isAnimatedImageBytes,draftPicture,mountAnimation} from './media-picker.mjs';
+import { mediaFromText, mountMediaPicker,splitMediaDraft,mediaText,mediaSummary,motionButton,isAnimatedImageBytes,draftPicture,mountAnimation} from './media-picker.mjs';
 import {watchVisibleRows} from './visible-rows.mjs';
 import {nativeActivityDetail} from './native-activity.mjs';
 import {mountVideoFile,videoFileName} from './video-file.mjs';
@@ -5562,7 +5562,7 @@ function bodyOf(m) {
 function pendingBody(m, files = []) {
   const {caption, item} = splitMediaDraft(shownWithoutMarker(m.body));
   const text = [collapsedText(caption), ...files].filter(Boolean).join("\n");
-  return el("p", {class:"body"}, text, item && mediaDraft.line(mediaText(item),true));
+  return el("p", {class:"body" + (!text && item?.kind === "gif" ? " gif-alone" : "")}, text, item && mediaDraft.line(mediaText(item),true));
 }
 
 function messageBody(m) {
@@ -5573,7 +5573,7 @@ function messageBody(m) {
   if (confirmedTask(m)) return approvalBody(m, recipient);
   const marked = parseQuote(shownText(m));
   const verified = marked && pickedQuote(m,state.dm ? state.dmData : state.data);
-  return el("div", { class: "body body-markdown" }, recipient, marked && !verified && formattedNodes(marked.quoted), el("div",{"data-quote-root":""},formattedNodes(marked ? marked.rest : shownText(m),false,true)), m.edited && el("span", { class: "edited", title: "Revision " + (m.revision || "") }, " · edited"), editOutcome(m));
+  return el("div", { class: "body body-markdown" + (!marked && !recipient && mediaFromText(shownText(m))?.kind === "gif" ? " gif-alone" : "") }, recipient, marked && !verified && formattedNodes(marked.quoted), el("div",{"data-quote-root":""},formattedNodes(marked ? marked.rest : shownText(m),false,true)), m.edited && el("span", { class: "edited", title: "Revision " + (m.revision || "") }, " · edited"), editOutcome(m));
 }
 
 // Only the signed projection's bound confirmation is compact, never matching text.

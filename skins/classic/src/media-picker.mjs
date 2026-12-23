@@ -89,7 +89,7 @@ export function savedItem(id) {
   if (!match) return;
   const [, kind, slug] = match;
   // A tracking suffix is useful to the provider, never part of the caption.
-  const name = slug.replace(/-(?=[a-zA-Z0-9_]*[A-Z0-9])[a-zA-Z0-9_]{10}$/, "").replace(/[-_]+/g, " ");
+  const name = slug.replace(/-(?:-[a-zA-Z0-9_-]{9}|(?=[a-zA-Z0-9_]*[A-Z0-9])[a-zA-Z0-9_]{10})$/, "").replace(/[-_]+/g, " ");
   return Object.freeze({ id, kind, name, emoji: kind === "gif" ? "🎞️" : "🏷️", keywords: slug, src: "", pack: "KLIPY",
     width: kind === "gif" ? 4 : 1, height: kind === "gif" ? 3 : 1, animated: true });
 }
@@ -572,8 +572,14 @@ export function mountMediaPicker({root, host, fingerprint, el, field, trigger, c
     return button;
   }
 
-  // Only canonical lines reach this mapper. Incoming and historical IDs
-  // always wait for an explicit press, even if the picker is enabled.
+  // Only canonical lines reach this mapper. An online clip loads without a
+  // press as it comes near view, so a long history doesn't fetch every one.
+  const nearView=new IntersectionObserver(seen=>{
+    for(const {isIntersecting,target} of seen)if(isIntersecting){nearView.unobserve(target);target.loadClip?.();}
+  },{rootMargin:"200px"});
+  signal.addEventListener("abort",()=>nearView.disconnect(),{once:true});
+  // Back online: a failed clip is asked for again once it is in view.
+  addEventListener("online",()=>{for(const box of root.querySelectorAll("[data-online-clip=failed]"))box.resetClip();},{signal});
   function line(text, sending=false){
     const item=mediaFromText(text);
     if(!item)return null;
@@ -589,7 +595,9 @@ export function mountMediaPicker({root, host, fingerprint, el, field, trigger, c
         box.replaceChildren(moves(item)?motionButton(el,img,name,"media-inline-play"):img,star(item));
         if(!item.src)box.append(el("span",{class:"pack-credit"},credit?"KLIPY · "+credit:"KLIPY"));
       }catch{
-        if(!stop.signal.aborted)box.replaceChildren(button("Retry "+name));
+        if(stop.signal.aborted)return;
+        box.replaceChildren(button("Retry "+name));
+        if(!item.src)box.setAttribute("data-online-clip","failed");
       }
     }
     if(item.src)load();
@@ -597,8 +605,12 @@ export function mountMediaPicker({root, host, fingerprint, el, field, trigger, c
       box.setAttribute("data-online-clip","");
       box.resetClip=()=>{
         request?.abort();
-        box.replaceChildren(name,enabled()?button("Load from KLIPY"):el("span",{},client?.configured?"KLIPY is off on this device.":"Online media is off for this workspace."));
+        nearView.unobserve(box);
+        box.setAttribute("data-online-clip","");
+        if(enabled()){box.replaceChildren(el("span",{role:"status"},"Loading…"));nearView.observe(box);}
+        else box.replaceChildren(name,el("span",{},client?.configured?"KLIPY is off on this device.":"Online media is off for this workspace."));
       };
+      box.loadClip=load;
       if(sending&&enabled())load();else box.resetClip();
     }
     return box;
@@ -731,9 +743,9 @@ export function mountMediaPicker({root, host, fingerprint, el, field, trigger, c
       if(client?.configured){
         const toggle=(name,action)=>el("button",{type:"button",class:"text-btn",onclick:action},name);
         const enable=()=>{try{client.consent(true);}catch(e){offer.append(el("p",{role:"alert"},e.message));}};
-        if(online)offer.append(el("strong",{},"KLIPY"),toggle("Turn off KLIPY",()=>client.consent(false)));
-        else if(asked||view==="gif")offer.append(el("p",{},"KLIPY sees your IP address and searches. It can link what you view to your IP and use it for ads. Shared clips load on tap. Chat text stays private."),
-          toggle("Enable KLIPY",enable),toggle("Cancel",()=>{asked=false;if(view==="gif")kind=view="sticker";draw();}));
+        if(online)offer.append(el("strong",{},"KLIPY"),toggle("Turn off KLIPY",()=>{try{client.consent(false);}catch(e){offer.append(el("p",{role:"alert"},e.message));}}));
+        else if(asked||view==="gif")offer.append(el("p",{},"KLIPY sees your IP address, searches and the clips you view, and can use them for ads. Chat text stays private."),
+          toggle("Turn on KLIPY",enable),toggle("Cancel",()=>{asked=false;if(view==="gif")kind=view="sticker";draw();}));
         else offer.append(toggle("Search online",()=>{asked=true;draw();}));
       }
       const local=mediaPack.filter(item=>item.kind===view);

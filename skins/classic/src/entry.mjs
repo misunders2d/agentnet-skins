@@ -552,7 +552,7 @@ function syncVisibleRead() {
  const first=nodes.find(n=>n.dataset.mid===read.firstUnread);
  if(first){const divider=el(['UL','OL'].includes(first.parentElement.tagName)?'li':'div',{role:'separator','aria-label':'Unread messages','data-unread-divider':'',class:'unread-divider'},'Unread messages');first.before(divider);}
  if(state.messageOpening)read.landed=true;
- if(!read.landed){const target=nodes.find(n=>n.dataset.mid===(read.target||read.firstUnread));if(read.target&&target){target.scrollIntoView({block:'center'});target.classList.add('flash');}else{read.entryPinned=true;placeReadEntry(read,scroller);}read.landed=true;}
+ if(!read.landed){const target=nodes.find(n=>n.dataset.mid===(read.target||read.firstUnread));if(read.target&&target){target.scrollIntoView({block:'center'});highlight(target);}else{read.entryPinned=true;placeReadEntry(read,scroller);}read.landed=true;}
  if(read.entryPinned)placeReadEntry(read,scroller);
  if(visibleRead&&(visibleRead.read!==read||visibleRead.scroller!==scroller))retireVisibleRead();
  if(!visibleRead){
@@ -4846,9 +4846,19 @@ function flash(id) {
   if (!m) return;
   const target = m.querySelector(".agent-turn") || m;
   target.scrollIntoView({ block: target === m ? "center" : "start" });
-  m.classList.add("flash");
+  highlight(m);
   (m.querySelector(".agent-turn") || m.querySelector(".acts button") || m.querySelector(".bubble"))?.focus(); // an event line (an agent invited, a member added) has none
-  setTimeout(() => m.classList.remove("flash"), 1600);
+}
+
+// One message is highlighted at a time, and the newest jump ends it. The row
+// may be redrawn meanwhile, so the end looks for the highlight, not the row.
+let highlightEnd;
+function highlight(row) {
+  const end = () => { for (const n of root.querySelectorAll(".flash")) n.classList.remove("flash"); };
+  clearTimeout(highlightEnd);
+  end();
+  row.classList.add("flash");
+  highlightEnd = setTimeout(end, 1600);
 }
 
 // refreshThread asks the network once, when a thread is opened: presence,

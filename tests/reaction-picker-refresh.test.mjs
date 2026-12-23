@@ -45,6 +45,7 @@ f.addReply=(body,quote)=>{
  rows.push({...rows[0],id,lid:id,body,quote,at:'2026-10-28T10:01:00Z'});
  f.refresh();
 };
+f.changeRow=()=>{threads[source].messages[0].revision=(threads[source].messages[0].revision||0)+1;f.refresh();};
 f.fileReads=[];
 f.setAnimation=(gif,openable)=>{
  const row=threads[source].messages[0];
@@ -241,6 +242,30 @@ test('MEL-900 retains a pressed message through a pushed update',async()=>{
  }finally{await browser.close();await new Promise(r=>server.close(r));}
 });
 
+test('the highlight of an opened message outlives a redraw of its row, then ends',async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ try{
+  const page=await browser.newPage();
+  await page.goto('http://127.0.0.1:'+server.address().port+'/?skin=classic');
+  await page.waitForFunction(()=>window.ready);
+  const seen=await page.evaluate(async()=>{
+   const id='1'.repeat(32),root=document.querySelector('#skin').shadowRoot,row=()=>root.querySelector('#m-'+id);
+   const until=async(ok,label)=>{for(let i=0;i<300;i++){if(ok())return;await new Promise(r=>setTimeout(r,10));}throw Error('never '+label);};
+   fixture.openMessage(id,{conv:'c'.repeat(64),dir:'in'});
+   await until(()=>row()?.classList.contains('flash'),'highlighted');
+   const first=row();fixture.changeRow();
+   await until(()=>row()&&row()!==first,'redrawn');
+   const kept=row().classList.contains('flash');
+   // Opened again at 1 s, it is highlighted for its own full time.
+   await new Promise(r=>setTimeout(r,1000));fixture.openMessage(id,{conv:'c'.repeat(64),dir:'in'});
+   await new Promise(r=>setTimeout(r,1000));const again=row().classList.contains('flash');
+   await until(()=>!root.querySelector('.flash'),'ended');
+   return {kept,again};
+  });
+  assert.deepEqual(seen,{kept:true,again:true});
+ }finally{await browser.close();await new Promise(r=>server.close(r));}
+});
 test('MEL-895 copies the full address from link and message actions',async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});

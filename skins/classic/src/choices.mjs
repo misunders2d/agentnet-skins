@@ -111,6 +111,8 @@ export function placeMessageRows(root, nodes, sameView, messages) {
     const saved = old && messageMarkup.get(old);
     if (saved?.html === render.html && saved.source === render.source && reviveFiles(old, row)) return old;
     messageMarkup.set(row, render);
+    // Reading the message a person jumped to redraws it: its highlight stays.
+    if (old?.classList.contains("flash")) row.classList.add("flash");
     return row;
   });
   placeChoices(root, result);

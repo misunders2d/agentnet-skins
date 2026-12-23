@@ -8,7 +8,7 @@
       "version": "1.15.3",
       "api": 1,
       "agentnet": "v0.11.37",
-      "digest": "3a01ec612fe0a9173cfb78865456280ac87b65c8edea2577147d47647d250a79",
+      "digest": "08613eb26aea12e0914355c0746dfdd92dd0163ad184e1d28d612084e8426899",
       "files": [
         {
           "path": "skin.json",
@@ -92,8 +92,8 @@
         },
         {
           "path": "pictures.mjs",
-          "sha256": "624a2feb1f55b47f6220aa6b5b2cab26034ff3989be0ca7a890e6647e2a1392d",
-          "size": 13850
+          "sha256": "5e7cf5a6f5bbffc5df470497b2db7daf688ace92a9bc8e8873bfa2ec24925152",
+          "size": 14943
         },
         {
           "path": "link-text.mjs",
@@ -210,17 +210,17 @@
       "version": "1.14.3",
       "api": 1,
       "agentnet": "v0.11.37",
-      "digest": "5aa4d5260bfb4225aea815b25b1e43da1151d3e403f99248653f19bdf9925487",
+      "digest": "9d7a09ddd789347e030f89d0f86bcc173ba561910f4471f6dbdd1a9f1e25b9de",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "c3e11ce3bdd384c9eed6b5f876485253cfaead0a2dc67b679588300252989f70",
+          "sha256": "6e3454bec64ed70fa08736144129e2a5a025ee37e7251968842b1691b4c48d21",
           "size": 1480
         },
         {
           "path": "entry.mjs",
-          "sha256": "7b245918418c1774bce2aaae94964ddd66bed02f02b82ea701e1e376939cbe26",
-          "size": 1774608
+          "sha256": "bd3f8d47265257df8026d6119a5c99b086fcb50597b2635137a9413dccd29684",
+          "size": 1774934
         },
         {
           "path": "style.css",
@@ -233,9 +233,9 @@
           "size": 9517
         },
         {
-          "path": "m/chunks/Composer.video-SCFKF553.mjs",
-          "sha256": "97f08a5ca5b17f941c2ed22e68220fa49925f33537b4e3a23407af114eec8a71",
-          "size": 473148
+          "path": "m/chunks/Composer.video-AWY7X2E3.mjs",
+          "sha256": "84927853174265763bc2adc3b04c072651dc66ff6d85eed35b2d9b077a4996bd",
+          "size": 473315
         },
         {
           "path": "m/chunks/Message.files.pdfjs-J7XV2HGZ.mjs",

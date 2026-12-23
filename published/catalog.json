@@ -5,14 +5,14 @@
       "id": "classic",
       "name": "Classic",
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
-      "version": "1.15.3",
+      "version": "1.15.4",
       "api": 1,
-      "agentnet": "v0.11.37",
-      "digest": "08613eb26aea12e0914355c0746dfdd92dd0163ad184e1d28d612084e8426899",
+      "agentnet": "v0.11.38",
+      "digest": "969f60a4c71aa60744c6788ea614e9b4e41a711a589d1a333882a3a7105f0ace",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "a5629acd0fa4c870e282d6f622cb5e525558bdeeb380beeb5a4bb1ddbea8daa5",
+          "sha256": "2364dcdb219df38f1fcc5d1bc24d1dc8bb193336787c378a6b0be356f2f1c4e1",
           "size": 886
         },
         {
@@ -27,7 +27,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "0f37f374318c4b61a666495b9a8d1d642f12c8799add43b0121bc9a2dd17e9db",
+          "sha256": "e1cfbf1f7dd466ee3d7aee310f1a9a9a6997e4fe4547608e01582b9231cd578b",
           "size": 902
         },
         {
@@ -207,20 +207,20 @@
       "id": "pulp",
       "name": "Pulp",
       "description": "A 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, every topic opens with a chapter card, requests for your OK arrive as a glowing case, and your agents wear costumes. Everything Comic does, in a new look.",
-      "version": "1.14.3",
+      "version": "1.14.4",
       "api": 1,
-      "agentnet": "v0.11.37",
-      "digest": "9d7a09ddd789347e030f89d0f86bcc173ba561910f4471f6dbdd1a9f1e25b9de",
+      "agentnet": "v0.11.38",
+      "digest": "9cdaccd3d813d9f968b57be3485a373e4deb7896d2d4cb99ffa9c0a27fd9914e",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "6e3454bec64ed70fa08736144129e2a5a025ee37e7251968842b1691b4c48d21",
+          "sha256": "d4fcf8ce95053ebdd90148bc17b04705b244501ee1fa29f0859cac07a0efe834",
           "size": 1480
         },
         {
           "path": "entry.mjs",
-          "sha256": "bd3f8d47265257df8026d6119a5c99b086fcb50597b2635137a9413dccd29684",
-          "size": 1774934
+          "sha256": "5c3303a0eb894938fc5f5e717a75a115407f473198a12e86fba2f6fdd7c499d9",
+          "size": 1775754
         },
         {
           "path": "style.css",

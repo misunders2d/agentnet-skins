@@ -8,7 +8,7 @@
       "version": "1.15.5",
       "api": 1,
       "agentnet": "v0.11.39",
-      "digest": "07c8fbe4240297cfb4a47d91579824c315ad1c31a25c3c4f87904b7c7d50debd",
+      "digest": "da254704f9d5156ba8b66da25177107e14ee16722085d61625968cf7067511c1",
       "files": [
         {
           "path": "skin.json",
@@ -32,8 +32,8 @@
         },
         {
           "path": "style.css",
-          "sha256": "8b726a0a0e40064269a5ac8d6e7776abe690293464015aba53f597a243ed9b37",
-          "size": 88776
+          "sha256": "1546f7641e48a4c156dace0f4833a7780763da4197eb063663ae35123176a7b4",
+          "size": 88829
         },
         {
           "path": "template.mjs",

@@ -3,7 +3,7 @@
 // message-formatting.cjs; these read the shipped sources directly.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';
+import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';import {createRequire} from 'node:module';
 const root=process.env.AGENTNET_COLLECTION_CANDIDATE||path.resolve(import.meta.dirname,'..');
 const read=(...p)=>fs.readFileSync(path.join(root,'skins',...p),'utf8');
 const standalone=['classic'];
@@ -84,3 +84,20 @@ test('Pulp: 16px typed slips, a readable delivered tick, an upright stamp',()=>{
  assert(contrast(tokens(me)['an-ok-ink'],mine)>=3,'dark delivered tick '+contrast(tokens(me)['an-ok-ink'],mine).toFixed(2));
  const stamp=css.match(/\.pulp-stamp \{([^}]*)\}/)[1];assert.match(css,/@media \(min-width: 64rem\) and \(pointer: fine\) \{ \.pulp-stamp \{ height: 40px; \} \}/,'40px stamp only with a mouse');assert.match(css,/\.pulp-stamp-ink \{[^}]*pointer-events: none/,'the tilted ink never takes the press');assert.match(css,/\.an-root, \.an-root \[data-theme-preview=light\] \{/);assert.match(css,/\.an-root\[data-theme=dark\], \.an-root \[data-theme-preview=dark\] \{/);assert.doesNotMatch(stamp,/rotate/);assert.match(css,/\.pulp-stamp-ink \{[^}]*rotate\(-3deg\)/);assert.match(send,/<span className="pulp-stamp-ink">/);
  for(const m of css.matchAll(/font: (?:\d+ )?(\d+)px/g))assert(+m[1]>=13,m[0]);});
+
+// MEL-959: what a GIF answers does not bring the bubble back.
+test('A GIF alone has no bubble, also as a reply',async()=>{for(const s of standalone){
+ const src=read(s,'src/entry.mjs'),el=(tag,attrs)=>attrs?.class||'';
+ const ctx={el,isReport:()=>false,confirmedTask:()=>false,agentOf:()=>null,shownText:m=>m.body,editOutcome:()=>null,formattedNodes:()=>[],state:{},mediaFromText:t=>t==='GIF'?{kind:'gif'}:null,
+  parseQuote:t=>t.startsWith('> ')?{quoted:'x',rest:t.split('\n\n')[1]}:null,pickedQuote:m=>m.verified};
+ vm.createContext(ctx);vm.runInContext(declaration(src,'messageBody')+'\nthis.f=messageBody;',ctx);
+ const alone=m=>/gif-alone/.test(ctx.f({kind:'message',...m}));
+ assert.deepEqual([{body:'GIF'},{body:'> x\n\nGIF',verified:true},{body:'> x\n\nGIF'},{body:'hi GIF'},{body:'GIF',kind:'question',pid:'p'}].map(alone),[true,true,false,false,false],s);
+ const {chromium}=createRequire(import.meta.url)(process.env.AGENTNET_PLAYWRIGHT||'playwright'),browser=await chromium.launch({executablePath:process.env.AGENTNET_CHROMIUM||undefined,args:['--no-sandbox']});
+ try{const page=await browser.newPage({viewport:{width:390,height:844}}),css=read(s,'src/style.css').replace(/@import[^;]+;/g,'');
+  const ref='<button class="replyref">Reply to: words that are a good deal longer than the picture is wide</button>',gif='<div class="body body-markdown gif-alone"><div><span class="media-inline"><canvas width="128" height="96"></canvas></span></div></div>';
+  await page.setContent('<!doctype html><style>'+css+'</style><main class="classic-root">'+['in','out'].flatMap(d=>[ref+gif,gif,ref+gif+'<div class="files">a.txt</div>'].map(b=>'<li class="msg '+d+'"><div class="col"><div class="bubble">'+b+'</div></div></li>')).join('')+'</main>');
+  const seen=await page.locator('.bubble').evaluateAll(all=>all.map(b=>{const r=b.getBoundingClientRect(),a=b.querySelector('canvas').getBoundingClientRect(),q=b.querySelector('.replyref');return {frame:getComputedStyle(b).backgroundColor!=='rgba(0, 0, 0, 0)',side:Math.round(Math.max(a.left-r.left,r.right-a.right)),card:!q||q.getBoundingClientRect().width<=a.width+1&&getComputedStyle(q).backgroundColor!=='rgba(0, 0, 0, 0)'};}));
+  for(const i of [0,1,3,4])assert.deepEqual(seen[i],{frame:false,side:0,card:true},s+' '+i+' '+JSON.stringify(seen));
+  for(const i of [2,5])assert.equal(seen[i].frame,true,s+': with a file it keeps its bubble');
+ }finally{await browser.close();}}});

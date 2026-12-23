@@ -5583,7 +5583,7 @@ function messageBody(m) {
   if (confirmedTask(m)) return approvalBody(m, recipient);
   const marked = parseQuote(shownText(m));
   const verified = marked && pickedQuote(m,state.dm ? state.dmData : state.data);
-  return el("div", { class: "body body-markdown" + (!marked && !recipient && mediaFromText(shownText(m))?.kind === "gif" ? " gif-alone" : "") }, recipient, marked && !verified && formattedNodes(marked.quoted), el("div",{"data-quote-root":""},formattedNodes(marked ? marked.rest : shownText(m),false,true)), m.edited && el("span", { class: "edited", title: "Revision " + (m.revision || "") }, " · edited"), editOutcome(m));
+  return el("div", { class: "body body-markdown" + ((!marked || verified) && !recipient && mediaFromText(marked ? marked.rest : shownText(m))?.kind === "gif" ? " gif-alone" : "") }, recipient, marked && !verified && formattedNodes(marked.quoted), el("div",{"data-quote-root":""},formattedNodes(marked ? marked.rest : shownText(m),false,true)), m.edited && el("span", { class: "edited", title: "Revision " + (m.revision || "") }, " · edited"), editOutcome(m));
 }
 
 // Only the signed projection's bound confirmation is compact, never matching text.

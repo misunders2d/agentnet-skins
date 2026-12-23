@@ -80,7 +80,7 @@ test('Hold: swallowing the lift\'s compatibility click returns focus to the live
 
 test('Pulp: 16px typed slips, a readable delivered tick, an upright stamp',()=>{const css=read('pulp','overlay/theme.css'),send=read('pulp','overlay/SendButton.tsx');
  assert.match(css,/\[data-part=bubble\] \{ font-family: "PT Mono"[^}]*font-size: 1rem; line-height: 1\.5; \}/);
- const me=css.match(/\[data-part=message\]\[data-from=me\] \[data-part=bubble\] \{([^}]*)\}/)[1],mine=tokens(css.match(/\.an-root\[data-theme=dark\][^{]*\{[^}]*\}/)[0])['an-mine'];
+ const me=css.match(/\[data-part=message\]\[data-from=me\] \[data-part=bubble\]:not\(\[data-bare-gif\]\) \{([^}]*)\}/)[1],mine=tokens(css.match(/\.an-root\[data-theme=dark\][^{]*\{[^}]*\}/)[0])['an-mine'];
  assert(contrast(tokens(me)['an-ok-ink'],mine)>=3,'dark delivered tick '+contrast(tokens(me)['an-ok-ink'],mine).toFixed(2));
  const stamp=css.match(/\.pulp-stamp \{([^}]*)\}/)[1];assert.match(css,/@media \(min-width: 64rem\) and \(pointer: fine\) \{ \.pulp-stamp \{ height: 40px; \} \}/,'40px stamp only with a mouse');assert.match(css,/\.pulp-stamp-ink \{[^}]*pointer-events: none/,'the tilted ink never takes the press');assert.match(css,/\.an-root, \.an-root \[data-theme-preview=light\] \{/);assert.match(css,/\.an-root\[data-theme=dark\], \.an-root \[data-theme-preview=dark\] \{/);assert.doesNotMatch(stamp,/rotate/);assert.match(css,/\.pulp-stamp-ink \{[^}]*rotate\(-3deg\)/);assert.match(send,/<span className="pulp-stamp-ink">/);
  for(const m of css.matchAll(/font: (?:\d+ )?(\d+)px/g))assert(+m[1]>=13,m[0]);});

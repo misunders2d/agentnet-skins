@@ -4066,8 +4066,8 @@ function agentCard(a, t) {
   const facts = ["invited by " + (a.inviters?.length ? a.inviters : [a.inviter]).map(p => isMe(p) ? "you" : p.label).join(" and "),
     shown ? "shown " + plural(shown, "earlier message", "earlier messages") + (a.missing ? " (" + a.missing + " not here)" : "")
       : "shown no earlier messages",
-    a.tasks_from.length ? "tasks without asking from " + a.tasks_from.map((p) => (isMe(p) ? "you" : p.label)).join(" and ")
-      : "tasks wait for " + (a.host_here ? "you" : a.host.label) + " to accept them"];
+    a.tasks_from.length ? "works without asking for " + a.tasks_from.map((p) => (isMe(p) ? "you" : p.label)).join(" and ")
+      : "others wait for " + (a.host_here ? "your" : a.host.label + "’s") + " OK"];
   return el("div", { class: "agent-card " + a.state },
     el("div", { class: "agent-head" }, el("span", { class: "tag" }, "Agent"), el("strong", { ...(a.agent_id ? { title: a.agent_id + " · " + a.host.address } : {}) }, agentName(a)),
       el("details", {}, el("summary", {}, "Runs on " + (a.host_here ? "your computer" : a.host.label + "’s computer")), el("span", { class: "hint" }, a.state_text))),
@@ -4093,8 +4093,9 @@ function choice(type, name, value, label) {
 }
 
 // inviteDialog invites an agent on a member's or explicitly listed external host. Nothing is
-// chosen for the person: whose agent, what it may be shown and who may
-// give it tasks are all picked here, and both people see them.
+// chosen for the person: whose agent and what it may be shown are picked here,
+// and both people see them. Who may use an agent is its own person's to say, so
+// that choice is offered only for your own.
 function inviteDialog(t) {
   if (!inviteRights(t).assistants) { announce("Invite an assistant while joined to its exact topic."); return; }
   const guest = dmHumanGuest(t), parent = guest && guestAuthor(t), topic = parent?.topic;
@@ -4165,22 +4166,27 @@ function inviteDialog(t) {
       if (!current() || seq !== catalogSeq) return;
       catalog = records;
       fill(named, el("option", { value: "" }, "Choose a configured agent"), records.filter(a=>a.harness).map(a => el("option", { value: a.id, title: a.id + " · " + a.host }, catalogLabel(a, records))));
-      catalogStatus.textContent = "Agent names are supplied by this computer. Its owner still decides which tasks may run. Only the earlier messages you choose are shared.";
+      catalogStatus.textContent = "Agent names are supplied by this computer. Its owner decides who can use it. Only the earlier messages you choose are shared.";
     } catch (e) { if (current() && seq === catalogSeq) { catalogError = e.message; catalogStatus.textContent = "Named agents unavailable: " + e.message + " Update or configure an agent on this device."; } }
     finally { if (current() && seq === catalogSeq) {named.disabled = false;showModel();} }
   };
-  hosts.forEach(c => c.input.addEventListener("change", () => { if (c.input.checked) loadCatalog(c.input.value); syncFileConsent(); }));
+  hosts.forEach(c => c.input.addEventListener("change", () => { if (c.input.checked) loadCatalog(c.input.value); syncFileConsent(); syncTasks(); }));
   scopeTopic.input.addEventListener("change", () => { if (scopeTopic.input.checked) { scope = "topic"; rebuildShare(); } });
   scopeChat.input.addEventListener("change", () => { if (scopeChat.input.checked) { scope = "chat"; rebuildShare(); } });
   fileConsent.input.addEventListener("change", syncFileConsent);
   const tasks = guest ? [] : humanGroup(t) ? [...new Map(devices.filter(d=>d.fingerprint).map(d=>[d.fingerprint,choice("checkbox","agent-tasks",d.fingerprint,(d.person===me.person?"You":d.label)+" on "+d.address)])).values()] : [[me, "You"], [t.peer, t.peer.label]].filter(([p]) => p.fingerprint)
     .map(([p, label]) => choice("checkbox", "agent-tasks", p.fingerprint, label));
+  const ownHost = address => ownDevices.some(d => d.address === address);
+  const tasksBox = el("fieldset", { class: "choices", hidden: true }, el("legend", {}, "Who can use it without asking you"), tasks.map((c) => c.row),
+    el("p", { class: "hint" }, "Their questions and tasks run right away. Everyone else’s wait for your OK."));
+  const ownerDecides = el("p", { class: "hint", hidden: true }, "Its owner decides who can use it. Until then, each question or task waits for their OK.");
+  const syncTasks = () => { const host = picked(hosts)[0]; tasksBox.hidden = !host || !ownHost(host); ownerDecides.hidden = !host || ownHost(host); };
   const note = el("input", { id: "agent-note", type: "text", maxlength: "200", autocomplete: "off" });
   const picked = (cs) => cs.filter((c) => c.input.checked).map((c) => c.input.value);
   rebuildShare();
   dialog({
     title: "Add an assistant to " + (humanGroup(t) ? "this group" : "this DM"),
-    body: [el("p", {}, guest ? "Your own assistant joins only this topic and leaves when your guest participation ends. Choose only context already shared with you." : humanGroup(t) ? "The agent stays as a member after its owner accepts. Every member can ask it; its owner decides what runs. Choosing an agent already here shares more messages with the same membership." : "It joins only if its owner accepts, on their computer. You both see the invitation, what it may be shown and who may give it tasks."),
+    body: [el("p", {}, guest ? "Your own assistant joins only this topic and leaves when your guest participation ends. Choose only context already shared with you." : humanGroup(t) ? "The agent stays as a member after its owner accepts. Its owner decides who can use it. Choosing an agent already here shares more messages with the same membership." : "It joins only if its owner accepts, on their computer. You both see the invitation and what it may be shown."),
       el("fieldset", { class: "choices", "data-invite-scope": "" }, el("legend", {}, "Where can they take part?"), scopeTopic.row, scopeChat.row),
       el("fieldset", { class: "choices" }, el("legend", {}, "Whose agent"), hosts.map((c) => c.row)),
       !guest && el("p", { class: "hint" }, "External hosts are listed by this workspace's server, not verified real-world owners. Choose an exact named agent; its host must prove support and its owner must accept."),
@@ -4189,8 +4195,7 @@ function inviteDialog(t) {
         shareBox,
         el("p", { class: "hint" }, "None unless you choose. Only selected messages and their available attached files become visible to this agent. Unselected history and files are excluded; unavailable bytes are reported as missing. No private agent session is copied.")),
       fileConsent.row, fileWarning,
-      !guest && el("fieldset", { class: "choices" }, el("legend", {}, "Tasks without asking its owner each time"), tasks.map((c) => c.row),
-        el("p", { class: "hint" }, humanGroup(t) ? "Every current member can ask the same agent. Its owner approves questions and tasks. If the agent is already here, this only shares more selected messages; it grants no new task permission." : "Either of you can ask it questions or give it tasks. A task from someone not chosen here waits for its owner to accept it.")),
+      !guest && tasksBox, !guest && ownerDecides,
       el("label", { for: "agent-note", class: "field-label" }, "A note for its owner (optional)"), note],
     ok: !guest && humanGroup(t) ? "Add agent or share more" : "Invite",
     run: async () => {
@@ -4219,7 +4224,7 @@ function inviteDialog(t) {
         if (picked(share).some(id => !latest.messages.some(m => m.id === id && shareable(m)))) throw new Error("Selected context is no longer available in this topic. Reopen this invitation.");
       }
       const useTopic = guest || scope === "topic";
-      await api("/api/dm/agent/invite", { conv: t.id, host, ...(agentID ? { agent_id: agentID } : {}), ...(useTopic ? { topic: selectedTopic } : {}), share: picked(share), tasks_from: picked(tasks), note: note.value }, transport);
+      await api("/api/dm/agent/invite", { conv: t.id, host, ...(agentID ? { agent_id: agentID } : {}), ...(useTopic ? { topic: selectedTopic } : {}), share: picked(share), tasks_from: ownHost(host) ? picked(tasks) : [], note: note.value }, transport);
       if (!current()) return;
       announce(humanGroup(t) && t.agents?.some(a=>["active","invited"].includes(a.state)&&a.host.address===host&&(a.agent_id||"")===agentID) ? "Shared more messages with the agent already here." : "Invited. Its owner accepts or declines it on their computer.");
       await loadDM();
@@ -4236,15 +4241,15 @@ function decideDialog(a, t, accept) {
   const who = isMe(a.inviter) ? "You" : a.inviter.label;
   dialog({
     title: accept ? "Let " + agentName(a).replace(/^Your/, "your") + " join " + (humanGroup(t) ? "this group?" : "this DM?") : "Decline the invitation?",
-    body: accept ? [el("p", {}, who + " invited " + agentName(a).replace(/^Your/, "your") + ". If you accept, it answers what " + (humanGroup(t) ? "current group members ask" : "either of you asks") + " it here, on " + a.host.address + " with its local executor configuration."),
+    body: accept ? [el("p", {}, who + " invited " + agentName(a).replace(/^Your/, "your") + ". If you accept, it works here for you and whoever you allow, on " + a.host.address + " with its local executor configuration."),
       !a.agent_id && !(state.overview.me && state.overview.me.responder) && el("p", { class: "hint" }, "No responder is chosen on this computer yet: what is asked of it waits until you choose one."),
       el("p", {}, shared.length ? "It may be shown these earlier messages:" : "It is shown no earlier messages."),
       shared.length > 0 && el("ul", { class: "quote-list" }, shared.map((m) => el("li", {}, dmAuthor(m, t) + ": " + (firstLine(m.body, 90) || "(files only)"),
         (m.attachments || []).map(f => el("span", { class: "tag" }, f.name + " · " + size(f.size)))))),
       shared.some(m => (m.attachments || []).length) && el("p", { class: "hint" }, "Files attached to selected messages may be read by this agent when available. Missing bytes remain unavailable; unselected room history and files are excluded."),
       a.missing > 0 && el("p", { class: "hint" }, plural(a.missing, "chosen message is", "chosen messages are") + " not on this computer and cannot be shown."),
-      el("p", {}, a.tasks_from.length ? "Tasks run without asking you when they come from: " + a.tasks_from.map((p) => (isMe(p) ? "you" : p.label)).join(" and ") + "."
-        : "Your verified human devices need no extra AgentNet approval. Other people’s tasks need your acceptance or an existing standing permission."),
+      el("p", {}, a.tasks_from.length ? "Questions and tasks run without asking you when they come from: " + a.tasks_from.map((p) => (isMe(p) ? "you" : p.label)).join(" and ") + "."
+        : "Your verified human devices need no extra AgentNet approval. Other people’s questions and tasks need your acceptance or an existing standing permission."),
       a.note && el("p", {}, "Their note: " + a.note),
       el("p", { class: "hint" }, "You accept exactly this, all or nothing. Chosen messages replay as context; no native session is copied. Either of you can dismiss it later.")]
       : [el("p", {}, "Your agent does not join. If you change your mind, they can invite it again.")],
@@ -6043,7 +6048,7 @@ function decide(a, m, t) {
           always && [el("dt", {}, "From now on"), el("dd", {}, "Later tasks from " + (t.permission_person?.label || deviceWords(m.from)) + (t.permission_person ? "’s current and future verified devices" : "’s current key") + " also run without asking, until you revoke it.")]),
         el("label", { class: "check" }, check, el("span", {}, always ? (t.permission_person ? "I allow this person's current and future verified devices to give tasks." : "I want this and later tasks from this key to run.") : "I have read this and want it to run.")),
         el("p", { class: "hint" }, "In a terminal: agentnet accept " + (always ? "--always " : "") + m.id)],
-      ok: always ? "Run and always accept" : "Run", gate: check, run: () => act({ do: a, id: m.id }),
+      ok: always ? "Run and always accept" : "Run", gate: check, run: () => act({ do: a, id: m.id, ...(!always && m.text_id ? { key: m.text_id } : {}) }),
     });
   }
   if (a === "decline") {

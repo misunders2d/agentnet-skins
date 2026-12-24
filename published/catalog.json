@@ -5,20 +5,20 @@
       "id": "classic",
       "name": "Classic",
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
-      "version": "1.15.5",
+      "version": "1.15.6",
       "api": 1,
-      "agentnet": "v0.11.39",
-      "digest": "da254704f9d5156ba8b66da25177107e14ee16722085d61625968cf7067511c1",
+      "agentnet": "v0.11.40",
+      "digest": "9ddcac9f4e878ded20b32b9473f7b150653d12860208fd6a38fb2c25f4adc4ff",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "b2c418b0c2013dfcfe09fa2a0943b44c0d76f3e395773cb8d298ff115fd2f625",
+          "sha256": "7f27a3ecd31c5a180a7af383b7353b038f4127ccbf4a1ab9640db59f1c60b3c9",
           "size": 886
         },
         {
           "path": "entry.mjs",
-          "sha256": "88ad2f00834945130576fa005d401da7401b9f167405e11e2724dc6836c29bb0",
-          "size": 542973
+          "sha256": "e3061efd30587c2d15f295734227a376e824387030722661cc01672e197ae30c",
+          "size": 543227
         },
         {
           "path": "composer-followup.mjs",
@@ -27,7 +27,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "41917a85f0809be274bfc4a4bb0e142db992fef04a0b3f5b4de97cf2e0717217",
+          "sha256": "fe3f3430a80cbcb58012ee100b2d49baefd09c392b621d0577c3892246ca20f3",
           "size": 902
         },
         {
@@ -207,20 +207,20 @@
       "id": "pulp",
       "name": "Pulp",
       "description": "A 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, every topic opens with a chapter card, requests for your OK arrive as a glowing case, and your agents wear costumes. Everything Comic does, in a new look.",
-      "version": "1.14.5",
+      "version": "1.14.6",
       "api": 1,
-      "agentnet": "v0.11.39",
-      "digest": "2847c360afdeb39f918a323a3ce095d28987c17645c99b8829f1024e9ea213b1",
+      "agentnet": "v0.11.40",
+      "digest": "098c2c502fad346141edf737de80029705c9b5de66684f08f1ade1252f097b2d",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "8b314a440781adee3cba43409ad98bd7c8c352e84d43f3c6df6125d6eedcaf59",
+          "sha256": "3b684ee7fa7d9b6602af61b0bb2114d53a378ab0bbc4b0721b1edaf9114a0940",
           "size": 1480
         },
         {
           "path": "entry.mjs",
-          "sha256": "33ad5fe5ab1de4acae18ba19710b63c027cd6dd0819b3d8c0d5bdc69ecfc672d",
-          "size": 1776059
+          "sha256": "11228a80d61ae7c759ab5a519abbd13589969ecf7ec8642d84aab11c171c4da7",
+          "size": 1776172
         },
         {
           "path": "style.css",

@@ -1,9 +1,9 @@
 // Pulp's topic intro (Comic kit slot, skin/README.md): every topic is a
 // chapter, opened by a black title card. It sits above the messages and never
-// hides or delays them; the main flow of a chat has no card.
+// hides or delays them; the main flow of a chat has none.
 export interface TopicFacts { title: string; main: boolean; state: "active" | "done" | "archived"; index?: number; at?: string; count: number }
 
-const ORDINAL = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+const ORDINAL = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
 function opened(at?: string) {
   if (!at) return "";

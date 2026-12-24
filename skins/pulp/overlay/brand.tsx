@@ -1,17 +1,17 @@
-// Pulp's identity (Comic kit slot, skin/README.md): a 1970s paperback and a
-// roadside diner over AgentNet's own interface.
+// Pulp's identity (Comic kit slot, skin/README.md): a 1990s crime
+// film's poster and dime novel over AgentNet's own interface.
 
 export const skin = {
   id: "pulp",
   name: "Pulp",
-  blurb: "Chats as a paperback’s contents, topics as chapters, agents in costume.",
+  blurb: "A crime film’s poster: slab titles, topics as title cards, requests in a glowing case, agents in costume.",
   storage: "pulp",
   themeKey: "pulp.theme",
 };
 
-/** The list reads like a paperback's table of contents. */
+/** Headings the skin may word its own way; actions keep AgentNet's words. */
 export const words = {
-  chats: "Contents",
+  chats: "Chats",
 };
 
 /** A paperback cover: mustard stock, a red title band, press-black ink. */

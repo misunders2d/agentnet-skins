@@ -11,7 +11,7 @@ Holonet and Zoom were removed from the collection on 2026-12-20 (owner decision)
 | Skin | Direction | Available here |
 | --- | --- | --- |
 | [Classic](skins/classic) | AgentNet’s original interface: chat list beside the open conversation, with topics, people, agents, activity and settings. Built into AgentNet up to v0.8.24; lives here from v0.8.25. | Screenshots, source and installable build |
-| [Pulp](skins/pulp) | An overlay skin on Comic: a 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, topics open with chapter cards, requests for your OK arrive as a case, and agents wear costumes. Everything Comic does. | Screenshots, overlay source and installable build |
+| [Pulp](skins/pulp) | An overlay skin on Comic: a 1990s crime film's colours. Fat yellow titles on red, black title cards for topics, a glowing case for requests that need your OK, and agents in costume; lists and messages stay plain and readable. Everything Comic does. | Screenshots, overlay source and installable build |
 
 Each skin’s own README links real rendered screenshots covering desktop/mobile and supported themes, and records their actual capture revision. Keep this root catalogue compact; put previews and skin-specific guidance in `skins/<id>/`. Use synthetic content with invented names, label the tested revision, and refresh previews when visible behavior changes. A gallery entry without a preview is incomplete; a preview never replaces compatibility tests. See [CONTRIBUTING.md](CONTRIBUTING.md).
 

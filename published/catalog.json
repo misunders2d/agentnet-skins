@@ -206,31 +206,31 @@
     {
       "id": "pulp",
       "name": "Pulp",
-      "description": "A 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, every topic opens with a chapter card, requests for your OK arrive as a glowing case, and your agents wear costumes. Everything Comic does, in a new look.",
-      "version": "1.14.6",
+      "description": "A 1990s crime film's colours on a messenger you can read all day: fat yellow titles on red, a black title card for every topic, a case with a gold glow when a request needs your OK, and agents in costume. Lists and messages stay plain ink on paper, by day or by night. Everything Comic does.",
+      "version": "1.15.0",
       "api": 1,
       "agentnet": "v0.11.40",
-      "digest": "098c2c502fad346141edf737de80029705c9b5de66684f08f1ade1252f097b2d",
+      "digest": "acdd718c0aac82d261e397586feea2be7ed8f846698ae72b142dbe7e2fee43b8",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "3b684ee7fa7d9b6602af61b0bb2114d53a378ab0bbc4b0721b1edaf9114a0940",
-          "size": 1480
+          "sha256": "8ad5263d0b2b2f334c16b915e9da69260891b6da7b22b60b9cd9e7c63fc8ff06",
+          "size": 1168
         },
         {
           "path": "entry.mjs",
-          "sha256": "11228a80d61ae7c759ab5a519abbd13589969ecf7ec8642d84aab11c171c4da7",
-          "size": 1776172
+          "sha256": "584fc243db4ad04da4791ea5646bd0bdf9f13b309903d6c3ba780d71e4512446",
+          "size": 1777058
         },
         {
           "path": "style.css",
-          "sha256": "8b2df0dcd7d8ddd477e119f682bba53217ab9bfa99f13ee4111a01df5cd13ad0",
-          "size": 105613
+          "sha256": "01b40a74bc60da3bb824d075cc919e46bbcc5f256edff6b56b68fbff273c7172",
+          "size": 104950
         },
         {
           "path": "document.css",
-          "sha256": "c9c194529c890e43977c47142dfcd34056b33bfa78ebe9d0264cd1a77019da68",
-          "size": 9517
+          "sha256": "d55535c649e39e3b6959fe8275509f882d39da45e94bf68f323452f6ff903b62",
+          "size": 7976
         },
         {
           "path": "m/chunks/Composer.video-AWY7X2E3.mjs",
@@ -268,6 +268,16 @@
           "size": 6499
         },
         {
+          "path": "m/fonts/alfa-slab-one-latin-400-normal.woff2",
+          "sha256": "48a110c7fda81f9921a6437e1a813dcea56df5a9f52f778c7b2f2151e36e4f2c",
+          "size": 19052
+        },
+        {
+          "path": "m/fonts/alfa-slab-one-latin-ext-400-normal.woff2",
+          "sha256": "7b891f87cdd8387776924bc9c30cdc8e7cfe5e97161f54e89a6a710961ca6110",
+          "size": 19492
+        },
+        {
           "path": "m/fonts/bitter-cyrillic-ext-wght-normal.woff2",
           "sha256": "c69d2bda962f308bc4c8d02844aa09b56bc40a70d643f24cf372889a925e76d4",
           "size": 23704
@@ -288,64 +298,24 @@
           "size": 34072
         },
         {
-          "path": "m/fonts/pt-mono-cyrillic-400-normal.woff2",
-          "sha256": "798d60261c091fa0735d73a9c10c819d27b27cbbcfdcdf6b8ba94e0d41a7d99f",
-          "size": 15356
+          "path": "m/fonts/libre-franklin-cyrillic-ext-wght-normal.woff2",
+          "sha256": "b5495470aaa69262bec2dcab60746d2d270a0acfd8d116f5a4e794a0be883526",
+          "size": 21616
         },
         {
-          "path": "m/fonts/pt-mono-cyrillic-ext-400-normal.woff2",
-          "sha256": "f3456b336d48304e974118f3d45d1ea8cb19e9eb3c8b2770304eaeadc4be9066",
-          "size": 22028
+          "path": "m/fonts/libre-franklin-cyrillic-wght-normal.woff2",
+          "sha256": "8c049f5036f70f6fece472f0bb4498743489f9f35066b6369e69bbe662605368",
+          "size": 15860
         },
         {
-          "path": "m/fonts/pt-mono-latin-400-normal.woff2",
-          "sha256": "b4e2aee32a6162b66a40f6fc7ac09962b0385e467ca8b143d92a091b16eaff6d",
-          "size": 27436
+          "path": "m/fonts/libre-franklin-latin-ext-wght-normal.woff2",
+          "sha256": "61216d8e3efe8c5a26861f8b92dc9a922645c662da95c37bf787a4a774a5c8d5",
+          "size": 25692
         },
         {
-          "path": "m/fonts/pt-mono-latin-ext-400-normal.woff2",
-          "sha256": "b5e539036e0fedbb1bc408355993f36d264132b96008a5152f05b1f858d9120e",
-          "size": 16072
-        },
-        {
-          "path": "m/fonts/pt-sans-narrow-cyrillic-400-normal.woff2",
-          "sha256": "ff565657aca50b0d3ad4dd38ae9121543149796ea8db25b6a0b6ad78d11e3bcc",
-          "size": 22208
-        },
-        {
-          "path": "m/fonts/pt-sans-narrow-cyrillic-700-normal.woff2",
-          "sha256": "74592280f2f8c4fd1c5b4d0d3a0d98532c1b0a81f5e8f5b9605c32c461ca89ab",
-          "size": 32640
-        },
-        {
-          "path": "m/fonts/pt-sans-narrow-cyrillic-ext-400-normal.woff2",
-          "sha256": "9ff324bbc631c3378279ca2071301bff7d8380eff47ba3ce3516dc088124fd78",
-          "size": 30632
-        },
-        {
-          "path": "m/fonts/pt-sans-narrow-cyrillic-ext-700-normal.woff2",
-          "sha256": "55c96eaa4ec07eb4b053d365e995acd7fcf4c0ab3c97c414e1921277351fabfd",
-          "size": 44960
-        },
-        {
-          "path": "m/fonts/pt-sans-narrow-latin-400-normal.woff2",
-          "sha256": "4b6275c7977f0cd7698d38c7726149bbb2a9902d33e7dd48a192a889c19f5ab6",
-          "size": 36344
-        },
-        {
-          "path": "m/fonts/pt-sans-narrow-latin-700-normal.woff2",
-          "sha256": "c9881931311b77f935225d7eeb7ebd0395480a7737a56d427778c98534ade38a",
-          "size": 51384
-        },
-        {
-          "path": "m/fonts/pt-sans-narrow-latin-ext-400-normal.woff2",
-          "sha256": "6ee1f5416e595c4c712c31f60f40d16d46f651b8ae77354ca53cd1381552b6cd",
-          "size": 22764
-        },
-        {
-          "path": "m/fonts/pt-sans-narrow-latin-ext-700-normal.woff2",
-          "sha256": "95a6a85e22dd80ba187d6b0d853dd922ca51074915c6e811d20c2a06be730e5e",
-          "size": 30964
+          "path": "m/fonts/libre-franklin-latin-wght-normal.woff2",
+          "sha256": "52e605852c72cc2df1473df1fb7f26a3a0be58e31835bc8f33f29b1918c82cbd",
+          "size": 29292
         },
         {
           "path": "m/fonts/twemoji.woff2",
@@ -371,26 +341,26 @@
       "previews": [
         {
           "path": "previews/desktop-light.png",
-          "sha256": "306f8751ddc0e73eef8b9b146454a816cf1e916d1362dab44e786522d93d6b58",
-          "size": 133800,
-          "alt": "Pulp on a desktop, day: the contents list beside a conversation with the fictional Tomasz Reyes"
+          "sha256": "d1c6d3c65ae85db090802094f16484378383d52eda078c63ceb309dc83ca7033",
+          "size": 129888,
+          "alt": "Pulp on a desktop, day: the chat list under its red masthead, beside a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/desktop-dark.png",
-          "sha256": "79ab42886ab90ee6627a70d79d2fe65f4867545a1f68807e084558c73202b928",
-          "size": 133347,
-          "alt": "Pulp on a desktop, night: the same fictional conversation in diner neon"
+          "sha256": "cc4a0743975808a83ddc45059d429b95047acf8ad38ccdeaa22b2a52f53c21ca",
+          "size": 130769,
+          "alt": "Pulp on a desktop, night: the same fictional conversation in black, yellow and red"
         },
         {
           "path": "previews/mobile-light.png",
-          "sha256": "d20ab50baf720100790d5441fa24ed45309318ebb12ca0f2f0287ba943c039d3",
-          "size": 64145,
+          "sha256": "5ad12d56797014f250ca7228944d07edf0cfa0cdaa480299b59847e38c5ffb6f",
+          "size": 61048,
           "alt": "Pulp on a phone, day: a conversation with the fictional Tomasz Reyes about a glaze test"
         },
         {
           "path": "previews/mobile-dark.png",
-          "sha256": "2c25735712ac10d768a071afe1fb129e96ef97c9e605d80373cede5884244ddc",
-          "size": 64000,
+          "sha256": "28b2a7d6e5ac9761a5081005f0e085472db9cba81b87a534dadac3f5a803d2b1",
+          "size": 61570,
           "alt": "Pulp on a phone, night: the same fictional conversation and composer"
         }
       ]

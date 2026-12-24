@@ -165,6 +165,7 @@
 
 /* ---- Pulp's own pieces (overlay slots) --------------------------------------- */
   .pulp-send { border-radius: 6px; border: 1px solid transparent; }
+  @media (min-width: 64rem) and (pointer: fine) { .pulp-send { height: 40px; } } /* a wide touchscreen keeps 44px */
   .pulp-send-on { background: var(--an-act); color: var(--an-act-ink); border-color: var(--pulp-act-line); }
   .pulp-send-off { background: var(--an-sunken); color: var(--an-muted); }
 

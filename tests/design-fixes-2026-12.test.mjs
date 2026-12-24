@@ -87,7 +87,7 @@ test('Pulp: readable text and findable controls in both themes, no decoration on
  const mine=css.match(/\[data-theme=dark\] \[data-part=message\]\[data-from=me\] \[data-part=bubble\]:not\(\[data-bare-gif\]\) \{([^}]*)\}/)[1];assert(contrast(tokens(mine)['an-muted'],tokens(dark)['an-mine'])>=4.5,'dark own times');
  assert.match(css,/\[data-part=message\]:not\(\[data-from=me\]\) \[data-part=bubble\]:not\(\[data-bare-gif\]\) \{ border-color/,'a GIF without a bubble has no edge');
  assert.doesNotMatch(css,/PT Mono|PT Sans Narrow/);assert.doesNotMatch(css,/rotate\(/);
- assert.match(send,/h-11 min-w-\[52px\][^"]*lg:h-10/);
+ assert.match(send,/h-11 min-w-\[52px\]/);assert.doesNotMatch(send,/lg:h-10/);assert.match(css,/@media \(min-width: 64rem\) and \(pointer: fine\) \{ \.pulp-send \{ height: 40px; \} \}/,'40px Send only with a mouse');
  for(const m of css.matchAll(/font(?:-size)?: (?:\d+ )?(\d+)px/g))assert(+m[1]>=13,m[0]);});
 
 // MEL-959: what a GIF answers does not bring the bubble back.

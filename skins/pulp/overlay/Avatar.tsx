@@ -10,7 +10,7 @@ import { useStore } from "../store";
 import { avatarPicture } from "../pictures.mjs";
 import { hue, initials } from "../model";
 
-const PEOPLE = ["#FFB4A2", "#B5E3C4", "#A8D8FF", "#FFD6A5", "#D9C2FF", "#FFC6E0", "#C7F0E8", "#F6E3A1"];
+const PEOPLE = ["#F0BFA9", "#C3D8B4", "#B4D0DD", "#EDCB97", "#D0C3E0", "#E8BCC8", "#B3D8CD", "#E6D79A"];
 const INK = "#1C1814", HI = "#4A3D31", CREAM = "#F7EFD9";
 
 type Size = 20 | 24 | 28 | 32 | 36 | 40 | 48 | 56 | 72;
@@ -20,12 +20,13 @@ export function PersonAvatar({ name, seed, size = 40, online, guest, me }: { nam
   const picture = avatarPicture(overview, seed, name);
   const [failed, setFailed] = useState("");
   const bg = PEOPLE[hue(seed)];
-  const fs = Math.round(size * 0.4);
+  const small = size < 26; // two letters stop being readable
+  const fs = Math.round(size * (small ? 0.55 : 0.4));
   return (
     <span className="relative inline-flex shrink-0" aria-hidden="true" data-size={size}>
       <span className={"grid place-items-center rounded-full font-display font-bold text-on-fill select-none stroke" + (guest ? " [outline:2px_dashed_var(--an-guest)] outline-offset-2" : "")}
         style={{ width: size, height: size, background: bg, fontSize: fs }} data-me={me ? "" : undefined}>
-        {picture && picture !== failed ? <img src={picture} alt="" className="h-full w-full rounded-full object-cover" onError={() => setFailed(picture)} /> : initials(name)}
+        {picture && picture !== failed ? <img src={picture} alt="" className="h-full w-full rounded-full object-cover" onError={() => setFailed(picture)} /> : small ? initials(name).slice(0, 1) : initials(name)}
       </span>
       {online != null && size >= 28 && <Presence online={online} size={size} />}
     </span>
@@ -132,7 +133,8 @@ export function AgentAvatar({ seed, size = 40, mood = "neutral", guest, device }
     <span className="relative inline-flex shrink-0" aria-hidden="true">
       <span className={"block " + (guest ? "rounded-md [outline:2px_dashed_var(--an-guest)] outline-offset-2" : "") + (mood === "asleep" ? " saturate-[.55] opacity-80" : "")}
         style={{ width: size, height: size }}>
-        <svg viewBox="-12 -18 104 112" width={size} height={size} className="block overflow-visible">
+        <svg viewBox="-12 -18 104 112" width={size} height={size} preserveAspectRatio="xMidYMid slice" className="block overflow-hidden rounded-md">
+          <rect x={-12} y={-18} width={104} height={112} rx={20} fill="var(--pulp-portrait)" />
           {c.back}
           <rect x={0} y={0} width={80} height={80} rx={22} fill={c.skin} stroke={INK} strokeWidth={3} />
           {size >= 20 && <Face mood={mood} mouth={c.mouth} />}

@@ -1,38 +1,38 @@
 # Pulp
 
-A 1970s paperback by day and a roadside diner by night, on AgentNet's own
-interface. Pulp is an **overlay skin**: it is Comic, AgentNet's default skin,
-with its own skin layer (`overlay/`), so it has every Comic feature (chats,
-topics, agents, approvals, files, people, settings, workspaces) and picks up
-Comic's fixes whenever it is rebuilt.
+A 1990s crime film's colours on a messenger you can read all day, on
+AgentNet's own interface. Pulp is an **overlay skin**: it is Comic, AgentNet's
+default skin, with its own skin layer (`overlay/`), so it has every Comic
+feature (chats, topics, agents, approvals, files, people, settings,
+workspaces) and picks up Comic's fixes whenever it is rebuilt.
 
-- **Contents.** The chat list reads like a table of contents: dotted leaders
-  and unread counts set like page numbers.
-- **Chapters.** Every topic opens with a black title card ("Chapter Two").
-- **The case.** A request that needs your OK arrives as a case that opens on
-  its own, its gold lining under the request. Allow once, Decline and the
-  other actions are AgentNet's own, always shown.
+- **The masthead.** The chat list's title is fat yellow lettering on a red
+  band; the open tab is a yellow card on a black rail.
+- **Chapters.** Every topic opens with a black title card ("Chapter one").
+- **The case.** A request that needs your OK arrives as a black case with gold
+  light under its lid. What it says inside is plain ink on paper; Allow once,
+  Decline and the other actions are AgentNet's own, always shown.
 - **The cast.** Agents are AgentNet's robot in one of five costumes (curls
   and sideburns; long centre-parted hair combed back to the collar; a black bob; a shaved head with a
   bandage; a crew cut and a boxing glove), chosen from the agent's key, so
   each agent always wears the same one. Moods (working, waiting, done,
   asleep) stay as in Comic.
-- **Typed slips.** Messages are set in a typewriter face (PT Mono) at 16px
-  with 1.5 line height; an agent's reply sits on a red offset print. Send is
-  a rubber stamp; typing shows two dancing feet.
-- **Three faces, on purpose.** Bitter for display, PT Sans Narrow for labels
-  (at least 14px; 13px only for times, with tabular figures) and PT Mono for
-  messages. The typewriter face is Pulp's documented third family (owner
-  decision, 2026-12-04).
-- **The stamp's tilt is paint only.** The Send button keeps an upright
-  52×44px (40px tall on a wide screen) hit box; the tilted border is drawn
-  inside it.
-- **Day and night.** Paper and press-black ink, or diner neon. Reduced
-  motion turns every animation off.
+- **One job for each colour.** Yellow is what you can press or what waits for
+  you, red is the masthead, the unread count and danger, teal is an agent,
+  plum is a guest.
+- **Readable first.** Messages, lists and forms are plain text in Libre
+  Franklin (messages 16px, labels at least 14px, times 13px). Text keeps at
+  least 4.5:1 on its surface in both themes, and the edges of fields and
+  buttons at least 3:1. Pulp dropped its typewriter face, tilted stamp, heavy
+  outlines and offset shadows in 1.15.0 (owner decision, 2026-12-24).
+- **Three faces, on purpose.** Libre Franklin for everything you read, Bitter
+  for names and headlines, and Alfa Slab One for the masthead, screen titles
+  and chapter titles only.
+- **Day and night.** Ink on paper, or black, yellow and red.
 
 ## Previews
 
-These four previews were rendered and inspected through the production loader on AgentNet v0.11.9 at [`1bbe7a4ce444`](https://github.com/misunders2d/agentnet/tree/1bbe7a4ce44487aae5452b0d55e1a1c1e1c3420c), using the fictional Brightwater Ceramics company. They show the full-width composer in both themes at 1440 × 1000 and 390 × 844 in Chromium.
+These four previews were rendered and inspected through the production loader on AgentNet v0.11.40 at [`48c174726c4e`](https://github.com/misunders2d/agentnet/tree/48c174726c4ef93e341033aff4cafc051f2221c5), using the fictional Brightwater Ceramics company, at 1440 × 1000 and 390 × 844 in Chromium.
 
 | Desktop, day | Desktop, night |
 | --- | --- |
@@ -48,11 +48,11 @@ This overlay targets Host API v1 and is rebuilt from the Comic source pinned in 
 
 | File | Replaces Comic's |
 | --- | --- |
-| `theme.css` | Colours, fonts, corners and the part styles (contents leaders, typed slips, offset print, feet) plus Pulp's own pieces (stamp, chapter card, case) |
-| `document.css`, `fonts/` | Bitter, PT Sans Narrow and PT Mono (SIL Open Font License; licenses in `fonts/`), all with Cyrillic |
-| `brand.tsx` | Name, Settings line, the paperback mark, "Contents", storage under `pulp.` |
+| `theme.css` | Colours, fonts, corners and the part styles (masthead, rail, attention card) plus Pulp's own pieces (send button, chapter card, case) |
+| `document.css`, `fonts/` | Libre Franklin and Bitter, both with Cyrillic, and Alfa Slab One (Latin; Cyrillic titles fall to Bitter); SIL Open Font License, licenses in `fonts/` |
+| `brand.tsx` | Name, Settings line, the paperback mark, storage under `pulp.` |
 | `Avatar.tsx` | The costumed robots |
-| `SendButton.tsx` | The stamp |
+| `SendButton.tsx` | The send button |
 | `TopicIntro.tsx` | The chapter card |
 | `RequestFrame.tsx` | The case |
 

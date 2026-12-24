@@ -78,12 +78,17 @@ test('Hold: swallowing the lift\'s compatibility click returns focus to the live
  r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));r.menu.open=false;assert.equal(r.g.swallows(r.ev(0)),true,s);assert.deepEqual(r.focused,['first'],s+': a menu closed meanwhile is not refocused');
  r=holdRig(s);r.g.down(r.ev(0),'m1');r.g.up(r.ev(300));assert.equal(r.g.swallows({pointerType:'mouse',pointerId:1,detail:1}),false,s);assert.deepEqual(r.focused,['first'],s+': an unmatched click moves nothing');}});
 
-test('Pulp: 16px typed slips, a readable delivered tick, an upright stamp',()=>{const css=read('pulp','overlay/theme.css'),send=read('pulp','overlay/SendButton.tsx');
- assert.match(css,/\[data-part=bubble\] \{ font-family: "PT Mono"[^}]*font-size: 1rem; line-height: 1\.5; \}/);
- const me=css.match(/\[data-part=message\]\[data-from=me\] \[data-part=bubble\]:not\(\[data-bare-gif\]\) \{([^}]*)\}/)[1],mine=tokens(css.match(/\.an-root\[data-theme=dark\][^{]*\{[^}]*\}/)[0])['an-mine'];
- assert(contrast(tokens(me)['an-ok-ink'],mine)>=3,'dark delivered tick '+contrast(tokens(me)['an-ok-ink'],mine).toFixed(2));
- const stamp=css.match(/\.pulp-stamp \{([^}]*)\}/)[1];assert.match(css,/@media \(min-width: 64rem\) and \(pointer: fine\) \{ \.pulp-stamp \{ height: 40px; \} \}/,'40px stamp only with a mouse');assert.match(css,/\.pulp-stamp-ink \{[^}]*pointer-events: none/,'the tilted ink never takes the press');assert.match(css,/\.an-root, \.an-root \[data-theme-preview=light\] \{/);assert.match(css,/\.an-root\[data-theme=dark\], \.an-root \[data-theme-preview=dark\] \{/);assert.doesNotMatch(stamp,/rotate/);assert.match(css,/\.pulp-stamp-ink \{[^}]*rotate\(-3deg\)/);assert.match(send,/<span className="pulp-stamp-ink">/);
- for(const m of css.matchAll(/font: (?:\d+ )?(\d+)px/g))assert(+m[1]>=13,m[0]);});
+test('Pulp: readable text and findable controls in both themes, no decoration on what people read',()=>{const css=read('pulp','overlay/theme.css'),send=read('pulp','overlay/SendButton.tsx');
+ const light=css.match(/\.an-root, \.an-root \[data-theme-preview=light\] \{([^}]*)\}/)[1],dark=css.match(/\.an-root\[data-theme=dark\], \.an-root \[data-theme-preview=dark\] \{([^}]*)\}/)[1];
+ for(const [name,t] of [['light',tokens(light)],['dark',tokens(dark)]]){const need=(ink,on,min=4.5)=>assert(contrast(t[ink],t[on])>=min,name+' '+ink+' on '+on+' '+contrast(t[ink],t[on]).toFixed(2));
+  for(const on of ['an-canvas','an-surface','an-sunken','an-sidebar','an-theirs','pulp-selected'])for(const ink of ['an-ink','an-text-2','an-muted'])need(ink,on);
+  need('an-mine-ink','an-mine');need('an-ok-ink','an-mine',3);need('an-agent-ink','an-agent');need('an-agent-ink','an-canvas');need('an-ink','an-agent-fill');need('an-on-agent-fill','an-agent-fill');need('an-act-ink','an-act');need('an-guest-ink','an-guest-bg');need('an-ok-ink','an-ok-bg');need('an-danger','an-danger-bg');need('an-danger','an-surface');need('an-on-danger','an-danger');need('pulp-gold','pulp-black');need('pulp-gold','pulp-band');
+  for(const on of ['an-canvas','an-surface','an-sidebar'])need('pulp-line',on,3);}
+ const mine=css.match(/\[data-theme=dark\] \[data-part=message\]\[data-from=me\] \[data-part=bubble\]:not\(\[data-bare-gif\]\) \{([^}]*)\}/)[1];assert(contrast(tokens(mine)['an-muted'],tokens(dark)['an-mine'])>=4.5,'dark own times');
+ assert.match(css,/\[data-part=message\]:not\(\[data-from=me\]\) \[data-part=bubble\]:not\(\[data-bare-gif\]\) \{ border-color/,'a GIF without a bubble has no edge');
+ assert.doesNotMatch(css,/PT Mono|PT Sans Narrow/);assert.doesNotMatch(css,/rotate\(/);
+ assert.match(send,/h-11 min-w-\[52px\][^"]*lg:h-10/);
+ for(const m of css.matchAll(/font(?:-size)?: (?:\d+ )?(\d+)px/g))assert(+m[1]>=13,m[0]);});
 
 // MEL-959: what a GIF answers does not bring the bubble back.
 test('A GIF alone has no bubble, also as a reply',async()=>{for(const s of standalone){

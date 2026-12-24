@@ -1,14 +1,14 @@
 {
-  "version": "1.14.6",
-  "description": "A 1970s paperback by day and a roadside diner by night. Chats read like a table of contents, every topic opens with a chapter card, requests for your OK arrive as a glowing case, and your agents wear costumes. Everything Comic does, in a new look.",
+  "version": "1.15.0",
+  "description": "A 1990s crime film's colours on a messenger you can read all day: fat yellow titles on red, a black title card for every topic, a case with a gold glow when a request needs your OK, and agents in costume. Lists and messages stay plain ink on paper, by day or by night. Everything Comic does.",
   "previews": [
     {
       "file": "desktop-light.png",
-      "alt": "Pulp on a desktop, day: the contents list beside a conversation with the fictional Tomasz Reyes"
+      "alt": "Pulp on a desktop, day: the chat list under its red masthead, beside a conversation with the fictional Tomasz Reyes"
     },
     {
       "file": "desktop-dark.png",
-      "alt": "Pulp on a desktop, night: the same fictional conversation in diner neon"
+      "alt": "Pulp on a desktop, night: the same fictional conversation in black, yellow and red"
     },
     {
       "file": "mobile-light.png",

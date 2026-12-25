@@ -62,7 +62,7 @@
 }
 .an-root[data-theme=dark], .an-root [data-theme-preview=dark] {
   --an-canvas: #14110F; --an-surface: #211C18; --an-sunken: #2B2520; --an-ink: #F1E9DA; --an-outline: #4A4037; --an-hairline: #39312A;
-  --an-text-2: #D8CDBA; --an-muted: #B0A491; --an-mine: #574413; --an-mine-ink: #F6EDDA; --an-theirs: #2A241F; --an-agent: #1C2E2B;
+  --an-text-2: #D8CDBA; --an-muted: #B0A491; --an-mine: #574413; --an-mine-ink: #F6EDDA; --an-theirs: #352D26; --an-agent: #24403B;
   --an-agent-ink: #86D3C8; --an-agent-fill: #24564F; --an-act: #F6C22F; --an-act-ink: #1F1A16; --an-approval-ink: #F0C46E;
   --an-guest: #C98BB8; --an-guest-ink: #E2AFD4; --an-guest-bg: #3A2434; --an-ok-ink: #A5D793; --an-ok-bg: #22331B; --an-online: #6CCB5F;
   --an-danger: #FF9184; --an-danger-bg: #401C18; --an-on-danger: #1F1A16; --an-on-agent-fill: #F1E9DA; --an-title-stripe: transparent;

@@ -1302,7 +1302,7 @@ button.reaction { cursor: pointer; }
 .an-outbox-view .an-outbox-row { margin: 0; padding: 0; border-block-start: 1px solid currentColor; }
 .an-outbox-summary { display: grid; grid-template-columns: minmax(9rem, 1.1fr) minmax(6rem, 1fr) minmax(0, 2fr) minmax(5rem, .7fr); grid-template-areas: "time chat preview status"; align-items: center; gap: 8px 16px; box-sizing: border-box; width: 100%; min-height: 64px; padding: 12px 8px; border: 0; color: inherit; background: transparent; text-align: start; font: inherit; }
 button.an-outbox-summary:hover, .an-outbox-summary:focus-visible { background: var(--surface, var(--an-surface, #eee)); }
-.an-outbox-summary .an-schedule-when { grid-area: time; font-size: 13px; }
+.an-outbox-summary .an-schedule-when { grid-area: time; font-size: 13px; white-space: normal; }
 .an-outbox-chat { grid-area: chat; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .an-outbox-preview { grid-area: preview; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .an-outbox-status { grid-area: status; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
@@ -1316,7 +1316,8 @@ button.an-outbox-summary:hover, .an-outbox-summary:focus-visible { background: v
 .an-schedule-detail { padding: 12px; background: var(--surface, var(--an-surface, #eee)); }
 @media (max-width: 600px) {
   .an-outbox-view { width: calc(100% - 16px); max-width: calc(100% - 16px); height: calc(100% - 16px); max-height: calc(100% - 16px); padding: 12px; }
-  .an-outbox-summary { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "time status" "chat chat" "preview preview"; gap: 4px 8px; }
+  .an-outbox-summary { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "time status" "chat chat" "preview preview"; gap: 4px 8px; }
+  .an-outbox-status { text-align: end; }
   .an-outbox-draft { grid-template-areas: "chat chat" "preview preview" "meta meta" "files files"; }
 }
 /* agentnet-shared-v33 end */

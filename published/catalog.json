@@ -5,10 +5,10 @@
       "id": "classic",
       "name": "Classic",
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
-      "version": "1.15.7",
+      "version": "1.15.8",
       "api": 1,
       "agentnet": "v0.11.41",
-      "digest": "1918a3255bcba7617414a0a16d0dfb1712f75057db514ec3b26f0890bbe6f590",
+      "digest": "45894ac21234264d3a53425d12877266fd78030e3c0f34e60c16741eab932ee2",
       "files": [
         {
           "path": "skin.json",
@@ -162,13 +162,13 @@
         },
         {
           "path": "schedule.mjs",
-          "sha256": "ab4f80b16931ec011f9f23895c4725cbb75fc11c3eb3898d654de37603ce679f",
-          "size": 38157
+          "sha256": "3f8017220c0b3dbdb0248e288061f5f9230721602e2b29b3611048b84eadae94",
+          "size": 38554
         },
         {
           "path": "schedule-model.mjs",
-          "sha256": "d2f860795dfdf8fd221840fc68a6ef26b46435c03b515c397c5a8007d870da07",
-          "size": 6035
+          "sha256": "6205d3af65d683ede09251cfcffdc8b4cbcc0387d72db65851420a7f61f85f87",
+          "size": 7335
         },
         {
           "path": "schedule-saves.mjs",
@@ -207,10 +207,10 @@
       "id": "pulp",
       "name": "Pulp",
       "description": "A 1990s crime film's colours on a messenger you can read all day: fat yellow titles on red, a black title card for every topic, a case with a gold glow when a request needs your OK, and agents in costume. Lists and messages stay plain ink on paper, by day or by night. Everything Comic does.",
-      "version": "1.15.1",
+      "version": "1.15.2",
       "api": 1,
       "agentnet": "v0.11.41",
-      "digest": "3b191cdd14b3d2596f7989771ada9f432f6b44dd592526cf56078f2395cdd70c",
+      "digest": "228ca120cd84068c68349218176e4e4168bf76cb70c7680ffea7bfdb68198676",
       "files": [
         {
           "path": "skin.json",
@@ -219,8 +219,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "d865750a894ab4f6495925791b0b2f74141440c3db2d4efe15d8d7f555a47045",
-          "size": 1784705
+          "sha256": "aecc1c8e4852bf59e87a7b0f51a3f229509a5ae8f4f74aead394e6c7ccaaf267",
+          "size": 1785858
         },
         {
           "path": "style.css",

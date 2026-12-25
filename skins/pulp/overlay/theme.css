@@ -48,7 +48,7 @@
   /* Layout (skin/README.md, optional layout tokens). */
   --an-sidebar: #F4ECDC;
   --an-timeline-max: 1040px;
-  --an-bubble-max: min(34rem, max(70%, calc(100% - 12rem))); /* about 68 characters at 16px */
+  --an-bubble-max: 34rem; /* about 68 characters at 16px; the menu beside a message keeps its own room */
   /* Pulp's own */
   --pulp-red: #A8231B;       /* the masthead */
   --pulp-line: #8A7C66;      /* edges people must find: fields, outline buttons */

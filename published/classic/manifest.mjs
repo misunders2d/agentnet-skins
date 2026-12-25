@@ -2,7 +2,7 @@ export default {
   "api": 1,
   "id": "classic",
   "name": "Classic",
-  "agentnet": "v0.11.41",
+  "agentnet": "v0.11.42",
   "entry": "entry.mjs",
   "style": "style.css",
   "files": [

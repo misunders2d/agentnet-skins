@@ -93,7 +93,7 @@ try{
   for(const [kind,width,height] of [['desktop',1440,1000],['mobile',390,844]])for(const theme of ['light','dark']){
    await page.setViewportSize({width,height});await page.emulateMedia({colorScheme:theme,reducedMotion:'reduce'});
    const top=await page.locator('#skin').first().evaluate(n=>n.getBoundingClientRect().top);await page.setViewportSize({width,height:height+Math.round(top)});
-   await view.theme(page,theme);await view.open(page);await page.waitForTimeout(700);
+   await view.theme(page,theme);await view.open(page);await page.waitForTimeout(2600);
    const box=await page.locator('#skin').first().boundingBox();if(Math.round(box.width)!==width||Math.round(box.height)!==height)throw Error(s.id+': skin area '+box.width+'x'+box.height+', expected '+width+'x'+height);
    const file=path.join(root,'skins',s.id,'previews',kind+'-'+theme+'.png');fs.mkdirSync(path.dirname(file),{recursive:true});
    await page.screenshot({path:file,clip:{x:box.x,y:box.y,width,height}});

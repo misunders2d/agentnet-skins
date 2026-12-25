@@ -7,12 +7,12 @@
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
       "version": "1.15.8",
       "api": 1,
-      "agentnet": "v0.11.41",
-      "digest": "662bb748638308c5a58399be761232e0477e6a1f0e2aa31f0e5adab5b393e20c",
+      "agentnet": "v0.11.42",
+      "digest": "7b360b5b9642ea112ee0dd88954577cce2f1424473e243b7e1624779e8f95154",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "c10647686447f666b1d8bd208f204ad225b35afc3e484c848a389353a70e3447",
+          "sha256": "fdcc1bbb39149561eaa8544c163272fc4609d10cfb6fa3ef1d1b138db6f06311",
           "size": 886
         },
         {
@@ -27,7 +27,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "b61628b8f251d53896d3af34ce42dd85e71b6ad3507ca0345c53b9899eea8328",
+          "sha256": "330936c8e20c331e8fcf03d75b100cde04e0195ff2badcb46a5056cdb6861bb7",
           "size": 902
         },
         {
@@ -162,8 +162,8 @@
         },
         {
           "path": "schedule.mjs",
-          "sha256": "3f8017220c0b3dbdb0248e288061f5f9230721602e2b29b3611048b84eadae94",
-          "size": 38554
+          "sha256": "3a7daffea907c175ba2fda5112db42286207ad5c31ece2c8b27721ba15f460c0",
+          "size": 38202
         },
         {
           "path": "schedule-model.mjs",
@@ -209,23 +209,23 @@
       "description": "A 1990s crime film's colours on a messenger you can read all day: fat yellow titles on red, a black title card for every topic, a case with a gold glow when a request needs your OK, and agents in costume. Lists and messages stay plain ink on paper, by day or by night. Everything Comic does.",
       "version": "1.15.2",
       "api": 1,
-      "agentnet": "v0.11.41",
-      "digest": "228ca120cd84068c68349218176e4e4168bf76cb70c7680ffea7bfdb68198676",
+      "agentnet": "v0.11.42",
+      "digest": "7adef53b5ff19ffb6fbde80921312da4aa1f3990248bfea2e7b5c1363265ca02",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "4c0de4dbaccfcb3b63def955f0d0758931cd8c5970621cc74a70666944a876e3",
+          "sha256": "ac32c32dd25a6a17de59e4a470295b47069325fc80a54293f263203a9c3cb1b5",
           "size": 1168
         },
         {
           "path": "entry.mjs",
-          "sha256": "aecc1c8e4852bf59e87a7b0f51a3f229509a5ae8f4f74aead394e6c7ccaaf267",
-          "size": 1785858
+          "sha256": "539b72e8bb3c54df55b303752133e51195c322febddbe26097bfafe1c7ca6147",
+          "size": 1788685
         },
         {
           "path": "style.css",
-          "sha256": "3c20e6bd63f0e3af3c3074e38e44e24b8920e6022a8a1ea26c65764958a66b8c",
-          "size": 106478
+          "sha256": "9afed8892beaf7bf1a395dd6c730b301959c458b708f8a5d0905c914cd0d1b93",
+          "size": 107039
         },
         {
           "path": "document.css",
@@ -341,26 +341,26 @@
       "previews": [
         {
           "path": "previews/desktop-light.png",
-          "sha256": "007b3d5d76cc03504621bf29630824f137d298a0b1929a1d001f9e74dd68b7d2",
-          "size": 134072,
+          "sha256": "73cc0dd0881c72759845c3e0ed52743783afcb5e46ef63977d50d50ac3b8dfd9",
+          "size": 135863,
           "alt": "Pulp on a desktop, day: the chat list under its red masthead, beside a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/desktop-dark.png",
-          "sha256": "564e11c697ed96fc3479dd39e4c5917a93313796d040d8d1e1591f7ede2cdece",
-          "size": 134934,
+          "sha256": "bb39e4b7aa7b61480bbffbce8d402bf4e5a173b71c043fdd2eedde24367e3a50",
+          "size": 136638,
           "alt": "Pulp on a desktop, night: the same fictional conversation in black, yellow and red"
         },
         {
           "path": "previews/mobile-light.png",
-          "sha256": "1434d93cc7246091f7f7f4e5c375cff27fde05529cfc6c2188a9991d4d9c47c8",
-          "size": 61314,
+          "sha256": "1a7d442f0fcb542651ae51683f1d972796792f4945c4e8631c0efe0b1da4681f",
+          "size": 62206,
           "alt": "Pulp on a phone, day: a conversation with the fictional Tomasz Reyes about a glaze test"
         },
         {
           "path": "previews/mobile-dark.png",
-          "sha256": "433d550b75d88480b47fc915496f59c51b2f72e593096978a0552aa5cfd3ef02",
-          "size": 61794,
+          "sha256": "28f5c5efcda2777d34502d9101bfd06873b1aee3bb0b92d04838959f3b139b2f",
+          "size": 62513,
           "alt": "Pulp on a phone, night: the same fictional conversation and composer"
         }
       ]

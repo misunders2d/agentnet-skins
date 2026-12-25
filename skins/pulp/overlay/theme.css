@@ -124,7 +124,8 @@
   .an-root :is(input, textarea, select).stroke, .an-root :is(input, textarea).border-hairline,
   .an-root label.stroke:has(input[type=search], input[type=text], input:not([type]), textarea),
   .an-root :is(button, label).stroke.bg-surface { border-color: var(--pulp-line); }
-  .an-root :is(button, label) span.border-outline.bg-surface, .an-root [role=radio].stroke { border-color: var(--pulp-line); }
+  .an-root :is(button, label) span.border-outline.bg-surface, .an-root [role=radio].stroke,
+  .an-root [data-part=check], .an-root .stroke:has(> input):not(:focus-within) { border-color: var(--pulp-line); }
   .an-root :is(input[type=radio], input[type=checkbox]) { accent-color: var(--an-agent-ink); }
   .an-root :is(button, a).stroke.bg-act { border-color: var(--pulp-act-line); }
 

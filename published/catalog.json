@@ -8,7 +8,7 @@
       "version": "1.15.8",
       "api": 1,
       "agentnet": "v0.11.42",
-      "digest": "5c3953b03b5ed01d84d29d4e7b9d3bc7964e57c00212351849d581011a67a866",
+      "digest": "0f726bb21f95b8a57b6ebe203d23cc20b577c1eaa042123c6299a8ebbf63db40",
       "files": [
         {
           "path": "skin.json",
@@ -162,8 +162,8 @@
         },
         {
           "path": "schedule.mjs",
-          "sha256": "90c36467dda9f9d45ff6f46974bc6e08873d358b66eddda085ce897ab5ac381d",
-          "size": 38726
+          "sha256": "bfdeb51c073f3b8602c372efa0bcb8601d9256bc4a0e7db0103bdab8d4152b19",
+          "size": 38673
         },
         {
           "path": "schedule-model.mjs",
@@ -210,7 +210,7 @@
       "version": "1.15.2",
       "api": 1,
       "agentnet": "v0.11.42",
-      "digest": "7e89b9ab12f600553d38dee0c1c0d92346cbdf0342bcf904c3ddfa33b0abda3d",
+      "digest": "957f37c4a04bbaa94adb316bc49c63cd1d56d1e3ccf8d0088978f479883035a4",
       "files": [
         {
           "path": "skin.json",
@@ -219,13 +219,13 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "2e9b741ec260ba98fff3cb936de6751bef1e64363d3cae00e901b15a1379d87f",
-          "size": 1788777
+          "sha256": "530e25d92179b4402b307654c36bea7fb499da1f039e591122fc57a7bdaf3c34",
+          "size": 1788754
         },
         {
           "path": "style.css",
-          "sha256": "9afed8892beaf7bf1a395dd6c730b301959c458b708f8a5d0905c914cd0d1b93",
-          "size": 107039
+          "sha256": "90ab6735ce14e6a60a8636d57e889eb058a0aa15fbedbf91010e30b963dce2ed",
+          "size": 107117
         },
         {
           "path": "document.css",

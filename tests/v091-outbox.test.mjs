@@ -168,7 +168,7 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
     const body='Exact scheduled original '+index+': '+('Full message details remain available. '.repeat(8));
     const state=['pending','needs_review','dispatching'][index];
     const detail=state==='needs_review'?"The recipient’s key changed. Review it in the chat before sending.":"";
-    await page.evaluate(({label,body,state,detail})=>{Object.assign(fixture.state.overview.dms[0],{title:label,kind:'group'});Object.assign(f.records[0],{body,state,detail});fixture.push();},{label,body,state,detail});
+    await page.evaluate(({label,body,state,detail})=>{Object.assign(fixture.state.overview.dms[0],{title:label,kind:'group'});Object.assign(f.records[0],{body,state,detail,sync:state==='pending'?'saving':'server'});fixture.push();},{label,body,state,detail});
     await page.waitForFunction(label=>document.querySelector('#skin').shadowRoot.querySelector('[data-schedule-id] .an-outbox-chat')?.textContent===label,label);
     const row=dialog.locator('[data-schedule-id]').first();await row.scrollIntoViewIfNeeded();
     const layout=await row.evaluate(row=>{
@@ -191,6 +191,8 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
      const [ak,a]=entries[i],[bk,b]=entries[j];
      assert(Math.min(a.box.right,b.box.right)-Math.max(a.box.x,b.box.x)<=1||Math.min(a.box.bottom,b.box.bottom)-Math.max(a.box.y,b.box.y)<=1,skin+' '+width+' overlapping '+ak+'/'+bk+' columns');
     }
+    // The longest standing a waiting row can show stays whole inside its column.
+    if(state==='pending')assert.equal(layout.fields.status.text,'Not saved to the server yet');
     assert.equal(layout.fields.chat.text,label);assert.equal(await row.getAttribute('aria-label'),'View scheduled message: '+label);assert.equal(await row.getAttribute('data-schedule-id'),(100).toString(16).padStart(32,'0'));
     if(detail)await row.getByText(detail,{exact:true}).waitFor();
     await row.click();const details=dialog.getByRole('region',{name:'Scheduled message details',exact:true});
@@ -211,7 +213,7 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
     if(state==='dispatching'){assert.equal(await dialog.getByRole('button',{name:'Edit schedule',exact:true}).count(),0);await dialog.getByRole('button',{name:'Close details',exact:true}).click();}
     else{await dialog.getByRole('button',{name:'Edit schedule',exact:true}).click();assert.equal(await dialog.getByRole('textbox',{name:'Scheduled message text',exact:true}).inputValue(),body,'exact selected schedule retains its full body');await dialog.getByRole('button',{name:'Keep saved schedule',exact:true}).click();await dialog.getByRole('textbox',{name:'Scheduled message text',exact:true}).waitFor({state:'hidden'});}
    }
-   await page.evaluate(original=>{Object.assign(fixture.state.overview.dms[0],{title:original.title,kind:original.kind});Object.assign(f.records[0],{body:original.body,state:original.state});fixture.push();},original);
+   await page.evaluate(original=>{Object.assign(fixture.state.overview.dms[0],{title:original.title,kind:original.kind});Object.assign(f.records[0],{body:original.body,state:original.state,sync:undefined});fixture.push();},original);
    await page.waitForFunction(label=>document.querySelector('#skin').shadowRoot.querySelector('[data-schedule-id] .an-outbox-chat')?.textContent===label,original.kind==='group'?original.title:original.peer);
    const geometry=await dialog.evaluate(d=>{const r=d.getBoundingClientRect();return{x:r.x,right:r.right,height:r.height,scrollWidth:d.scrollWidth,width:d.clientWidth};});assert(geometry.x>=0&&geometry.right<=width+1&&geometry.height<=844&&geometry.scrollWidth<=geometry.width+1,JSON.stringify(geometry));
    assert.equal(await dialog.locator('[data-schedule-id]').count(),20);if(process.env.AGENTNET_OUTBOX_SHOTS){fs.mkdirSync(process.env.AGENTNET_OUTBOX_SHOTS,{recursive:true});await page.screenshot({path:path.join(process.env.AGENTNET_OUTBOX_SHOTS,skin+'-'+width+'.png')});}assert.equal(await dialog.getByRole('button',{name:'Edit schedule',exact:true}).count(),0);assert.equal(await dialog.getByText('History message 20',{exact:true}).count(),0);assert.equal(await page.locator('#outbox-due').textContent(),'3');

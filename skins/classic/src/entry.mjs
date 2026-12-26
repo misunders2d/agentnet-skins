@@ -583,18 +583,33 @@ function scheduleDraft(conv) {
  return {text:active?mediaDraft.value():raw.text||'',files:active?state.files:raw.files||[],topic:topicSelections[conv]||undefined,newTopic:!!topicFresh[conv],replyTo:active?state.dmReply?.id:raw.reply?.id,fragment:active?state.dmReply?.fragment:raw.reply?.fragment,agent:active?state.dmAgent:raw.agent};
 }
 function applyScheduleDraft(conv,next) {
- if(state.dm!==conv){const key='dm:'+conv,old=state.drafts[key]||{};state.drafts[key]={...old,text:next.text,files:next.files,reply:next.replyTo?old.reply:null};return;}
+ if(state.dm!==conv){const key='dm:'+conv,old=state.drafts[key]||{};state.drafts[key]={...old,text:next.text,files:next.files,reply:next.replyTo?old.reply:null,agent:next.agent||null,newTopic:!!next.newTopic};if(!next.newTopic)topicFresh[conv]=false;return;}
  mediaDraft.restore(next.text);const write=$('write-body');if(write)write.value=next.text;
  dropFiles(state.files.filter(f=>!(next.files||[]).includes(f)));state.files=next.files||[];
  if(!next.replyTo&&state.dmReply)setDMReply(null);
  if(!next.text){state.mentions=[];state.mentionText='';state.typedFor=null;}
- renderPending();keepDraft();grow();
+ if(!next.agent&&state.dmAgent)setDMAgent(null);
+ // The new topic is the scheduled message's now: the next one starts where the chat is.
+ if(!next.newTopic&&topicFresh[conv]){topicFresh[conv]=false;topicUI.repaint();}
+ renderPending();keepDraft();grow();syncComposer();
+}
+// The tagged agents that can't be asked now, in this topic, and why.
+function scheduleGone(draft) {
+ const picked=selectedAgentPIDs(draft.text).map(agentOf),fits=a=>a?.can_ask&&(a.topic==null||!draft.newTopic&&a.topic===(draft.topic||''));
+ if(!picked.length||picked.every(fits))return '';
+ const a=picked.find(a=>!fits(a));
+ return (a?agentName(a):'That agent')+' can’t be asked here now.'+(a&&!a.can_ask&&a.state_text?' ('+a.state_text+')':'');
+}
+function scheduleAgentText(pid,conv) {
+ const here=state.dmData?.id===conv&&agentOf(pid);if(here)return agentName(here);
+ for(const p of [state.overview?.person,...(state.overview?.people||[])])for(const a of p?.agents||[])if((a.dms||[]).some(d=>d.pid===pid))return a.agent_id?namedAgentLabel(a.agent_id,a.address,undefined,isMe(p)?'Your':p.label?p.label+"'s":''):'Earlier default on '+deviceWords(a.address);
+ return 'an agent';
 }
 function syncScheduleControls(parent) {
  if(!state.scheduleReady)return;
  if(!scheduleUI){
   const host=currentHost,epoch=scheduleEpoch; scheduleContainer=el('div',{class:'schedule-controls'});(parent||$('composer')).append(scheduleContainer);
-  scheduleUI=mountSchedule({...outboxOptions(),root:scheduleContainer,host,owner:skinKey,topicText:id=>(state.dmData?.topics||[]).find(t=>t.id===id)?.title||'Named topic',context:()=>{const t=state.dmData,conv=state.readVisit?.kind==='dm'&&state.readVisit.id===state.dm?state.dm:'',d=scheduleDraft(conv);return {supported:state.overview?.schedules===true,conv,ordinary:!!t&&!!conv&&!state.dmAgent&&!selectedAgentPIDs().length&&!state.answering&&kindValue()==='message',frozen:!!t?.frozen,visitor:!!t&&dmVisitor(t),newTopic:!!d.newTopic,missing:!!d.topic&&!(t?.topics||[]).some(x=>x.id===d.topic)||!!d.replyTo&&!(t?.messages||[]).some(x=>x.id===d.replyTo),followup:false,fileReason:state.files.length?overLimit(state.files):''};},capture:conv=>{const draft=scheduleDraft(conv);return {body:quotedBody(draft.fragment,encodeMentions(draft.text,validMentions(state.mentions,draft.text))),draft};},getDraft:scheduleDraft,setDraft:applyScheduleDraft,subscribe:fn=>{contentSubscribers.add(fn);return()=>contentSubscribers.delete(fn);},isCurrent:()=>alive&&host===currentHost&&epoch===scheduleEpoch,onBlockingChange:value=>{state.scheduleBlocking=value;}});
+  scheduleUI=mountSchedule({...outboxOptions(),root:scheduleContainer,host,owner:skinKey,topicText:id=>(state.dmData?.topics||[]).find(t=>t.id===id)?.title||'Named topic',agentText:scheduleAgentText,context:()=>{const t=state.dmData,conv=state.readVisit?.kind==='dm'&&state.readVisit.id===state.dm?state.dm:'',d=scheduleDraft(conv);return {supported:state.overview?.schedules===true,conv,ordinary:!!t&&!!conv&&!state.answering,frozen:!!t?.frozen,visitor:!!t&&dmVisitor(t),gone:conv?scheduleGone(d):'',missing:!d.newTopic&&!!d.topic&&!(t?.topics||[]).some(x=>x.id===d.topic)||!!d.replyTo&&!(t?.messages||[]).some(x=>x.id===d.replyTo),followup:false,fileReason:state.files.length?overLimit(state.files):''};},capture:conv=>{const draft=scheduleDraft(conv);return {body:quotedBody(draft.fragment,encodeMentions(draft.text,validMentions(state.mentions,draft.text))),asks:selectedAgentPIDs(draft.text),draft};},getDraft:scheduleDraft,setDraft:applyScheduleDraft,subscribe:fn=>{contentSubscribers.add(fn);return()=>contentSubscribers.delete(fn);},isCurrent:()=>alive&&host===currentHost&&epoch===scheduleEpoch,onBlockingChange:value=>{state.scheduleBlocking=value;}});
  }else if(parent&&!parent.contains(scheduleContainer))parent.append(scheduleContainer);
  scheduleUI.update();
 }

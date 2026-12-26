@@ -5,20 +5,20 @@
       "id": "classic",
       "name": "Classic",
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
-      "version": "1.15.8",
+      "version": "1.15.9",
       "api": 1,
-      "agentnet": "v0.11.42",
-      "digest": "0f726bb21f95b8a57b6ebe203d23cc20b577c1eaa042123c6299a8ebbf63db40",
+      "agentnet": "v0.11.43",
+      "digest": "5ce044614a8284b84cffe870b9bd089d142d9c1d9aaacfcc8e8cb96db6b20cbb",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "fdcc1bbb39149561eaa8544c163272fc4609d10cfb6fa3ef1d1b138db6f06311",
+          "sha256": "63139c4ef07b716ec49b3ee59ebe3efb09d797dd6c5cdffd87159ccd467797a7",
           "size": 886
         },
         {
           "path": "entry.mjs",
-          "sha256": "e3061efd30587c2d15f295734227a376e824387030722661cc01672e197ae30c",
-          "size": 543227
+          "sha256": "ab12f02514a93bdf0cb669a9f50ac5f76dc1cd50297eb3a3b471724d31ae1f92",
+          "size": 544447
         },
         {
           "path": "composer-followup.mjs",
@@ -27,7 +27,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "330936c8e20c331e8fcf03d75b100cde04e0195ff2badcb46a5056cdb6861bb7",
+          "sha256": "20ac8a916380da42c629d9ec5b901dacf7a20b538c9ceead61ab70b81470d064",
           "size": 902
         },
         {
@@ -162,18 +162,18 @@
         },
         {
           "path": "schedule.mjs",
-          "sha256": "bfdeb51c073f3b8602c372efa0bcb8601d9256bc4a0e7db0103bdab8d4152b19",
-          "size": 38673
+          "sha256": "6fa0e9311930b8018276bdbe6c2f1be93153fdc77fffd8a298635fbc3a8ef4b4",
+          "size": 39805
         },
         {
           "path": "schedule-model.mjs",
-          "sha256": "6205d3af65d683ede09251cfcffdc8b4cbcc0387d72db65851420a7f61f85f87",
-          "size": 7335
+          "sha256": "67fb03539ea45e6bebb1a9f0927759ccae3608e610e0863882776dab8ba6eca0",
+          "size": 11137
         },
         {
           "path": "schedule-saves.mjs",
-          "sha256": "4fde7b5f552e652a18a3b32efe75bec1bbabcc9ab2a5a58bc2fca63134d3c359",
-          "size": 4887
+          "sha256": "b6545e66db342ec0b6b1ba1f428f09d1611aff88935abf23e9f0ae928d2812a2",
+          "size": 5278
         }
       ],
       "previews": [
@@ -207,20 +207,20 @@
       "id": "pulp",
       "name": "Pulp",
       "description": "A 1990s crime film's colours on a messenger you can read all day: fat yellow titles on red, a black title card for every topic, a case with a gold glow when a request needs your OK, and agents in costume. Lists and messages stay plain ink on paper, by day or by night. Everything Comic does.",
-      "version": "1.15.2",
+      "version": "1.15.3",
       "api": 1,
-      "agentnet": "v0.11.42",
-      "digest": "957f37c4a04bbaa94adb316bc49c63cd1d56d1e3ccf8d0088978f479883035a4",
+      "agentnet": "v0.11.43",
+      "digest": "b0428c4b0a7679e0ae4e568abb60bd08ff9ed20408ba9b918fe21a8405109bd6",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "ac32c32dd25a6a17de59e4a470295b47069325fc80a54293f263203a9c3cb1b5",
+          "sha256": "571adf8277dcf3cb2ba6627c4737038c9ee8a5736a0263bc340906fe511a385a",
           "size": 1168
         },
         {
           "path": "entry.mjs",
-          "sha256": "530e25d92179b4402b307654c36bea7fb499da1f039e591122fc57a7bdaf3c34",
-          "size": 1788754
+          "sha256": "e6fad8785797a855397da3e44e2ff6feb11ce485c11d3b28c35945d3fddfc0a6",
+          "size": 1791544
         },
         {
           "path": "style.css",

@@ -5,14 +5,14 @@
       "id": "classic",
       "name": "Classic",
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
-      "version": "1.15.9",
+      "version": "1.15.10",
       "api": 1,
-      "agentnet": "v0.11.43",
-      "digest": "5ce044614a8284b84cffe870b9bd089d142d9c1d9aaacfcc8e8cb96db6b20cbb",
+      "agentnet": "v0.11.44",
+      "digest": "12fd0e4605f59e60c5b2cc5e6708a608916ace62433aa298344205a7b4cea48b",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "63139c4ef07b716ec49b3ee59ebe3efb09d797dd6c5cdffd87159ccd467797a7",
+          "sha256": "1c6ec4cbe726d6f19071d36e395338486dd967750db6f7c9b4425db21d5ef1cf",
           "size": 886
         },
         {
@@ -27,7 +27,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "20ac8a916380da42c629d9ec5b901dacf7a20b538c9ceead61ab70b81470d064",
+          "sha256": "a63d62d057f6d70b59ea798c1199e11667397d291d8322b5d6fa5334f3099649",
           "size": 902
         },
         {
@@ -207,25 +207,25 @@
       "id": "pulp",
       "name": "Pulp",
       "description": "A 1990s crime film's colours on a messenger you can read all day: fat yellow titles on red, a black title card for every topic, a case with a gold glow when a request needs your OK, and agents in costume. Lists and messages stay plain ink on paper, by day or by night. Everything Comic does.",
-      "version": "1.15.3",
+      "version": "1.15.4",
       "api": 1,
-      "agentnet": "v0.11.43",
-      "digest": "b0428c4b0a7679e0ae4e568abb60bd08ff9ed20408ba9b918fe21a8405109bd6",
+      "agentnet": "v0.11.44",
+      "digest": "aa1b0d483fa6fdbf27fa525a24300409d1f3edc3c81e7c42303bfcdd22b3e037",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "571adf8277dcf3cb2ba6627c4737038c9ee8a5736a0263bc340906fe511a385a",
+          "sha256": "75e79cffacbc85bab0a4e59543294ac3543284479fa39157e4981ba6b057997c",
           "size": 1168
         },
         {
           "path": "entry.mjs",
-          "sha256": "e6fad8785797a855397da3e44e2ff6feb11ce485c11d3b28c35945d3fddfc0a6",
-          "size": 1791544
+          "sha256": "8801d33c167fc79ebcad96271eec3d7a6f595825320a267b6bbaca1f45d6b341",
+          "size": 1797926
         },
         {
           "path": "style.css",
-          "sha256": "90ab6735ce14e6a60a8636d57e889eb058a0aa15fbedbf91010e30b963dce2ed",
-          "size": 107117
+          "sha256": "a8c7e67096515e143dbcd46d898e1e0c5d36aa2fd381c42f6dd54961dac47a03",
+          "size": 108475
         },
         {
           "path": "document.css",
@@ -341,26 +341,26 @@
       "previews": [
         {
           "path": "previews/desktop-light.png",
-          "sha256": "73cc0dd0881c72759845c3e0ed52743783afcb5e46ef63977d50d50ac3b8dfd9",
-          "size": 135863,
+          "sha256": "d34e7a9c61db708ea65c16d5ddb5047b1c7cf7f5a29571b23d415d3536a2ca00",
+          "size": 133855,
           "alt": "Pulp on a desktop, day: the chat list under its red masthead, beside a conversation with the fictional Tomasz Reyes"
         },
         {
           "path": "previews/desktop-dark.png",
-          "sha256": "bb39e4b7aa7b61480bbffbce8d402bf4e5a173b71c043fdd2eedde24367e3a50",
-          "size": 136638,
+          "sha256": "11ea29d1c774cc6f6611c56cdfa7bae1a212e04d4a922c8463415c9a8ca08073",
+          "size": 134299,
           "alt": "Pulp on a desktop, night: the same fictional conversation in black, yellow and red"
         },
         {
           "path": "previews/mobile-light.png",
-          "sha256": "1a7d442f0fcb542651ae51683f1d972796792f4945c4e8631c0efe0b1da4681f",
-          "size": 62206,
+          "sha256": "4beacab2602549ebea51b893e4636154729f86522fd34cc8df1d0d1484e32f6b",
+          "size": 60606,
           "alt": "Pulp on a phone, day: a conversation with the fictional Tomasz Reyes about a glaze test"
         },
         {
           "path": "previews/mobile-dark.png",
-          "sha256": "28f5c5efcda2777d34502d9101bfd06873b1aee3bb0b92d04838959f3b139b2f",
-          "size": 62513,
+          "sha256": "58095ae41276f26a07e82e12a883de37854c52d063be3e758a812899a531f92d",
+          "size": 60944,
           "alt": "Pulp on a phone, night: the same fictional conversation and composer"
         }
       ]

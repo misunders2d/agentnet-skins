@@ -158,7 +158,8 @@
   [data-part=card-chevron] { background: transparent; color: var(--an-muted); }
 
   /* The conversation: flat slips on paper. */
-  [data-part=bubble] { border-color: transparent; border-radius: 10px; box-shadow: none; }
+  [data-part=bubble] { --an-bubble-radius: 10px; border-color: transparent; border-radius: 10px; box-shadow: none; }
+  [data-part=message-tools] { border-radius: 6px; }
   [data-part=message]:not([data-from=me]) [data-part=bubble]:not([data-bare-gif]) { border-color: var(--an-hairline); }
   .an-root[data-theme=dark] [data-part=message][data-from=me] [data-part=bubble]:not([data-bare-gif]) { --an-muted: #D9CCB0; }
   [data-part=day-divider] { background: transparent; border-color: transparent; color: var(--an-muted); }

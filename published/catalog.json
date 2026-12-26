@@ -8,7 +8,7 @@
       "version": "1.15.9",
       "api": 1,
       "agentnet": "v0.11.43",
-      "digest": "744882d20247b139a9f869bc573f39f2938c77beb55fe3108743d015fa84d4e0",
+      "digest": "5ce044614a8284b84cffe870b9bd089d142d9c1d9aaacfcc8e8cb96db6b20cbb",
       "files": [
         {
           "path": "skin.json",
@@ -162,18 +162,18 @@
         },
         {
           "path": "schedule.mjs",
-          "sha256": "0c1e221e32767a938f078b1a0dfb754ef6e84eca3aa6c6df39e70fe5da605c0b",
-          "size": 39565
+          "sha256": "6fa0e9311930b8018276bdbe6c2f1be93153fdc77fffd8a298635fbc3a8ef4b4",
+          "size": 39805
         },
         {
           "path": "schedule-model.mjs",
-          "sha256": "a13f4d5afb39293606acd9242dbf4457fac61dce6387c0711f2a69aeb31af69a",
-          "size": 9722
+          "sha256": "67fb03539ea45e6bebb1a9f0927759ccae3608e610e0863882776dab8ba6eca0",
+          "size": 11137
         },
         {
           "path": "schedule-saves.mjs",
-          "sha256": "4fde7b5f552e652a18a3b32efe75bec1bbabcc9ab2a5a58bc2fca63134d3c359",
-          "size": 4887
+          "sha256": "b6545e66db342ec0b6b1ba1f428f09d1611aff88935abf23e9f0ae928d2812a2",
+          "size": 5278
         }
       ],
       "previews": [
@@ -210,7 +210,7 @@
       "version": "1.15.3",
       "api": 1,
       "agentnet": "v0.11.43",
-      "digest": "1c2bdfdc37e69a9da7519d74ee8ad1da849d8ccd9ad20cb082ca5ff3f822294a",
+      "digest": "a59eeb419f57a7b595971013eb1e7205baeba3d956cd2d4c4636665d6af5de2b",
       "files": [
         {
           "path": "skin.json",
@@ -219,8 +219,8 @@
         },
         {
           "path": "entry.mjs",
-          "sha256": "b2413a2b46041cf681eb08b356ffab39a8c41806d2c97d9af0417ddf63607613",
-          "size": 1790243
+          "sha256": "07c1e5cc379cb9cceb9432eb3271a1bcee9e7e744688ea0e4fd33f406616873d",
+          "size": 1791474
         },
         {
           "path": "style.css",

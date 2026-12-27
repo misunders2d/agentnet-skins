@@ -5,14 +5,14 @@
       "id": "classic",
       "name": "Classic",
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
-      "version": "1.15.10",
+      "version": "1.15.11",
       "api": 1,
-      "agentnet": "v0.11.44",
-      "digest": "12fd0e4605f59e60c5b2cc5e6708a608916ace62433aa298344205a7b4cea48b",
+      "agentnet": "v0.11.45",
+      "digest": "d412a6eaf15647f220e72a718f3b1230ff2fe22949147eb6d115c37491c6b01d",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "1c6ec4cbe726d6f19071d36e395338486dd967750db6f7c9b4425db21d5ef1cf",
+          "sha256": "f437ff16821b08ae32644ee259c2f09b67d588b0d7805f778c9eb57b474a90c0",
           "size": 886
         },
         {
@@ -27,7 +27,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "a63d62d057f6d70b59ea798c1199e11667397d291d8322b5d6fa5334f3099649",
+          "sha256": "dcc68b4e5ba1a60e5da20c1c66d752f1cee09ffc0c5bda7b5ae38f222d49ce9b",
           "size": 902
         },
         {
@@ -207,25 +207,25 @@
       "id": "pulp",
       "name": "Pulp",
       "description": "A 1990s crime film's colours on a messenger you can read all day: fat yellow titles on red, a black title card for every topic, a case with a gold glow when a request needs your OK, and agents in costume. Lists and messages stay plain ink on paper, by day or by night. Everything Comic does.",
-      "version": "1.15.4",
+      "version": "1.15.5",
       "api": 1,
-      "agentnet": "v0.11.44",
-      "digest": "37ee9409bb200ffdec6ef43a9a2dcee4fb6c5ef5dfcfbca416416f48bf7b4976",
+      "agentnet": "v0.11.45",
+      "digest": "77be571c6ec51a06e39155d67e3d613e8868defd4509508f7b4249b2c608b4ba",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "75e79cffacbc85bab0a4e59543294ac3543284479fa39157e4981ba6b057997c",
+          "sha256": "8663eaa1d12da1fca92881468cf41e498a6f2a307807976b853b74d2d722f58d",
           "size": 1168
         },
         {
           "path": "entry.mjs",
-          "sha256": "f364eec84ab1908a718786d33172c9f85a2f939647d08717b9a8cf2a99d4b668",
-          "size": 1798192
+          "sha256": "8a7777e130dbc4bdf609a383074c20dbfedd485f8c6b53665bb291327bf4df75",
+          "size": 1800973
         },
         {
           "path": "style.css",
-          "sha256": "eb2f41a62bd4b35c22e978579b775a37e8c0dc590719b284f70ce5347f49b51e",
-          "size": 108524
+          "sha256": "b03dbd6e57303289fbf2bf12801429270f3b8cfeba634fe5d83351abbf96601f",
+          "size": 108519
         },
         {
           "path": "document.css",

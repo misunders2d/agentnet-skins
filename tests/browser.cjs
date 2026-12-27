@@ -115,17 +115,22 @@ const ui=classic;
    await page.reload();await mounted();await ui.list();
    await page.waitForFunction(()=>window.fixtureChangeStreamOpen());
    const sentBody = 'Current visit push '+destination+' '+runID;
-   let firstStart,secondStart,firstDone,secondDone,releaseFirst,releaseSecond,opening=false,winning=false;
+   let firstStart,secondStart,firstDone,secondDone,releaseFirst,releaseSecond,stored,opening=false,winning=false;
+   const pushStored=new Promise(r=>stored=r);
    const first=new Promise(r=>firstStart=r),second=new Promise(r=>secondStart=r),done1=new Promise(r=>firstDone=r),done2=new Promise(r=>secondDone=r),hold1=new Promise(r=>releaseFirst=r),hold2=new Promise(r=>releaseSecond=r);
    const hold=async route=>{
     if(new URL(route.request().url()).searchParams.get('id')!==seed.dm_vitalii)return route.continue();
     // Only the click's own GET is the opening; earlier background reads pass.
     const opens = !opening && route.request().headers()['x-fixture-opening']==='1';
     if (opens) opening = true;
-    const response = await route.fetch();
+    let response = await route.fetch();
     // Once opening starts, incidental refreshes must not commit the same
     // chat before the navigation action. Identify the response with the push.
-    const hasPush = !opens && !winning && response.ok() && (await response.json()).messages?.some(message=>message.body===sentBody);
+    const pushed = async () => !opens && !winning && response.ok() && (await response.json()).messages?.some(message=>message.body===sentBody);
+    let hasPush = await pushed();
+    // The page reads once at a time: a refresh that left before the push would
+    // hold back the read the push asks for. It is answered after the push.
+    if (!opens && opening && !winning && !hasPush) { await pushStored; response = await route.fetch(); hasPush = await pushed(); }
     const wins = hasPush && !winning;
     if(opens){firstStart();await hold1;}
     else if(opening){if(wins){winning=true;secondStart();}await hold2;}
@@ -137,7 +142,7 @@ const ui=classic;
    try{
     await page.locator('#conv-list').getByText('Vitalii',{exact:true}).first().click();await bounded(first,'opening GET ('+destination+')');
     const pushAt = performance.now();
-    await page.evaluate(([conv,body])=>window.agentnet.api('/api/dm/send',{conv,body}),[seed.dm_vitalii,sentBody]);
+    await page.evaluate(([conv,body])=>window.agentnet.api('/api/dm/send',{conv,body}),[seed.dm_vitalii,sentBody]);stored();
     await bounded(second,'pushed winning GET ('+destination+')');
     result.pushedGetMs.push(Math.round(performance.now() - pushAt));
     if(destination==='chats')await ui.list();
@@ -151,7 +156,7 @@ const ui=classic;
      assert.equal(await page.locator(rootClass).evaluate(root=>root.classList.contains('show-conv')),false,'late DM response cannot replace chosen '+destination);
      assert.equal(await page.locator('#review').isVisible(),destination==='activity','Activity choice is preserved');
     }
-   }finally{releaseFirst();releaseSecond();await page.unrouteAll({behavior:'wait'});}
+   }finally{stored();releaseFirst();releaseSecond();await page.unrouteAll({behavior:'wait'});}
   }
   result.checks.push('Native push before opening response commits the current visit; Chats/Activity invalidate entry intent even when the opening GET wins');
   await page.setViewportSize({width:1440,height:1000});

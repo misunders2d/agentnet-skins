@@ -7,12 +7,12 @@
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
       "version": "1.15.11",
       "api": 1,
-      "agentnet": "v0.11.45",
-      "digest": "d412a6eaf15647f220e72a718f3b1230ff2fe22949147eb6d115c37491c6b01d",
+      "agentnet": "v0.11.46",
+      "digest": "fd030af7a1663dd79286763cb4b1225a6afafb440a93d66180ea22daef3fd5d6",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "f437ff16821b08ae32644ee259c2f09b67d588b0d7805f778c9eb57b474a90c0",
+          "sha256": "423dcff4a633b2f558da4a4856d231480c7df542d6fb8e401c3b6a2cf524752f",
           "size": 886
         },
         {
@@ -27,7 +27,7 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "dcc68b4e5ba1a60e5da20c1c66d752f1cee09ffc0c5bda7b5ae38f222d49ce9b",
+          "sha256": "c1d899152f4aa48c1b0bedf73850fa8811cecc87ce0ff0818061542d4d5c7b42",
           "size": 902
         },
         {
@@ -209,12 +209,12 @@
       "description": "A 1990s crime film's colours on a messenger you can read all day: fat yellow titles on red, a black title card for every topic, a case with a gold glow when a request needs your OK, and agents in costume. Lists and messages stay plain ink on paper, by day or by night. Everything Comic does.",
       "version": "1.15.5",
       "api": 1,
-      "agentnet": "v0.11.45",
-      "digest": "77be571c6ec51a06e39155d67e3d613e8868defd4509508f7b4249b2c608b4ba",
+      "agentnet": "v0.11.46",
+      "digest": "9dce96aa2fe5300cd212a1110feac4074317e7698984f6e0b2fdcea6845bac89",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "8663eaa1d12da1fca92881468cf41e498a6f2a307807976b853b74d2d722f58d",
+          "sha256": "ed4f8372d16d0ea2902b76131fbf3d015ab80c897cf9e3c6ffbc618b1fe76a81",
           "size": 1168
         },
         {

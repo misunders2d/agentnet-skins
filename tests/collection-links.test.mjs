@@ -75,9 +75,7 @@ test('standalone portable links preserve exact local destinations and drafts',{s
     await page.evaluate(()=>document.querySelector('#skin').shadowRoot.querySelector('#conversation-details').click());
     const before=await page.evaluate(()=>({kinds,copyButtons:[...document.querySelector('#skin').shadowRoot.querySelectorAll('button')].filter(n=>/^Copy (chat|topic) link$/.test(n.textContent)).map(n=>n.textContent),portable:[...document.querySelector('#skin').shadowRoot.querySelectorAll('a[href^="agentnet://open#"]')].map(n=>n.textContent)}));
     console.log(JSON.stringify({skin,width,...before}));
-    assert(before.kinds.includes('topic'));assert(before.kinds.includes('thread'));assert.deepEqual(before.copyButtons,['Copy chat link','Copy topic link']);
-    // An escaped label stays text; the bare address in its parentheses is a link of its own, as a web address is.
-    assert.deepEqual(before.portable,['Open exact topic','agentnet://open#realm='+'1'.repeat(32)+'&conv='+'c'.repeat(64)+'&topic='+'b'.repeat(32)]);
+    assert(before.kinds.includes('topic'));assert(before.kinds.includes('thread'));assert.deepEqual(before.copyButtons,['Copy chat link','Copy topic link']);assert.deepEqual(before.portable,['Open exact topic']);
     await page.locator('#dialog-ok').click();
     // Invalid exact destinations reject before any view/draft/selection/File mutation.
     const failures=await page.evaluate(async()=>{

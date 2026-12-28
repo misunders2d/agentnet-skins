@@ -71,6 +71,21 @@ f.commitTopic=()=>{
  m.state=m.delivery='delivered';
  f.refresh();
 };
+// This person's guest visit to a chat, as the app describes it: joined on this device, or on
+// another of theirs. The message's own rights come from the app too.
+f.controls=[];
+f.guest=({kind,state,here,can,event})=>{
+ const view=threads[source],device=here?me:{...me,address:'atlas/phone',fingerprint:'33333333-33333333-33333333-33333333'};
+ const frozen=state==='dismissed'?'You are no longer a guest here. What was already shared stays with you.':here?'':'You joined this chat on your other device. Write from there; here you can read it.';
+ Object.assign(view,{kind,role:'human_guest',guest_state:state,frozen,members:[peer,{...peer,person:'e'.repeat(32),label:'Cedar',address:'cedar/desk'}],
+  guests:[{pid:'visit',host:device,inviter:peer,host_here:here,state,state_text:state==='dismissed'?'Ended. Previously shared copies remain.':state,can_send:here&&state==='active',shared:[]}]});
+ Object.assign(view.messages[0],{dir:'out',from:me.address,author:me.label,can});
+ if(event)view.messages.push({id:'e'.repeat(32),lid:'e'.repeat(32),kind:'message',dir:'in',from:peer.address,pid:'visit',event,body:'',at:'2026-10-28T10:02:00Z',can:[]});
+ view.last=event||'Exact reaction target';view.last_at='2026-10-28T10:02:00Z';
+ // An open chat has the visits; a list row has only how many are active, and this one's state.
+ overview.dms=[{...view,guests:state==='active'?1:0,messages:undefined},threads[other]];
+ f.refresh();
+};
 f.disable=()=>{overview.files=null;overview.seq++;changed({type:'change',seq:overview.seq})};
 f.enable=()=>{overview.files={max_file:1024,max_count:10};overview.seq++;changed({type:'change',seq:overview.seq})};
 const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fixture',name:'Drop fixture',state:'enrolled',address:me.address},skins:[],onSkinsChange(){return()=>{}},onOpen:fn=>opened=fn,listen(fn){changed=fn;return()=>{}},
@@ -79,6 +94,7 @@ const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fi
  file:async(id,index,dir)=>{f.fileReads.push({id,index,dir});return {bytes:new Uint8Array(f.gif)};},
  stage:async file=>{f.uploads.push({name:file.name,size:file.size,bytes:[...new Uint8Array(await file.arrayBuffer())]});return 'staged-'+f.uploads.length},
  api:async(p,b)=>{
+  if(p==='/api/message/edit'||p==='/api/message/delete'){f.controls.push({p,b:structuredClone(b)});return {note:'Saved'};}
   if(p.startsWith('/api/overview')){
    if(f.holdOverview)await new Promise(resolve=>{f.releaseOverview=resolve;});
    return structuredClone(overview);
@@ -89,7 +105,8 @@ const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fi
    if(f.heldDM)await new Promise(resolve=>{f.heldDM[new URL(p,location).searchParams.get('id')]=resolve;});
    const id=new URL(p,location).searchParams.get('id');
    if(id===source&&f.queuedTopic?.queued_send)f.queuedTopicRead=true;
-   return structuredClone(threads[id]);
+   const {guest_state,...view}=threads[id]; // only a list row names it
+   return structuredClone(view);
   }
   if(p==='/api/message/react'&&f.reacted){f.reacted.push(b);return {note:'Reacted'}}\n  if(p==='/api/dm/send')return new Promise((resolve,reject)=>f.writes.push({body:b,resolve,reject}));
   if(p.startsWith('/api/agents'))return{agents:[]};
@@ -461,6 +478,68 @@ test('a long touch hold opens the actions without selecting text; chosen text st
   finger('mousePressed',at);
   try{await page.waitForFunction(()=>{const n=document.querySelector('#skin').shadowRoot.querySelector('#body');return n.selectionEnd>n.selectionStart;});}
   finally{finger('mouseReleased',at);}
+ }finally{await browser.close();await new Promise(r=>server.close(r));}
+});
+
+test('a guest edits and deletes their own message, never reacts, and sees how the visit stands',async t=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ const removed=kind=>'Briar removed Atlas from this '+(kind==='dm'?'DM':'group')+'.';
+ try{
+  for(const width of [1280,390])for(const kind of ['dm','group'])await t.test(width+' '+kind,async()=>{
+   const page=await browser.newPage({viewport:{width,height:844},reducedMotion:'reduce'}),errors=[];
+   page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
+   try{
+    await page.goto('http://127.0.0.1:'+server.address().port+'/?skin=classic');
+    await page.waitForFunction(()=>window.ready);
+    const row=page.locator('#m-'+'1'.repeat(32)),actions=row.locator('.msg-menu'),list=page.locator('#conv-list');
+    const show=async visit=>{
+     await page.evaluate(visit=>{fixture.guest(visit);fixture.open('c'.repeat(64));},{kind,...visit});
+     await page.waitForFunction(state=>{
+      const root=document.querySelector('#skin').shadowRoot,text=root.querySelector('#conv-list').textContent;
+      return text.includes(state==='dismissed'?'Your guest visit ended':'You’re a guest here')&&root.querySelector('#m-'+'1'.repeat(32));
+     },visit.state);
+    };
+    const offered=async()=>{
+     // A chat this device only reads may have no actions at all.
+     const names=await row.locator('.msg-menu .menu-items button').allTextContents();
+     return {copy:names.includes('Copy text'),edit:names.includes('Edit'),delete:names.includes('Delete…'),react:await row.locator('.react-pick').count()};
+    };
+    // Rights an older app still lists must not bring React back.
+    await show({state:'active',here:true,can:['react','edit','delete']});
+    assert.deepEqual(await offered(),{copy:true,edit:true,delete:true,react:0},'the device that joined');
+    await actions.evaluate(n=>{n.open=true;});
+    await actions.getByRole('button',{name:'Edit',exact:true}).evaluate(n=>n.click());
+    await row.locator('.edit-box textarea').fill('Corrected by the guest');
+    await row.locator('.edit-box').getByRole('button',{name:'Save',exact:true}).evaluate(n=>n.click());
+    await page.waitForFunction(()=>fixture.controls.length===1);
+    const edit=await page.evaluate(()=>fixture.controls[0]);
+    assert.equal(edit.p,'/api/message/edit');
+    assert.deepEqual([edit.b.conv,edit.b.id,edit.b.dir,edit.b.text],['c'.repeat(64),'1'.repeat(32),'out','Corrected by the guest']);
+    await page.waitForFunction(()=>!document.querySelector('#skin').shadowRoot.querySelector('.edit-box'));
+    await actions.evaluate(n=>{n.open=true;});
+    await actions.getByRole('button',{name:'Delete…',exact:true}).evaluate(n=>n.click());
+    await page.locator('#dialog-ok').click();
+    await page.waitForFunction(()=>fixture.controls.length===2);
+    assert.deepEqual(await page.evaluate(()=>fixture.controls[1]),{p:'/api/message/delete',b:{conv:'c'.repeat(64),id:'1'.repeat(32),dir:'out'}});
+    // The same person's other device only reads.
+    await show({state:'active',here:false,can:['react','edit','delete']});
+    await page.locator('#notice').getByText('You joined this chat on your other device. Write from there; here you can read it.',{exact:true}).waitFor({state:'attached'});
+    const reader=await offered();
+    assert.deepEqual([reader.edit,reader.delete,reader.react],[false,false,0],'the linked reader');
+    // Removed by a member: said as a removal, and the visit is over everywhere.
+    await show({state:'dismissed',here:true,can:[],event:removed(kind)});
+    await page.locator('.event-line').getByText(removed(kind),{exact:true}).waitFor();
+    assert.equal(await page.locator('#conv-topic').textContent(),'Your guest visit ended');
+    if(kind==='dm')assert.equal(await page.locator('#conv-presence').textContent(),'Your guest visit ended');
+    assert.doesNotMatch(await list.textContent(),/You’re a guest here/);
+    const ended=await offered();
+    assert.deepEqual([ended.edit,ended.delete,ended.react],[false,false,0],'after the visit');
+    if(width===390)await page.evaluate(()=>document.querySelector('#skin').shadowRoot.querySelector('#hub-back, #back')?.click());
+    if(process.env.AGENTNET_SCREENSHOTS)await page.screenshot({path:path.join(process.env.AGENTNET_SCREENSHOTS,'guest-'+width+'-'+kind+'.png')});
+    assert.deepEqual(errors,[]);
+   }finally{await page.close();}
+  });
  }finally{await browser.close();await new Promise(r=>server.close(r));}
 });
 

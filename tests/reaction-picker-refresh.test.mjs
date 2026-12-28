@@ -384,6 +384,86 @@ test('MEL-905 quotes the selected occurrence and keeps the signed display parent
  }finally{await browser.close();await new Promise(r=>server.close(r));}
 });
 
+test('a long touch hold opens the actions without selecting text; chosen text still quotes',async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+  page.setDefaultTimeout(10000);
+  await page.goto('http://127.0.0.1:'+server.address().port+'/?skin=classic');
+  await page.waitForFunction(()=>window.ready);
+  // Long enough that the opened actions do not cover the words under the finger.
+  const body='First ordinary line of words\n\n'+'More plain text to fill the message. '.repeat(6)+'\n\nClosing sentence here';
+  await page.evaluate(body=>{fixture.open('c'.repeat(64));fixture.incoming(body);},body);
+  const row=page.locator('#m-'+'2'.repeat(32)),words=row.locator('[data-quote-root]'),menu=row.locator('.msg-menu');
+  const copy=menu.getByRole('button',{name:'Copy text',exact:true}),quote=menu.getByRole('button',{name:'Quote',exact:true});
+  await words.scrollIntoViewIfNeeded();
+  await page.evaluate(()=>{
+   window.pressed=[];
+   window.addEventListener('contextmenu',e=>pressed.push(e.composedPath().some(n=>n.dataset&&'quoteRoot' in n.dataset)),true);
+  });
+  const selected=()=>page.evaluate(()=>String(document.querySelector('#skin').shadowRoot.getSelection()));
+  const cdp=await page.context().newCDPSession(page);
+  // Input.dispatchTouchEvent never makes a native long press. Chromium's touch emulator does.
+  // It does not acknowledge the mouse events it turns into touch, so nothing awaits them.
+  // A Playwright tap leaves that mode, so every press enters it again.
+  const emulate=async()=>{for(const enabled of [false,true])await cdp.send('Emulation.setEmitTouchEventsForMouse',{enabled,configuration:'mobile'});};
+  const finger=(type,at)=>{cdp.send('Input.dispatchMouseEvent',{type,...at,button:'left',buttons:type==='mousePressed'?1:0,clickCount:1}).catch(()=>{});};
+  const hold=async(word,whileHeld)=>{
+   const at=await words.evaluate((n,word)=>{
+    const walker=document.createTreeWalker(n,NodeFilter.SHOW_TEXT);
+    for(let t;t=walker.nextNode();){
+     const i=t.data.indexOf(word);if(i<0)continue;
+     const range=document.createRange();range.setStart(t,i);range.setEnd(t,i+word.length);
+     const r=range.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};
+    }
+   },word);
+   const before=await page.evaluate(()=>pressed.length);
+   await emulate();
+   finger('mousePressed',at);
+   try{
+    await page.waitForFunction(n=>pressed.length>n,before);
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    assert.equal(await page.evaluate(()=>pressed.at(-1)),true,'the native long press landed on the message text');
+    await whileHeld();
+   }finally{finger('mouseReleased',at);}
+  };
+  await hold('ordinary',async()=>{
+   assert.equal(await selected(),'','the hold must not select the word under the finger');
+   assert(await copy.isVisible(),'the actions are open while held');
+   assert.equal(await quote.count(),0,'nothing was chosen, so there is no Quote');
+  });
+  await page.waitForTimeout(450);
+  assert.equal(await selected(),'','nor after the release');
+  assert(await copy.isVisible(),'the actions stay open after the release');
+  assert.equal(await quote.count(),0);
+  await copy.tap();
+  await page.waitForFunction(()=>fixture.copies.length===1);
+  assert.match(await page.evaluate(()=>fixture.copies[0]),/^First ordinary line of words/);
+  await page.keyboard.press('Escape');
+  // Text chosen before the hold is neither replaced nor lost.
+  await words.evaluate(n=>{
+   const text=n.querySelector('p').firstChild,range=document.createRange();
+   range.setStart(text,0);range.setEnd(text,'First ordinary'.length);
+   const selection=n.getRootNode().getSelection();selection.removeAllRanges();selection.addRange(range);
+  });
+  await hold('words',async()=>{assert.equal(await selected(),'First ordinary','the hold keeps the chosen text');});
+  await quote.tap();
+  const input=page.locator('#body');
+  await input.fill('About that');
+  await page.locator('#send').tap();
+  await page.waitForFunction(()=>fixture.writes.length===1);
+  assert.match(await page.evaluate(()=>fixture.writes[0].body.body),/^> First ordinary\n> \[\]\(agentnet:quote\/v1\//,'Quote uses exactly the chosen text');
+  // The composer keeps the browser's own selection.
+  await input.fill('Draft wording here');
+  const box=await input.boundingBox(),at={x:box.x+30,y:box.y+box.height/2};
+  await emulate();
+  finger('mousePressed',at);
+  try{await page.waitForFunction(()=>{const n=document.querySelector('#skin').shadowRoot.querySelector('#body');return n.selectionEnd>n.selectionStart;});}
+  finally{finger('mouseReleased',at);}
+ }finally{await browser.close();await new Promise(r=>server.close(r));}
+});
+
 test('MEL-910 moves one reviewed message and leaves it in place on refusal',async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch({headless:true,executablePath:env.AGENTNET_CHROMIUM});

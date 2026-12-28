@@ -7591,6 +7591,12 @@ function start() {
       if (e.relatedTarget) hold.left(from, msgKey(e.relatedTarget));
       else queueMicrotask(() => { const now = root.getRootNode().activeElement; hold.left(from, now ? msgKey(now) : null); });
     }, on);
+    // The browser's own long press comes later and would select the word under the finger, which
+    // then passes for a chosen Quote. Stop it as it starts; text selected before stays selected.
+    root.addEventListener("selectstart", (e) => {
+      const at = e.target.nodeType === Node.TEXT_NODE ? e.target.parentElement : e.target;
+      if (hold.active() && at && keyOf(at)) e.preventDefault();
+    }, on);
     root.addEventListener("mousedown", (e) => hold.suppressMouseFocus(e), capture);
     root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, capture);
     root.addEventListener("contextmenu", (e) => {

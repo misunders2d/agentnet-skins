@@ -322,6 +322,14 @@ async function desktop() {
     for (const [tagName, text] of [['strong','Boldword'], ['em','Italicword'], ['u','Underword'], ['del','Strikeword'], ['code','Codeword']]) {
       assert.equal(await message.locator('.body-markdown ' + tagName).textContent(), text);
     }
+    // A real reaction redraws the same revision while the spoiler is masked.
+    const masked = message.getByRole('button', { name: hidden, exact: true });
+    await masked.focus();
+    await page.evaluate(({conv, id}) => window.agentnet.api('/api/message/react', {conv, id, dir: 'out', emoji: '👍'}),
+      {conv, id: messageID.slice(2)});
+    await message.locator('.reaction.mine').filter({hasText: '👍'}).waitFor();
+    await assertMask(message, secret);
+    assert(await masked.evaluate(el => el.getRootNode().activeElement === el), 'Refresh keeps focus on the masked spoiler');
     await reveal(message, secret, node => node.press('Enter'), 'keyboard');
     await message.getByRole('button', { name: secret, exact: true }).press('Space');
     await assertMask(message, secret);

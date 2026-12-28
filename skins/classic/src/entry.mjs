@@ -3172,7 +3172,7 @@ async function openDM(id, localView, readEntry = true, freshEntryView = false) {
 // Temporary verification pauses are renderer state, never successful membership DTOs.
 const groupContextWait="Updating verified group details. Sending is paused until verification finishes.";
 const dmLoadViews=new WeakMap();
-let dmLoadRequest=0;
+let dmLoadRequest;
 function groupContextWaiting(){return state.dmPending?.host===currentHost&&state.dmPending.id===state.dm;}
 function showPendingGroup(opening){
   state.dmData=null;
@@ -3187,15 +3187,24 @@ function showPendingGroup(opening){
 }
 
 async function loadDM(scrollToEnd, localView, freshEntryView = false) {
-  const id = state.dm, gen = state.gen, focusOpening = state.messageOpening, host = currentHost, workspace = wsNow(), request = ++dmLoadRequest;
+  const id = state.dm, gen = state.gen, focusOpening = state.messageOpening, host = currentHost, workspace = wsNow();
   if (!id) return;
+  const previous = dmLoadRequest, request = Symbol();
+  dmLoadRequest = request;
   const visit=state.readVisit;if(visit){visit.loading++;if(scrollToEnd)visit.opening=true;}
   const current=()=>alive&&host===currentHost&&workspace===wsNow()&&gen===state.gen&&state.dm===id&&state.readVisit===visit&&request===dmLoadRequest&&(!focusOpening||state.messageOpening===focusOpening);
   let t=localView;
   try {
     if(!t)t = await api("/api/dm?id=" + encodeURIComponent(id),undefined,host);
   } catch (e) {
-  if (!current()) {if(visit)visit.loading--;return;}
+    if (!current()) {if(visit)visit.loading--;return;}
+    // During beforeunload the host refuses new reads. A refused refresh
+    // has no newer view to supersede this visit's still pending opening.
+    if (e?.name === "AbortError" && !scrollToEnd && visit?.opening && visit.loading > 1) {
+      dmLoadRequest = previous;
+      visit.loading--;
+      return;
+    }
     if (e?.code !== "group_context_pending") {if(visit)visit.loading--;announce(e.message);return;}
     state.dmPending={id,host};
     if(visit)visit.fresh=null; // A verification wait never grants another read entry.

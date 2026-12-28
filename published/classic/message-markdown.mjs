@@ -211,14 +211,14 @@ export function mountLinkActions(root, { el, copy, holdGesture, schedule, cancel
 const spoilerSelector = '.message-spoiler';
 export function captureMessageSpoilers(view, active) {
   const open = new Map();
-  for (const control of view.querySelectorAll(spoilerSelector + '[aria-pressed="true"]')) {
+  for (const control of view.querySelectorAll('.message-spoiler[aria-pressed="true"], .message-spoiler:focus')) {
     const body = control.closest('.body-markdown');
     const source = body?.spoilerSource;
     if (!source) continue;
     if (!open.has(source.id)) open.set(source.id, { source, indexes: [], focused: -1 });
     const saved = open.get(source.id);
     const index = [...body.querySelectorAll(spoilerSelector)].indexOf(control);
-    saved.indexes.push(index);
+    if (control.getAttribute("aria-pressed") === "true") saved.indexes.push(index);
     if (control === active) saved.focused = index;
   }
   return open;
@@ -237,10 +237,12 @@ export function restoreMessageSpoilers(view, open) {
       const control = controls[index];
       if (!control?.setSpoilerOpen) continue;
       if (control.getAttribute("aria-pressed") !== "true") control.setSpoilerOpen(true);
-      if (index === saved.focused) {
-        control.focus({ preventScroll: true });
-        focused = true;
-      }
+    }
+    // A reaction can redraw the row between focus and Enter. Keep focus
+    // on a masked spoiler too, without revealing it.
+    if (controls[saved.focused]) {
+      controls[saved.focused].focus({ preventScroll: true });
+      focused = true;
     }
   }
   return focused;

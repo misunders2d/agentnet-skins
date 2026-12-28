@@ -35,6 +35,12 @@ test('standalone actual group loads retain verified state through typed verifica
      const module=await import('/'+skin+'/entry.mjs');await module.mount(root,host);fixture.state.overview=clone(overview);fixture.state.seq=1;
      const node=id=>root.querySelector('#'+id),live=()=>node('live').textContent;
      const setup=async(conv=id,title='Verified original')=>{fixture.beginDM(conv);queue.push({view:view(title,conv)});await fixture.loadDM(true);};
+     // A refresh refused during beforeunload never fetched a newer view.
+     fixture.beginDM(id);node('composer').hidden=true;
+     queue.push({hold:'opening'});const opening=fixture.loadDM(true);
+     queue.push({error:new DOMException('The page is being left.','AbortError')});await fixture.loadDM(false);
+     held.get('opening').resolve(view('Opening survived'));await opening;
+     check(fixture.state.dmData?.title==='Opening survived'&&!node('composer').hidden,'aborted refresh stranded the opening chat');
      await setup();check(fixture.state.dmData.title==='Verified original'&&!node('send').disabled,'healthy actual loader/composer baseline');
      const offered={...view(),history_older:'available'};queue.push({view:offered});await fixture.loadDM(false);
      const historyRow=()=>root.querySelector('[data-part="older-history"]');

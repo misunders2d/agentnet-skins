@@ -73,9 +73,11 @@ test('standalone portable links preserve exact local destinations and drafts',{s
      prepare();
     },skin);
     await page.evaluate(()=>document.querySelector('#skin').shadowRoot.querySelector('#conversation-details').click());
-    const before=await page.evaluate(()=>({kinds,copyButtons:[...document.querySelector('#skin').shadowRoot.querySelectorAll('button')].filter(n=>/^Copy (chat|topic) link$/.test(n.textContent)).map(n=>n.textContent),portable:document.querySelector('#skin').shadowRoot.querySelectorAll('a[href^="agentnet://open#"]').length}));
+    const before=await page.evaluate(()=>({kinds,copyButtons:[...document.querySelector('#skin').shadowRoot.querySelectorAll('button')].filter(n=>/^Copy (chat|topic) link$/.test(n.textContent)).map(n=>n.textContent),portable:[...document.querySelector('#skin').shadowRoot.querySelectorAll('a[href^="agentnet://open#"]')].map(n=>n.textContent)}));
     console.log(JSON.stringify({skin,width,...before}));
-    assert(before.kinds.includes('topic'));assert(before.kinds.includes('thread'));assert.deepEqual(before.copyButtons,['Copy chat link','Copy topic link']);assert.equal(before.portable,1);
+    assert(before.kinds.includes('topic'));assert(before.kinds.includes('thread'));assert.deepEqual(before.copyButtons,['Copy chat link','Copy topic link']);
+    // An escaped label stays text; the bare address in its parentheses is a link of its own, as a web address is.
+    assert.deepEqual(before.portable,['Open exact topic','agentnet://open#realm='+'1'.repeat(32)+'&conv='+'c'.repeat(64)+'&topic='+'b'.repeat(32)]);
     await page.locator('#dialog-ok').click();
     // Invalid exact destinations reject before any view/draft/selection/File mutation.
     const failures=await page.evaluate(async()=>{
@@ -110,9 +112,20 @@ test('standalone portable links preserve exact local destinations and drafts',{s
     await page.evaluate(async()=>{prepare({role:'visitor'});await land(ids.conv,'topic',{topic:ids.topic});});
     await page.getByRole('button',{name:'Conversation details',exact:true}).click();assert(await page.getByRole('button',{name:'Copy chat link',exact:true}).isDisabled());assert(!(await page.getByRole('button',{name:'Copy topic link',exact:true}).isDisabled()));await page.locator('#dialog-ok').click();
     await page.evaluate(()=>{prepare();window.savedLinkTo=testHost.linkTo;delete testHost.linkTo;});await page.getByRole('button',{name:'Conversation details',exact:true}).click();assert.equal(await page.getByRole('button',{name:/^Copy (chat|topic) link$/}).count(),0);await page.locator('#dialog-ok').click();await page.evaluate(()=>{testHost.linkTo=savedLinkTo;});
-    await page.evaluate(()=>prepare());await page.locator('#link-fixture a[href^="agentnet://open#"]').click();await page.waitForFunction(()=>fixture.state.dm===ids.conv);
+    await page.evaluate(()=>prepare());await page.getByRole('link',{name:'Open exact topic',exact:true}).click();await page.waitForFunction(()=>fixture.state.dm===ids.conv);
     assert.deepEqual(await page.evaluate(()=>opened),['agentnet://open#realm='+'1'.repeat(32)+'&conv='+'c'.repeat(64)+'&topic='+'b'.repeat(32)]);
-    await page.evaluate(()=>{prepare();failOpen=true;});await page.locator('#link-fixture a[href^="agentnet://open#"]').click();await page.waitForFunction(()=>document.querySelector('#skin').shadowRoot.querySelector('#live').textContent==='Exact destination unavailable.');assert(await page.evaluate(()=>same()));
+    // Pasted addresses without Markdown labels: Main and a named topic, plain and beside punctuation.
+    for(const topic of ['main','b'.repeat(32)])for(const [before,after] of [['Right group: ','.'],['Link:',''],['“','”']]){
+     const href='agentnet://open#realm='+'1'.repeat(32)+'&conv='+'c'.repeat(64)+'&topic='+topic;
+     await page.evaluate(body=>{prepare();fixture.topicSelections[ids.conv]=body.includes('&topic=main')?ids.topic:'';document.querySelector('#skin').shadowRoot.querySelector('#link-fixture').replaceChildren(fixture.bodyOf({id:'8'.repeat(32),dir:'in',from:'briar/phone',body,kind:'message',at:'2026-10-11T09:02:32Z',actions:[],can:[],author:{label:'Briar',about:'Fixture author'}}));},before+href+after+'\n\n`'+href+'`\n\n'+href+'&extra=1');
+     const pasted=page.locator('#link-fixture a');assert.equal(await pasted.count(),1,'one link, code and extra parameters stay text: '+before+topic+after);
+     assert.equal(await pasted.getAttribute('href'),href);assert.equal(await pasted.textContent(),href,'punctuation stays outside the link');
+     await pasted.click();await page.waitForFunction(()=>fixture.state.dm===ids.conv);
+     const landed=await page.evaluate(()=>({opened,topic:fixture.topicSelections[ids.conv],draft:fixture.state.drafts['dm:'+ids.old].text,writes:calls.filter(c=>c.body).length,paths:calls.map(c=>c.path)}));
+     assert.deepEqual(landed.opened,[href]);assert.equal(landed.topic,topic==='main'?'':topic);assert.equal(landed.draft,'Unsent **literal** draft');assert.equal(landed.writes,0);assert(!landed.paths.some(p=>/refresh|history|notify\/resolve/.test(p)));
+     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    }
+    await page.evaluate(()=>{prepare();failOpen=true;});await page.getByRole('link',{name:'Open exact topic',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#skin').shadowRoot.querySelector('#live').textContent==='Exact destination unavailable.');assert(await page.evaluate(()=>same()));
     const external=await page.evaluate(()=>{const root=document.querySelector('#skin').shadowRoot;const a=root.querySelector('#link-fixture a[href^="https://example.invalid/external"]');if(!a)throw Error('Rendered external link missing');let prevented;root.querySelector('.skin-root').addEventListener('click',e=>{prevented=e.defaultPrevented;e.preventDefault();},{once:true});a.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return {prevented,href:a.href,target:a.target,bad:globalThis.BAD};});assert.equal(external.prevented,false);assert.equal(external.href,'https://example.invalid/external?payload='+('keep'.repeat(30)));assert.equal(external.target,'_blank');assert.equal(external.bad,undefined);assert.deepEqual(errors,[]);
     if(process.env.AGENTNET_SCREENSHOTS){await page.evaluate(async()=>{prepare();await land(ids.conv,'topic',{topic:ids.topic});failOpen=false;});await page.getByRole('button',{name:'Conversation details',exact:true}).click();fs.mkdirSync(process.env.AGENTNET_SCREENSHOTS,{recursive:true});await page.screenshot({path:path.join(process.env.AGENTNET_SCREENSHOTS,skin+'-links-'+width+'.png'),fullPage:true});}
    }finally{await context.close();}

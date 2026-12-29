@@ -575,7 +575,7 @@ function mediaFileSlot(m,file,index,video) {
  old?.player.destroy();const host=currentHost,epoch=mediaEpoch,node=el('span',{class:video?'file-video':'file-animation'});
  const source={root:node,file:{...file,openable:true},load:()=>host.file(m.id,index,m.dir),
    allowed:()=>alive&&host===currentHost&&epoch===mediaEpoch&&nativeVisible,onVisibility:host.android?.onVisibility?.bind(host.android)};
- const player=video?mountVideoFile({...source,sniffVideo,download:async()=>{const f=await host.file(m.id,index,m.dir);if(!alive||host!==currentHost||epoch!==mediaEpoch)return;const url=URL.createObjectURL(new Blob([f.bytes],{type:'application/octet-stream'}));state.opened.push(url);const link=el('a',{href:url,download:file.name,class:'text-btn'},'Download '+file.name);node.append(link);link.click();}}):mountAnimation({...source,el});
+ const player=video?mountVideoFile({...source,sniffVideo,waitForMediaPlayback:host.waitForMediaPlayback?.bind(host),download:async()=>{const f=await host.file(m.id,index,m.dir);if(!alive||host!==currentHost||epoch!==mediaEpoch)return;const url=URL.createObjectURL(new Blob([f.bytes],{type:'application/octet-stream'}));state.opened.push(url);const link=el('a',{href:url,download:file.name,class:'text-btn'},'Download '+file.name);node.append(link);link.click();}}):mountAnimation({...source,el});
  videoFiles.set(key,{node,player,signature});return node;
 }
 function scheduleDraft(conv) {

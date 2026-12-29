@@ -4,7 +4,7 @@
 export const INLINE_VIDEO_LIMIT = 16 * 1024 * 1024;
 export const videoFileName = name => typeof name === 'string' && /\.(mp4|m4v|mov|webm|ogv|ogg)$/i.test(name);
 
-export function mountVideoFile({root, file, load, sniffVideo, download, allowed = () => true, onVisibility}) {
+export function mountVideoFile({root, file, load, sniffVideo, download, allowed = () => true, onVisibility, waitForMediaPlayback}) {
   const document = root.ownerDocument, window = document.defaultView;
   const name = String(file.name || 'Video'), size = file.size;
   const local = file.openable !== false && !['unavailable', 'requestable', 'requested'].includes(file.availability);
@@ -62,6 +62,12 @@ export function mountVideoFile({root, file, load, sniffVideo, download, allowed 
       const type = sniffVideo(bytes);
       if (!['video/mp4', 'video/quicktime', 'video/webm', 'video/ogg'].includes(type)) {
         failed('This video can’t be played here. Download to play it.'); return;
+      }
+      // The Linux app prepares its players here. Hosts without the callback play
+      // at once. Close, leaving or a newer Play during the wait ends this attempt.
+      if (waitForMediaPlayback) {
+        await waitForMediaPlayback();
+        if (epoch !== visit || !current()) return;
       }
       const blob = new window.Blob([bytes], {type}); bytes = null;
       // Classifier/host callbacks cannot revive a view that left during them.

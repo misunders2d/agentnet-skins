@@ -794,6 +794,18 @@ const rasterTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const fileLimits = () => (state.overview && state.overview.files) || null; // {max_file, max_message, max_count}
 const dmVisitor = (d = state.dmData) => !!d && d.role === "visitor";
 const dmHumanGuest = (d = state.dmData) => d?.role === "human_guest";
+// Accepted on this device or on another of this person's: they are the guest either way.
+const ownGuest = g => !!g.host_here || !!g.host?.person && g.host.person === state.overview?.person?.person;
+// guestVisit: how this person's guest visit to a chat stands, "" when they are no guest.
+// The list names its state; an open chat has the visits themselves.
+function guestVisit(d) {
+  if (!dmHumanGuest(d)) return "";
+  const own = Array.isArray(d.guests) ? d.guests.filter(ownGuest) : []; // a list row only counts guests
+  const now = d.guest_state || (own.find(g => g.state === "active") || own.find(g => g.host_here) || own[0])?.state;
+  return ["dismissed", "declined"].includes(now) ? "ended" : now === "invited" ? "invited" : "active";
+}
+const guestVisitText = d => ({ active: "You’re a guest here", invited: "You’re invited as a guest", ended: "Your guest visit ended" })[guestVisit(d)] || "";
+const guestVisitLabel = d => { const text = guestVisitText(d); return text && el("span", { class: "conv-sub guest-visit" }, text); };
 const guestAuthor = (d = state.dmData) => { const active = (d?.guests || []).filter(g => g.host_here && g.can_send); return active.length === 1 ? active[0] : null; };
 // A guest's audience: both verified original people (members; older views:
 // peer and inviters) and every other accepted guest it knows.
@@ -2559,6 +2571,7 @@ function personRow(p, dms) {
         p.state === "conflict" && el("span", { class: "conv-flag danger" }, "Frozen"),
         held > 0 && el("span", { class: "conv-flag calm" }, held + " held"),
         unread > 0 && el("span", { class: "conv-flag unread" }, unread + " new")),
+      last && guestVisitLabel(last),
       devicesOf(p).length > 1 && el("span", { class: "conv-sub" }, plural(devicesOf(p).length, "device", "devices")),
       (p.agents || []).map((a) => el("span", { class: "conv-sub agent-link" }, agentLinkText(a, p)))));
   return el("li", { class: "contact-item" + (current ? " open" : "") }, head);
@@ -2574,7 +2587,7 @@ function dmFlags(d) {
 // dmRow is one DM in a person's list.
 function dmRow(d, open) {
   const b = el("button", { type: "button", class: "thread-row", "aria-current": String(state.dm === d.id) },
-    el("span", { class: "thread-title" }, d.renamed ? d.title : firstLine(d.title || "No messages yet",120)),
+    el("span", { class: "thread-title" }, d.renamed ? d.title : firstLine(d.title || "No messages yet",120), guestVisitLabel(d)),
     d.count > 1 && el("span", { class: "thread-count", title: plural(d.count, "message", "messages") }, String(d.count)),
     dmFlags(d),
     el("span", { class: "conv-time", title: "Started " + new Date(d.created).toLocaleString() + (d.mine ? " by you" : " by them") }, when(d.last_at)));
@@ -3233,12 +3246,12 @@ async function loadDM(scrollToEnd, localView, freshEntryView = false) {
   state.dmData = t;
   const arrivedFocus = !pending && resumeMessageFocus(t);
   fill($("conv-name"), humanGroup(t) ? t.title : t.peer.label);
-  $("conv-topic").textContent = humanGroup(t) ? dmVisitor(t) ? "Invited agent context · visitor to this group" : dmHumanGuest(t) ? "Human guest in this group · no membership rights" : "Group conversation · " + groupMemberCount(t) : dmVisitor(t) ? "Invited agent context · you are not a member of this DM"
-    : dmHumanGuest(t) ? "Temporary human participation · same private conversation" : "DM with a person · started " + when(t.created) + (t.mine ? " by you" : " by them");
+  $("conv-topic").textContent = humanGroup(t) ? dmVisitor(t) ? "Invited agent context · visitor to this group" : dmHumanGuest(t) ? guestVisit(t) === "active" ? "Human guest in this group · no membership rights" : guestVisitText(t) : "Group conversation · " + groupMemberCount(t) : dmVisitor(t) ? "Invited agent context · you are not a member of this DM"
+    : dmHumanGuest(t) ? guestVisit(t) === "active" ? "Temporary human participation · same private conversation" : guestVisitText(t) : "DM with a person · started " + when(t.created) + (t.mine ? " by you" : " by them");
   $("conv-avatar").replaceWith(Object.assign(avatar(humanGroup(t) ? t.title : t.peer.label || t.peer.address), { id: "conv-avatar" }));
   const online = presenceOf(t.peer.address); // the server's pushed view, only while current
   $("conv-presence").textContent = humanGroup(t) ? (pending ? "Updating verified group details…" : t.frozen ? "Last verified audience · access unavailable" : dmVisitor(t) ? "Selected assistant context only" : groupMemberCount(t))
-    : (dmVisitor(t) ? "Selected assistant context only" : online ? "Computer " + online : "Conversation with " + t.peer.label);
+    : (dmVisitor(t) ? "Selected assistant context only" : dmHumanGuest(t) ? guestVisitText(t) : online ? "Computer " + online : "Conversation with " + t.peer.label);
 
   fill($("peer-chips"), ...dmNotifyChips(t));
   const n = $("notice");
@@ -3654,7 +3667,7 @@ function renderAgents(t) {
     people.map(p => el("span", { class: "participant" }, avatar(p.label || p.address, "sm"), p.state === "self" ? "You" : p.label)),
     humanGroup(t) && pendingGroupPeople(t).map(i => el("span", { class: "participant invited-person", "aria-label": "Invited person" },
       avatar(personLabelOf(i.target), "sm"), personLabelOf(i.target), el("span", { class: "tag" }, i.status === "accepted" ? "Accepted · waiting to join" : "Invited · waiting for them to accept"), groupInvitationActions(i))),
-    (t.guests || []).filter(g => !["dismissed", "declined"].includes(g.state)).map(g => el("button", { type: "button", class: "participant human-participant", title: g.host.address + " · participation " + g.pid, onclick: () => dialog({ title: g.host.label + " · human participation", body: [guestCard(g, t)], ok: "Close", run: async () => {} }) }, avatar(g.host.label || "Someone", "sm"), g.host_here ? "You" : g.host.label, el("span", { class: "tag" }, g.state === "active" ? "Guest" : g.state === "dismissed" ? "Ended here" : g.state))),
+    (t.guests || []).filter(g => !["dismissed", "declined"].includes(g.state)).map(g => el("button", { type: "button", class: "participant human-participant", title: g.host.address + " · participation " + g.pid, onclick: () => dialog({ title: g.host.label + " · human participation", body: [guestCard(g, t)], ok: "Close", run: async () => {} }) }, avatar(g.host.label || "Someone", "sm"), ownGuest(g) ? "You" : g.host.label, el("span", { class: "tag" }, g.state === "active" ? "Guest" : g.state === "dismissed" ? "Ended here" : g.state))),
     t.agents.filter(a => !["dismissed", "declined"].includes(a.state)).map(a => el("button", {
       type: "button", class: "participant assistant-participant", title: (a.agent_id || a.pid) + " · " + a.host.address + " · participation " + a.pid,
       onclick: () => dialog({title: agentName(a), body: [agentCard(a, t)], ok: "Close", run: async () => {}})
@@ -3682,7 +3695,7 @@ function guestCard(g, t) {
     el("div", { class: "agent-head" }, el("span", { class: "tag" }, "Guest"), el("strong", {}, g.host.label || "Someone")),
     g.needs_update?.length && el("p",{class:"hint"},"Waiting for "+g.needs_update.map(label=>label===state.overview.person?.label?"your other device":label).join(", ")+" to update AgentNet"),
     guestUpdateTargets(g,t).map(p => el("button", {type:"button",class:"btn",onclick:()=>askGuestUpdate(p).catch(e=>announce(e.message))}, "Ask "+p.label+" to update")),
-    el("p", {}, g.state === "active" ? "Joined this conversation." : g.state === "dismissed" ? "No longer in the active audience here. Other devices may still be updating." : g.state === "invited" ? "Invitation waiting for a response." : g.state_text),
+    el("p", {}, g.state === "active" ? "Joined this conversation." : g.state === "dismissed" ? g.state_text || "No longer in the active audience here. Other devices may still be updating." : g.state === "invited" ? "Invitation waiting for a response." : g.state_text),
     el("p", { class: "hint" }, "Invited by " + g.inviter.label),
     humanGroup(t) && el("p", {class:"hint"}, "Guest participation only: no group membership; active topic guests may invite their own assistant into that topic. Current members: " + joinedNames((t.members || []).map(p=>p.label || p.address))),
     el("details", { class: "tech" }, el("summary", {}, "Details"), el("p", {}, "Device: " + niceGoogleDevice(g.host.address)), el("p", { class: "mono" }, "Participation: " + g.pid)),
@@ -4733,7 +4746,7 @@ function searchItems(q, threads, open) {
     ...dms.map((d) => el("li", {}, el("button", { type: "button", class: "result", onclick: () => open.dm(d) },
       el("span", { class: "result-kind" }, humanGroup(d) ? "Group" : "DM"),
       el("span", { class: "result-main" }, el("span", { class: "result-title" }, (d.kind === "group" || d.renamed ? d.title : collapsedText(d.title)) || "No messages yet"),
-        el("span", { class: "hint" }, "with " + d.peer.label + " · " + when(d.last_at))), dmFlags(d)))),
+        el("span", { class: "hint" }, "with " + d.peer.label + " · " + when(d.last_at)), guestVisitLabel(d)), dmFlags(d)))),
     agents.length + listed.length > 0 && el("li", { class: "result-head" }, plural(agents.length + listed.length, "device", "devices")),
     ...agents.map((c) => el("li", {}, el("button", { type: "button", class: "result", onclick: () => open.contact(c) },
       el("span", { class: "result-kind" }, runsAgent(c.peer) ? "Agent" : "Person"), el("span", { class: "result-main" }, contactName(c),
@@ -5040,7 +5053,8 @@ const quickEmoji = ["👍", "❤️", "😂", "🎉", "👀", "✅",
   "🙏", "👏", "🔥", "😊", "😍", "🤔",
   "😮", "😢", "😡", "👎", "💯", "🚀",
   "🙌", "😅", "🤝", "💪", "👌", "❌"];
-const canDo = (m, what) => !m.excerpt_pid && !(state.dm && (dmVisitor() || dmHumanGuest())) && Array.isArray(m.can) && m.can.includes(what);
+// A guest edits and deletes what they wrote on the device that joined; reactions are for members.
+const canDo = (m, what) => !m.excerpt_pid && !(state.dm && (dmVisitor() || dmHumanGuest() && (what === "react" || !guestAuthor()))) && Array.isArray(m.can) && m.can.includes(what);
 const controlRef = (m, conv) => (conv ? { conv, id: m.id, dir: m.dir } : { id: m.id, dir: m.dir });
 
 async function control(what, body, done, countReaction = false, hostOverride = null) {
@@ -6550,7 +6564,7 @@ function renderTarget() {
     if (!d) { set("", "", "Send"); return; }
     if (humanGroup(d) && !state.dmAgent) {
       const guestNames = (d.guests || []).filter(g => g.state === "active" && !g.host_here).map(g => g.host.label);
-      set(d.title, (d.frozen ? "· Last verified audience: " : "· ") + (d.members || []).map(p => p.state === "self" ? "You" : p.label).join(", ") + (guestNames.length ? " · Guests: " + joinedNames(guestNames) : "") + (dmHumanGuest(d) ? " · You are a guest, not a member" : "") + (state.dmReply ? " · reply" : "") + (topicFresh[d.id] ? " · starts a new topic" : ""), "Send to " + d.title); return;
+      set(d.title, (d.frozen ? "· Last verified audience: " : "· ") + (d.members || []).map(p => p.state === "self" ? "You" : p.label).join(", ") + (guestNames.length ? " · Guests: " + joinedNames(guestNames) : "") + (guestVisit(d) === "active" ? " · You are a guest, not a member" : guestVisit(d) ? " · " + guestVisitText(d) : "") + (state.dmReply ? " · reply" : "") + (topicFresh[d.id] ? " · starts a new topic" : ""), "Send to " + d.title); return;
     }
     if (state.dmAgent) {
       const a = agentOf(state.dmAgent);
@@ -7589,7 +7603,15 @@ function start() {
       const from = msgKey(e.target);
       if (from == null) return;
       if (e.relatedTarget) hold.left(from, msgKey(e.relatedTarget));
+      // A press closes the open menu, and the browser then drops focus from its hidden button: nobody moved it.
+      else if (e.target.closest(".msg-menu:not([open]) > .menu-items")) return;
       else queueMicrotask(() => { const now = root.getRootNode().activeElement; hold.left(from, now ? msgKey(now) : null); });
+    }, on);
+    // The browser's own long press comes later and would select the word under the finger, which
+    // then passes for a chosen Quote. Stop it as it starts; text selected before stays selected.
+    root.addEventListener("selectstart", (e) => {
+      const at = e.target.nodeType === Node.TEXT_NODE ? e.target.parentElement : e.target;
+      if (hold.active() && at && keyOf(at)) e.preventDefault();
     }, on);
     root.addEventListener("mousedown", (e) => hold.suppressMouseFocus(e), capture);
     root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, capture);

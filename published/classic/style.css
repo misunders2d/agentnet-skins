@@ -556,6 +556,7 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }
 .contact-item.open { background: var(--sunken); border-radius: 14px; margin: 2px 0; }
 .contact-item.open .conv-item.contact:hover { background: transparent; }
 .conv-sub { font-size: 14px; color: var(--muted); }
+.guest-visit { display: block; }
 .contact-body { padding: 0 8px 10px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .thread-list li, .report-line, .report-line p { min-width: 0; }
 .report-line { overflow-wrap: anywhere; }

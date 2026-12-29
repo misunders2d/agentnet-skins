@@ -7603,6 +7603,8 @@ function start() {
       const from = msgKey(e.target);
       if (from == null) return;
       if (e.relatedTarget) hold.left(from, msgKey(e.relatedTarget));
+      // A press closes the open menu, and the browser then drops focus from its hidden button: nobody moved it.
+      else if (e.target.closest(".msg-menu:not([open]) > .menu-items")) return;
       else queueMicrotask(() => { const now = root.getRootNode().activeElement; hold.left(from, now ? msgKey(now) : null); });
     }, on);
     // The browser's own long press comes later and would select the word under the finger, which

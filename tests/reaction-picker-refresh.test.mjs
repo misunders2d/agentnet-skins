@@ -458,6 +458,18 @@ test('a long touch hold opens the actions without selecting text; chosen text st
   await page.waitForFunction(()=>fixture.copies.length===1);
   assert.match(await page.evaluate(()=>fixture.copies[0]),/^First ordinary line of words/);
   await page.keyboard.press('Escape');
+  // A second hold, on the message whose actions are open and focused, selects nothing either:
+  // the press closes that menu, and losing the hidden button's focus does not end the hold.
+  await hold('ordinary',async()=>{});
+  await page.waitForFunction(()=>document.querySelector('#skin').shadowRoot.activeElement?.closest('.msg-menu[open] .menu-items'));
+  await page.waitForTimeout(450);
+  await hold('words',async()=>{
+   assert.equal(await selected(),'','a repeated hold must not select the word under the finger');
+   assert(await copy.isVisible(),'the actions are open while held again');
+   assert.equal(await quote.count(),0);
+  });
+  await page.waitForTimeout(450);
+  assert.equal(await selected(),'');
   // Text chosen before the hold is neither replaced nor lost.
   await words.evaluate(n=>{
    const text=n.querySelector('p').firstChild,range=document.createRange();

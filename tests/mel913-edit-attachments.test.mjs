@@ -634,7 +634,7 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
             assert.equal(result.nonEditableBlocked, true);
             assert.equal(result.frozenBlocked, true);
             assert.deepEqual(result.initialAttachments, ['spec.pdf', 'old.png']);
-            assert.match(result.agentHint, /What their agent already received stays as sent; nothing runs again/);
+            assert.match(result.agentHint, /The original agent may receive this edit as a correction/);
             assert.equal(result.restoredAfterCancel, true);
             assert.equal(result.urlsRevokedOnCancel, true);
 

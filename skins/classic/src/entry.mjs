@@ -6192,7 +6192,7 @@ function editInPlace(m, conv, bubble, rebased = null) {
   }
   renderEditFiles();
   box.append(...present([field, picker, fileList, addInput, replaceInput,
-    (m.kind === "question" || m.kind === "task") && el("p", { class: "hint" }, "Editing changes the text and files shown here and on their devices. What their agent already received stays as sent; nothing runs again."),
+    (m.kind === "question" || m.kind === "task") && el("p", { class: "hint" }, "Editing changes the text and files shown here and on their devices. The original agent may receive this edit as a correction."),
     linkNote, el("div", { class: "edit-actions" }, saveBtn, reloadBtn, cancelBtn, mention, attachBtn), status, err]));
   if (existingFilesEl) existingFilesEl.hidden = true;
   if (p) p.replaceWith(box);

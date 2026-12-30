@@ -14,11 +14,11 @@ import {collectiveOptions, parseCollective, collectiveHref} from './collective-m
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
 import { connectMessageFiles, historyPaging, messageContext, messageFileSlot, placeMessageRows } from "./choices.mjs";
-import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, sliceQuote, quoteMax, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
+import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, rangeQuote, sliceQuote, quoteMax, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { avatarPicture, openPictureEditor, pastePictures } from "./pictures.mjs";
-import { moveOneTopic, topicControls, topicNeedsYouItems } from './topics.mjs';
-import {personRoots,personTopicEntries,mainPreferences} from './person-topics.mjs';
+import { moveOneTopic, topicControls, topicNeedsYouItems, personRoots, personTopicEntries, mainPreferences } from './topics.mjs';
+import { stashShelf } from './stashes.mjs';
 import { pendingSends, pendingTopic, sendID, groupedSends } from "./optimistic.mjs";
 import { markup } from './template.mjs';
 import manifest from './manifest.mjs';
@@ -169,13 +169,14 @@ function attentionRows(t,kind,rows=t?.messages||[]){
  const topic=topicFresh[t.id]?'':topicSelections[t.id]||'';
  return rows.filter(m=>!m._local&&!m.hidden&&!m.deleted&&!m.sub&&!m.event&&!m.topic_event&&['message','question','task','answer','result'].includes(m.kind)&&!(m.kind==='message'&&m.status==='review_notice'&&!m.reply_to&&!(m.attachments||[]).length)&&(kind!=='dm'||(m.topic||'')===topic));
 }
-function leaveReadVisit(){++unreadRequest;retireVisibleRead();retireViewMedia();retireSchedule();state.readVisit=null;}
+function leaveReadVisit(){state.closeComposerTools?.();++unreadRequest;retireVisibleRead();retireViewMedia();retireSchedule();state.readVisit=null;}
 function enterReadVisit(kind,id,explicit=true){
  if(!id){leaveReadVisit();return null;}
  if(kind==='thread'&&state.data?.messages?.some(m=>m.id===id))id=state.data.id||id;
  const topic=kind==='dm'?(topicFresh[id]?'':topicSelections[id]||''):'',scope=JSON.stringify([kind,id,topic]);
  const old=state.readVisit;
  if(old?.host===currentHost&&old.scope===scope)return old;
+ state.closeComposerTools?.();
  retireVisibleRead();retireViewMedia();retireSchedule();
  const same=old?.host===currentHost&&old.kind===kind&&old.id===id;
  const pending=same&&(old.entering||old.loading>0);
@@ -5320,6 +5321,136 @@ async function copyMessageLink(url) {
   }
 }
 
+// Telegram's tap, hold and drag stays on the original message. A native
+// scroll can still win until the second press has held a word for 200 ms.
+function quotePoint(body, x, y, word) {
+  const tree = body.getRootNode();
+  const point = body.ownerDocument.caretPositionFromPoint?.(x, y, { shadowRoots: tree instanceof ShadowRoot ? [tree] : [] });
+  const text = point?.offsetNode;
+  if (text?.nodeType !== Node.TEXT_NODE || !body.contains(text) ||
+      text.parentElement.closest(".message-spoiler, a, button, [role=button]")) return;
+  const range = body.ownerDocument.createRange();
+  const segments = new Intl.Segmenter(undefined, {granularity:word ? "word" : "grapheme"}).segment(text.data);
+  if (!word) {
+    const pos = segments.containing(point.offset)?.index ?? point.offset;
+    range.setStart(text, pos); range.collapse(true);
+    return range;
+  }
+  for (const index of [point.offset, point.offset - 1]) {
+    const part = segments.containing(index);
+    if (!part?.segment.trim()) continue;
+    range.setStart(text, part.index);
+    range.setEnd(text, part.index + part.segment.length);
+    if ([...range.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top - 3 && y <= r.bottom + 3)) return range;
+  }
+}
+
+function armInlineQuote(source, y) {
+  const { body, read, submit } = source;
+  const stop = new AbortController(), capture = { signal:stop.signal, capture:true };
+  let selected, drag, timer;
+  const stopHold = () => { clearTimeout(timer); timers.delete(timer); timer = null; };
+  const marks = el("div", {}), hint = el("span", {role:"status"});
+  const cancel = () => {
+    stop.abort();
+    stopHold();
+    body.classList.remove("quote-armed");
+    panel.remove();
+    if (inlineQuote?.body === body) inlineQuote = null;
+  };
+  const quote = el("button", {type:"button", class:"btn primary", onclick:() => {
+    const choice = selected && read(selected);
+    if (choice) { cancel(); submit(choice); }
+    else { cancel(); announce("The message changed. Select the text again."); }
+  }}, "Quote");
+  const toolbar = el("div", {class:"quote-toolbar"}, hint, el("button",{type:"button",class:"btn",onclick:cancel},"Cancel"),quote);
+  const start = el("span", {"data-quote-handle":"start", "aria-hidden":"true"});
+  const end = el("span", {"data-quote-handle":"end", "aria-hidden":"true"});
+  const panel = el("div", {class:"inline-quote"}, marks, start, end, toolbar);
+  function place(node, x, y) {
+    node.style.left = x + "px";
+    node.style.top = y + "px";
+  }
+  function paint() {
+    if (!body.isConnected) { cancel(); return; }
+    const boxes = selected && selected.toString().length <= quoteMax ?
+      Array.from(selected.getClientRects()).filter(r => r.width && r.height) : [];
+    fill(marks, boxes.map(r => {
+      const mark = el("span",{class:"quote-highlight"});
+      place(mark,r.left,r.top);
+      mark.style.width = r.width + "px"; mark.style.height = r.height + "px";
+      return mark;
+    }));
+    const first = boxes[0], last = boxes.at(-1);
+    start.hidden = end.hidden = !first;
+    if (first) {
+      place(start,first.left-22,first.top-32);
+      place(end,last.right-22,last.bottom-12);
+    }
+    panel.classList.toggle("moving",!!drag);
+    toolbar.hidden = !!drag;
+    if (drag) return;
+    quote.hidden = !selected;
+    quote.disabled = !selected || !first || !read(selected);
+    hint.textContent = !selected ? "Hold and drag to select text" : quote.disabled ? "Choose up to 1,024 visible characters." : "";
+    const above = (first?.top ?? y) - toolbar.offsetHeight - 36;
+    toolbar.style.top = (above > 4 ? above : Math.min(innerHeight-toolbar.offsetHeight-4,(last?.bottom ?? y)+36)) + "px";
+  }
+  function hold(e) {
+    const anchor = quotePoint(body,e.clientX,e.clientY,true);
+    if (!anchor) return false;
+    timer = setTimeout(() => {
+      timer = null;
+      drag = {anchor,dx:0,dy:0};
+      selected = anchor;
+      paint();
+    },200);
+    return true;
+  }
+  for (const handle of [start,end]) handle.addEventListener("pointerdown", e => {
+    if (e.pointerType !== "touch" || !selected) return;
+    e.stopPropagation();
+    const boxes = [...selected.getClientRects()].filter(r => r.width && r.height);
+    const r = handle === start ? boxes[0] : boxes.at(-1);
+    if (!r) return;
+    drag = {anchor:selected, handle, dx:(handle === start ? r.left : r.right)-e.clientX, dy:r.top+r.height/2-e.clientY};
+    paint();
+  });
+  function move(e) {
+    if (e.touches.length !== 1) { cancel(); return; }
+    if (!drag) { stopHold(); return; }
+    if (e.cancelable) e.preventDefault();
+    if (!drag.handle) extend(e.touches[0]);
+  }
+  function extend(finger) {
+    const { anchor, handle, dx, dy } = drag;
+    const next = quotePoint(body,finger.clientX+dx,finger.clientY+dy,!handle);
+    if (!next) return;
+    const range = anchor.cloneRange();
+    if (handle === start || !handle && next.compareBoundaryPoints(Range.START_TO_START,anchor)<0)
+      range.setStart(next.startContainer,next.startOffset);
+    else range.setEnd(next.endContainer,next.endOffset);
+    if (!range.collapsed) { selected = range; paint(); }
+  }
+  // WebView may suppress touchmove for a one-character adjustment.
+  panel.addEventListener("pointermove", e => { if (drag?.handle && e.isPrimary) extend(e); },capture);
+  const finish = () => { stopHold(); drag = null; paint(); };
+  for (const node of [body,panel]) {
+    node.addEventListener("touchmove",move,{...capture,passive:false});
+    node.addEventListener("touchend",finish,capture);
+    node.addEventListener("touchcancel",cancel,capture);
+  }
+  root.addEventListener("keydown",e=>{ if(e.key==="Escape") cancel(); },capture);
+  $("timeline").addEventListener("scroll",cancel,capture);
+  root.ownerDocument.defaultView.addEventListener("resize",cancel,capture);
+  root.append(panel);
+  body.classList.add("quote-armed");
+  paint();
+  return {body,panel,hold,cancel};
+}
+let inlineQuote;
+cleanups.push(() => inlineQuote?.cancel());
+
 // Touch selection uses the same UTF-16 projection and quote codec as desktop.
 // A word tap picks a whole span. Fine adjustments move by grapheme, never
 // splitting an emoji, a mention or a concealed spoiler.
@@ -5455,7 +5586,7 @@ function messageTools(m, conv, bubble, details, canReply) {
   const all = () => mediaDraft.openEmoji(emoji => send(emoji));
   const action = (label, run) => el("button", { type: "button", onclick: () => { details.open = false; run(); } }, label);
   const menu = details.querySelector(".menu-items");
-  if (canReply) menu.append(action("Reply", reply));
+  if (canReply) { details.ordinaryReply = action("Reply", reply); menu.append(details.ordinaryReply); }
   if (react) menu.append(action("All emoji", all));
   if (canRemind() && !reminderOf(m.id)) menu.append(action("Remind me…", () => remindDialog(m)));
   menu.append(action("Details", () => {
@@ -5504,13 +5635,21 @@ function messageMenu(m, conv, bubble, body = bubble) {
   let fragment;
   const canQuote = () => alive && !!conv && state.dm === conv && !state.thread && state.dmData?.id === conv && !state.dmData.frozen &&
     !m.event && !m.excerpt_pid && !dmVisitor() && (!dmHumanGuest(state.dmData) || guestAuthor(state.dmData));
+  const desktop = matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const sourceRevision = revisionTokenOf(m);
+  const submitQuote = choice => {
+    const row = canQuote() && bubble.isConnected && state.dmData.messages.find(x => x.id === m.id);
+    if (!row || row.deleted || row.excerpt_pid || row.topic !== m.topic || revisionTokenOf(row) !== sourceRevision || shownText(row) !== shownText(m))
+      return announce("The message changed. Select the text again.");
+    replyTo(row,{...choice,to:row.lid || row.id});
+    $("body").focus();
+  };
   const quoteReply = !!quoteRoot && canQuote() &&
     el("button", {type:"button", hidden:true, onclick:event => {
       if (!fragment || !canQuote()) return;
       event.currentTarget.closest("details").open = false;
-      replyTo(m,{...fragment,to:m.lid || m.id});
-      $("body").focus();
-    }}, "Quote");
+      submitQuote(fragment);
+    }}, desktop ? "Quote and Reply" : "Quote");
   if (quoteReply) {
     items.push(quoteReply);
     if (matchMedia("(any-pointer: coarse)").matches && quoteRoot.textContent.trim()) {
@@ -5526,9 +5665,12 @@ function messageMenu(m, conv, bubble, body = bubble) {
   if (text) items.unshift(el("button", { type: "button", onclick: async (e) => { e.currentTarget.closest("details").open = false; try { if (currentHost.android?.copyText) await currentHost.android.copyText(text); else await navigator.clipboard.writeText(text); announce("Text copied."); } catch { announce("Could not copy the text."); } } }, "Copy text"));
   const details = el("details", { class: "msg-menu" }, el("summary", { "aria-label": "Message actions", title: "Message actions" }, "⋯"), el("div", { class: "menu-items" }, items));
   if (quoteReply) {
+    details.inlineSource = { body:quoteRoot, submit:submitQuote,
+      read:range => canQuote() && bubble.isConnected && rangeQuote(quoteRoot,shownText(m),parseCollective,range) };
     const capture = () => {
       fragment = selectedQuote(quoteRoot, shownText(m),parseCollective);
       quoteReply.hidden = !fragment;
+      if (details.ordinaryReply) details.ordinaryReply.hidden = !!fragment;
     };
     details.captureQuote = capture;
     const summary = details.querySelector("summary");
@@ -5536,12 +5678,12 @@ function messageMenu(m, conv, bubble, body = bubble) {
     summary.addEventListener("keydown",capture);
     details.addEventListener("toggle",() => {
       if (details.open && !fragment) capture();
-      if (!details.open) { fragment = null; quoteReply.hidden = true; }
+      if (!details.open) { fragment = null; quoteReply.hidden = true; if (details.ordinaryReply) details.ordinaryReply.hidden = false; }
     });
     bubble.addEventListener("contextmenu",capture);
     bubble.addEventListener("touchstart",capture,{passive:true});
   }
-  if (matchMedia("(hover: hover) and (pointer: fine)").matches) messageTools(m, conv, bubble, details, canQuote());
+  if (desktop) messageTools(m, conv, bubble, details, canQuote());
   details.addEventListener("toggle", () => {
     const menu = details.querySelector(".menu-items");
     menu.classList.remove("menu-centered");
@@ -7094,15 +7236,258 @@ function setAnswering(m) {
   kindHint();
 }
 
+// The shelf owns durable bytes only. Restore through the ordinary composer
+// codec, rechecking this mount, the audience and every selected target.
+let stashPanel, stashWrite;
+state.closeComposerTools = () => {
+  inlineQuote?.cancel();
+  stashPanel?.node.close();
+  $("stash-status").textContent = "";
+};
+function stashScope() {
+  const me = state.overview?.me, w = host.workspace, t = state.dmData || state.data;
+  const visit = state.readVisit, key = state.draftKey;
+  if (!alive || host !== currentHost || host.savedReadOnly || !w.id || !me?.address || !me.fingerprint ||
+      state.overview.device?.revoked || !key || !t || !visit || !currentReadViewShown() ||
+      state.messageOpening || state.reviewOpen ||
+      (host.workspaces?.active && host.workspaces.active() !== w.id)) return;
+  // Keep list/delete available to the same owner if recipients change.
+  const owner = state.overview.person?.person || "";
+  let topic;
+  if (state.dm) {
+    if (visit.kind !== "dm" || visit.id !== t.id || t.id !== state.dm || key !== "dm:" + t.id) return;
+    topic = topicSelections[t.id] || "";
+    if (topic && !t.topics?.some(x => x.id === topic)) return;
+  } else {
+    if (visit.kind !== "thread" || !state.thread || key !== (t.topic?.id || t.messages[0]?.id)) return;
+    topic = t.topic?.id;
+  }
+  return JSON.stringify(["classic", w.id, w.endpoint || "", w.realm || "", me.address, me.fingerprint, key, topic || "", owner]);
+}
+function stashContext() {
+  const scope = stashScope(), visit = state.readVisit, handle = host.workspace.handle;
+  if (!scope) return;
+  const current = () => alive && visit === state.readVisit && host.workspace.handle === handle && scope === stashScope();
+  return { current, shelf: stashShelf(scope, current) };
+}
+function stashOccupied() {
+  return !!(mediaDraft.hasContent() || state.files.length || state.dmReply || state.dmAgent || state.answering ||
+    state.replyReceiver || state.replyReceiverHost || topicFresh[state.dm || state.thread]);
+}
+function stashSnapshot() {
+  const { files, ...draft } = composerDraft();
+  if (draft.reply) draft.reply = { id: draft.reply.id, fragment: draft.reply.fragment };
+  if (draft.answering) draft.answering = { id: draft.answering.id };
+  if (!state.dm) draft.newTopic = !!topicFresh[state.thread];
+  return { draft: structuredClone(draft), files: files.slice() };
+}
+function stashTargets(draft) {
+  const t = state.dmData || state.data;
+  const unavailable = () => { throw Error("The original reply, topic or recipient is unavailable. Nothing was changed."); };
+  if (t.frozen || t.read_only || t.readOnly || t.audience_pending || groupContextWaiting() || (dmHumanGuest(t) && !guestAuthor(t))) unavailable();
+  const device = p => {
+    if (!p?.address || !p.fingerprint || !["pinned", "self"].includes(p.state)) unavailable();
+    const known = p.person && (state.overview.person?.person === p.person ? state.overview.person :
+      state.overview.people?.find(x => x.person === p.person));
+    if (known) {
+      const fp = known.devices?.find(d => d.address === p.address)?.fingerprint ||
+        (known.address === p.address && known.fingerprint);
+      if (!["pinned", "self"].includes(known.state) || fp !== p.fingerprint) unavailable();
+    }
+    return [p.person, p.address, p.fingerprint];
+  };
+  const parentId = draft.reply?.id || draft.answering?.id;
+  let parent;
+  if (parentId) {
+    // Exact stored IDs take precedence. Only our outgoing copies can
+    // change their physical ID while retaining the original logical ID.
+    let rows = t.messages.filter(m => m.id === parentId);
+    if (!rows.length && state.dm) rows = t.messages.filter(m => m.dir === "out" && m.lid === parentId);
+    const m = rows[0];
+    if (rows.length !== 1 || m.deleted || m._local || m.excerpt_pid) unavailable();
+    parent = [parentId, m.dir, m.from, m.from_key, m.claimed_key, m.pid, m.kind, m.send_group_author, revisionTokenOf(m)];
+    if (draft.reply) {
+      draft.reply.id = m.id;
+      const follow = draft.agent && composerReplyFollowup(t, draft.agent, draft.topic, state.overview.me, m.id);
+      parent.push(follow?.ref, follow?.target);
+    }
+  }
+  if (state.dm) {
+    if (draft.topic !== (topicSelections[t.id] || "") || !draftFitsDM(draft, t, draft.topic)) unavailable();
+  } else {
+    const binding = directBinding(t), trust = directAgentKey(t);
+    if (!t.key?.pinned || t.key.pending || !trust?.pinned || trust.pending || binding.key !== trust.pinned ||
+        draft.agent_id !== binding.id || draft.reply || draft.answering &&
+        !t.messages.find(m => m.id === parentId)?.actions?.includes("reply")) unavailable();
+  }
+  const agents = selectedAgentPIDs(draft.text, draft.mentions, draft.agent).map(pid => {
+    const a = agentOf(pid);
+    if (!a?.can_ask || a.state !== "active") unavailable();
+    return [pid, device(a.host), a.agent_id, a.topic];
+  });
+  if (draft.agent && agents[0]?.[0] !== draft.agent) unavailable();
+  const choice = draft.reply_receiver_host, receiver = draft.reply_receiver;
+  if (choice) receiverHostProof(choice, receiverCapture());
+  if (receiver && (receiver.workspace !== wsNow() || receiver.host !== (choice?.address || state.overview.me.address) ||
+      receiver.fingerprint !== choice?.fingerprint)) unavailable();
+  const people = humanGroup(t) || dmVisitor(t) || dmHumanGuest(t) ? t.members : [t.peer];
+  const guests = (t.guests || []).filter(g => g.state === "active" && (g.topic == null || !draft.newTopic && g.topic === draft.topic));
+  if (state.dm && (!people?.length || people.some(p => !p?.person) || guests.some(g => !g.pid || !g.host?.person))) unavailable();
+  for (const {ref} of draft.mentions) {
+    for (const r of ref.kind === "collective" ? parseCollective("agentnet:collective/"+ref.id) : [ref]) {
+      if (r.kind === "person" && !people.some(p => p.person === r.id && ["self","pinned"].includes(p.state))) unavailable();
+      if (r.kind === "guest" && !guests.some(g => g.pid === r.id)) unavailable();
+    }
+  }
+  const audience = state.dm ? [t.kind || "dm", t.role || "member",
+    people.map(p => humanGroup(t) ? p.person : device(p)).sort(), guests.map(g => [g.pid,g.host.person]).sort()] :
+    [t.peer, t.key.pinned, directBinding(t)];
+  return JSON.stringify([parent, agents, audience]);
+}
+function sameComposer(before) {
+  const now = stashSnapshot();
+  return !state.sending && JSON.stringify(before.draft) === JSON.stringify(now.draft) &&
+    before.files.length === now.files.length && before.files.every((f,i) => f === now.files[i]);
+}
+async function saveStash(context = stashContext()) {
+  const status = $("stash-status");
+  if (!context?.current()) { status.textContent = "Stashes are unavailable in this view."; return; }
+  if (state.sending || stashWrite?.current() || !stashOccupied()) return;
+  stashWrite = context;
+  status.textContent = "Stashing message…";
+  try {
+    const before = stashSnapshot(), { draft, files } = before;
+    if (files.some(f => f.nativeReading || f.nativeError || f.reattachRequired || !f.file?.size))
+      throw Error("Wait for attachments to finish or reattach unreadable files.");
+    const targets = stashTargets(structuredClone(draft));
+    const copies = files.map(f => f.file.name === f.name ? f.file : new File([f.file], f.name, {type:f.file.type,lastModified:f.file.lastModified}));
+    await context.shelf.add({ draft, targets }, copies);
+    if (!context.current()) return;
+    status.textContent = "Stashed a copy. The current draft was kept.";
+    if ((context.node && !context.node.open) || !sameComposer(before) || targets !== stashTargets(draft)) return;
+    closeMentions();
+    keepDraft();
+    const key = state.draftKey;
+    if (state.drafts[key] && !deleteOutboxDraft(key, state.drafts[key])) return;
+    topicFresh[state.dm || state.thread] = false;
+    topicUI.repaint();
+    status.textContent = "Message stashed on this device.";
+  } catch (error) {
+    if (context.current()) status.textContent = "Draft kept. " + (error.message || "Could not save the stash.");
+  } finally {
+    if (stashWrite === context) {
+      stashWrite = null;
+      if (alive && !context.current() && status.textContent === "Stashing message…") status.textContent = "";
+    }
+  }
+}
+async function restoreStash(panel, id) {
+  const before = stashSnapshot();
+  const { data, files } = await panel.shelf.read(id);
+  if (!panel.node.open || !panel.current()) return;
+  if (stashOccupied() || !sameComposer(before)) throw Error("The composer changed. Stash your current message first.");
+  const { draft, targets } = data;
+  if (targets !== stashTargets(draft)) throw Error("The original recipient or reply changed. The stash was kept.");
+  const key = state.draftKey, t = state.dmData || state.data;
+  if (files.length && (overLimit(files) || draft.answering)) throw Error(overLimit(files) || noFilesWhy());
+  const previous = state.drafts[key];
+  try {
+    pushFiles(files);
+    topicFresh[state.dm || state.thread] = !!draft.newTopic;
+    state.drafts[key] = { ...draft, files: state.files };
+    restoreDraft(key, t);
+    syncComposer();
+    if (mediaDraft.value() !== draft.text || state.dmReply?.id !== draft.reply?.id ||
+        state.answering?.id !== draft.answering?.id || (state.dmAgent || null) !== (draft.agent || null) ||
+        state.mentions.length !== draft.mentions.length) throw Error("Draft context changed.");
+  } catch (error) {
+    dropFiles(state.files);
+    topicFresh[state.dm || state.thread] = false;
+    if (previous) state.drafts[key] = previous; else delete state.drafts[key];
+    restoreDraft(key, t);
+    syncComposer();
+    throw error;
+  }
+  topicUI.repaint();
+  panel.node.close();
+  $("stash-status").textContent = "Copy restored. The stash is still on this device.";
+  $("body").focus();
+}
+function openStashes() {
+  const context = stashContext();
+  if (!context) { $("stash-status").textContent = "Stashes are unavailable in this view."; return; }
+  if (stashPanel?.node.open || state.sending) return;
+  closeMentions();
+  const list = el("ul", { class: "stash-list" }), status = el("p", { role: "status" });
+  const error = el("p", { role: "alert", class: "error" });
+  const node = el("dialog", { class: "stash-panel", "aria-label": "Stashes" });
+  const panel = stashPanel = { ...context, node };
+  const current = () => node.open && panel === stashPanel && panel.current();
+  const control = (text, run) => el("button", { type: "button", class: "btn", onclick: run }, text);
+  const save = control("Stash current message", () => action("Stashing message…", async () => {
+    await saveStash(panel);
+    if (current()) await load($("stash-status").textContent);
+  }));
+  const retry = control("Retry", () => action("Reading stashes…", load));
+  let busy = false;
+  async function action(message, run) {
+    if (busy || !current()) return;
+    busy = true;
+    error.textContent = "";
+    status.textContent = message;
+    try { await run(); }
+    catch (e) { if (current()) { status.textContent = ""; error.textContent = e.message || "Stash storage unavailable."; retry.hidden = false; } }
+    finally { busy = false; }
+  }
+  async function load(note = "") {
+    const rows = await panel.shelf.list();
+    if (!current()) return;
+    const occupied = stashOccupied();
+    retry.hidden = true;
+    save.hidden = !occupied;
+    status.textContent = [note, occupied && "Stash your current message before restoring another.", !rows.length && "No stashes here yet."].filter(Boolean).join(" ");
+    fill(list, rows.map(({ id, at, data, names }) => {
+      const draft = data.draft;
+      const restore = control("Restore copy", () => action("Restoring…", () => restoreStash(panel, id)));
+      restore.disabled = occupied;
+      const remove = control("Delete…", () => {
+        if (busy) return;
+        fill(actions, control("Keep", () => { fill(actions, restore, remove); remove.focus(); }),
+          control("Delete stash", () => action("Deleting stash…", async () => {
+            await panel.shelf.remove(id);
+            if (current()) await load("Stash deleted.");
+          })));
+        actions.firstChild.focus();
+      });
+      const actions = el("div", {}, restore, remove);
+      return el("li", {}, el("small", {}, new Date(at).toLocaleString()),
+        el("p", {}, firstLine(maskSpoilers(draft.text), 130) || "Draft without text"),
+        names.length > 0 && el("p", {class:"hint"}, names.join(", ")),
+        draft.reply && el("p", {class:"hint"}, draft.reply.fragment ? "Quote and reply" : "Reply"),
+        draft.agent && el("p", {class:"hint"}, "Addressed to an agent"), actions);
+    }));
+  }
+  node.append(el("h2", {}, "Stashes"), el("p", { class: "hint" }, "Only on this device, for this chat or topic. Ctrl+S stashes a message."),
+    status, error, save, retry, list, control("Close", () => node.close()));
+  node.addEventListener("close", () => { if (stashPanel === panel) stashPanel = null; node.remove(); }, {once:true});
+  retry.hidden = save.hidden = true;
+  root.append(node);
+  node.showModal();
+  void action("Reading stashes…", load);
+}
+
 // keepDraft files the composer's text, kind and what it answers under the
 // open conversation; restoreDraft puts a conversation's draft back, or an
 // empty message.
+function composerDraft() {
+  const text = mediaDraft.value();
+  return { text, origin:state.dm?{kind:"dm",id:state.dm,person:state.dmData?.peer?.person}:{kind:"thread",id:state.thread,binding:state.data?directBinding(state.data):undefined}, ...(state.dm?{topic:topicSelections[state.dm]||"",newTopic:!!topicFresh[state.dm]}:{}), kind: kindValue(), answering: state.answering, reply: state.dmReply, plain_reply: !!state.dmReply && !!state.dmPlainReply, agent: state.dmAgent, agent_id: state.dm ? "" : state.deviceAgentID || "", files: state.files, typedFor: state.typedFor, mentions: validMentions(state.mentions, text), reply_receiver: state.replyReceiver, ...(state.replyReceiverHost ? { reply_receiver_host: state.replyReceiverHost } : {}) };
+}
 function keepDraft() {
   if (state.draftKey === null) return;
-  const text = mediaDraft.value();
-  if (text || state.answering || state.dmReply || state.dmAgent || state.deviceAgentID || state.replyReceiver || state.replyReceiverHost || state.files.length) {
-    state.drafts[state.draftKey] = { text, origin:state.dm?{kind:"dm",id:state.dm,person:state.dmData?.peer?.person}:{kind:"thread",id:state.thread,binding:state.data?directBinding(state.data):undefined}, ...(state.dm?{topic:topicSelections[state.dm]||"",newTopic:!!topicFresh[state.dm]}:{}), kind: kindValue(), answering: state.answering, reply: state.dmReply, plain_reply: !!state.dmReply && !!state.dmPlainReply, agent: state.dmAgent, agent_id: state.dm ? "" : state.deviceAgentID || "", files: state.files, typedFor: state.typedFor, mentions: validMentions(state.mentions, text), reply_receiver: state.replyReceiver, ...(state.replyReceiverHost ? { reply_receiver_host: state.replyReceiverHost } : {}) };
-  }
+  const draft = composerDraft();
+  if (draft.text || draft.answering || draft.reply || draft.agent || draft.agent_id || draft.reply_receiver || draft.reply_receiver_host || draft.files.length)
+    state.drafts[state.draftKey] = draft;
   else delete state.drafts[state.draftKey];
 }
 
@@ -7141,6 +7526,9 @@ function restoreDraft(key, t) {
 // syncComposer enables what the open conversation allows. A send on its way
 // keeps Send disabled, whatever refreshes meanwhile.
 function syncComposer() {
+  $("stashes").disabled = state.sending || !!host.savedReadOnly;
+  if (stashPanel && !stashPanel.current()) stashPanel.node.close();
+  if (inlineQuote && !inlineQuote.body.isConnected) inlineQuote.cancel();
   $("mention-button").hidden = !state.dm || dmHumanGuest() && !guestAuthor(); // a guest mentions only while joined
   $("mention-button").disabled = state.sending;
   $("media-picker").hidden = !state.dm && !state.answering;
@@ -8068,12 +8456,34 @@ function start() {
     const msgKey = (t) => t.closest?.(".msg");
     const hold = holdGesture({ resolve: menuAt, show: (d) => { closeOthers(d); if (!d.open) navigator.vibrate?.(8); d.open = true; }, hide: (d) => { d.open = false; },
       focus: (d) => d.querySelector(".menu-items button")?.focus({ preventScroll: true }), schedule: setTimeout, cancel: (timer) => { globalThis.clearTimeout(timer); timers.delete(timer); } });
-    root.addEventListener("pointerdown", (e) => { if (!e.isPrimary) return; closeOthers(e.target); hold.down(e, e.pointerType === "touch" ? keyOf(e.target) : null); }, on);
+    let tap;
+    root.addEventListener("pointerdown", e => {
+      tap = null;
+      if (!e.isPrimary) { inlineQuote?.cancel(); return; }
+      closeOthers(e.target);
+      if (inlineQuote?.panel.contains(e.target)) return;
+      const msg = e.pointerType === "touch" && keyOf(e.target);
+      const source = msg && menuAt(msg)?.inlineSource;
+      if (source && source.body.contains(e.target) && Intl.Segmenter && root.ownerDocument.caretPositionFromPoint) {
+        if (inlineQuote?.body === source.body && inlineQuote.hold(e)) { hold.down(e,null); return; }
+        tap = {source, x:e.clientX, y:e.clientY, time:e.timeStamp, id:e.pointerId};
+      }
+      inlineQuote?.cancel();
+      hold.down(e, msg || null);
+    }, on);
     // The finger may leave the skin (or a redraw remove what it touched): its end is watched on the window.
     const win = root.ownerDocument.defaultView, capture = { capture: true, signal: abort.signal };
-    win.addEventListener("pointermove", (e) => hold.move(e), capture);
-    win.addEventListener("pointerup", (e) => hold.up(e), capture);
-    win.addEventListener("pointercancel", (e) => hold.cancelled(e), capture);
+    win.addEventListener("pointermove", e => {
+      if (tap && Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>8) tap = null;
+      hold.move(e);
+    }, capture);
+    win.addEventListener("pointerup", e => {
+      hold.up(e);
+      if (tap?.id === e.pointerId && e.timeStamp-tap.time < 200 && tap.source.body.isConnected)
+        inlineQuote = armInlineQuote(tap.source,tap.y);
+      tap = null;
+    }, capture);
+    win.addEventListener("pointercancel", e => { tap = null; hold.cancelled(e); }, capture);
     // Focus leaving the held message cancels its hold. Where focus goes is relatedTarget when the
     // browser names it (Tab to Copy text: native focus has not landed yet). Without one, it is read
     // once the running script ends: a redraw that removes the focused control and refocuses its
@@ -8090,14 +8500,14 @@ function start() {
     // then passes for a chosen Quote. Stop it as it starts; text selected before stays selected.
     root.addEventListener("selectstart", (e) => {
       const at = e.target.nodeType === Node.TEXT_NODE ? e.target.parentElement : e.target;
-      if (hold.active() && at && keyOf(at)) e.preventDefault();
+      if (at && (hold.active() && keyOf(at) || inlineQuote?.body.contains(at))) e.preventDefault();
     }, on);
     root.addEventListener("mousedown", (e) => hold.suppressMouseFocus(e), capture);
     root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, capture);
     root.addEventListener("contextmenu", (e) => {
       const d = menuOf(e.target);
       if (!d) return;
-      e.preventDefault(); if (!hold.active() && !d.open) openMenu(d);
+      e.preventDefault(); if (!hold.active() && !inlineQuote?.body.contains(e.target) && !d.open) openMenu(d);
     }, on);
     root.addEventListener("keydown", (e) => {
       const d = e.key === "Escape" && e.target.closest?.(".msg-menu[open]");
@@ -8150,7 +8560,16 @@ function start() {
     },
   }), next);
   $("composer").addEventListener("submit", send);
-  $("body").addEventListener("input", grow);
+  $("stashes").addEventListener("click", () => openStashes());
+  $("body").setAttribute("aria-keyshortcuts", "Control+S");
+  $("body").addEventListener("keydown", e => {
+    if (!alive || host.savedReadOnly || e.defaultPrevented || e.isComposing || e.keyCode === 229 || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey ||
+        !(e.code === "KeyS" || e.key.toLowerCase() === "s") || root.querySelector("dialog[open]")) return;
+    e.preventDefault();
+    if (e.repeat || state.sending) return;
+    if (stashOccupied()) void saveStash(); else openStashes();
+  });
+  $("body").addEventListener("input", () => { $("stash-status").textContent = ""; grow(); });
   $("body").addEventListener("input", noteTyping);
   $("body").addEventListener("input", e => { trackMentions(e.isComposing ? undefined : e.target.selectionStart); showMentions(); });
   $("body").addEventListener("keydown", mentionKey);

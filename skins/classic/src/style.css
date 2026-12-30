@@ -1228,3 +1228,20 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
 .edit-mentions { max-height: min(32dvh, 220px); overflow-y: auto; background: var(--surface); color: var(--text); }
 .edit-mentions .btn { display: block; min-height: 44px; width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .edit-mentions [aria-pressed=true] { background: var(--accent-soft); color: var(--accent-text); }
+
+#stashes, .stash-panel button { min-height: 44px; }
+#stash-status:empty { display: none; }
+.stash-panel[open] { display: flex; flex-direction: column; max-height: calc(100dvh - 28px); padding: 16px; }
+.stash-list { overflow: auto; min-height: 0; }
+.stash-list li { border-top: 1px solid var(--line); padding-block: 10px; overflow-wrap: anywhere; }
+.stash-list .btn { margin-inline-end: 8px; }
+.stash-panel .error:empty { display: none; }
+
+.quote-armed { -webkit-touch-callout: none; user-select: none; }
+.inline-quote { position: fixed; inset: 0; z-index: 70; pointer-events: none; user-select: none; }
+.quote-toolbar { position: fixed; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: 95vw; padding: 4px 8px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); border: 1px solid var(--line); border-radius: 16px; pointer-events: auto; }
+.quote-toolbar button { min-height: 44px; }
+.quote-highlight { position: fixed; background: var(--accent); opacity: .28; }
+.inline-quote [data-quote-handle] { position: fixed; width: 44px; height: 44px; display: grid; place-items: center; touch-action: none; pointer-events: auto; }
+.inline-quote [data-quote-handle]::before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); }
+.inline-quote.moving [data-quote-handle] { pointer-events: none; }

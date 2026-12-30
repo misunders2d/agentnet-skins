@@ -117,6 +117,7 @@ export const markup = `
           </button>
           <button type="button" id="media-picker" class="icon-btn" aria-label="Stickers" title="Stickers" aria-haspopup="dialog">☺</button>
           <button type="button" id="mention-button" class="icon-btn" aria-label="Mention an added assistant" title="Mention an added assistant">@</button>
+          <button type="button" id="stashes" class="text-btn" aria-haspopup="dialog" title="Stash message (Ctrl+S) or restore a copy">Stashes</button>
           <input type="file" id="file-input" multiple hidden>
           <fieldset id="kind" class="kind" hidden>
             <legend class="sr-only">Send as</legend>
@@ -129,6 +130,7 @@ export const markup = `
           </button>
         </div>
       </div>
+      <p class="hint" role="status" id="stash-status"></p>
       <div class="compose-foot">
         <span id="compose-hint" class="hint"></span>
       </div>

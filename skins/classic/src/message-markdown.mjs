@@ -518,7 +518,11 @@ export function selectedQuote(host,body,parseCollective) {
     range.setEnd(composed.endContainer,composed.endOffset);
     break;
   }
-  if (!range) return null;
+  return rangeQuote(host, body, parseCollective, range);
+}
+
+export function rangeQuote(host, body, parseCollective, range) {
+  if (!range || range.collapsed || !host.contains(range.startContainer) || !host.contains(range.endContainer)) return null;
   for (const spoiler of host.querySelectorAll(".message-spoiler")) if (range.intersectsNode(spoiler)) return null;
   const walker = host.ownerDocument.createTreeWalker(host,NodeFilter.SHOW_TEXT);
   let start = Infinity, end = -Infinity;

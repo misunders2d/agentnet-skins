@@ -359,6 +359,17 @@ export function quotedBody(q, body) {
 }
 
 /**
+ * inlineQuote: the readable fallback for a send that cannot carry the signed
+ * display parent (an answer: envelope.CheckQuote admits no quote on it): the
+ * fragment as an ordinary blockquote, no marker, so no header is ever claimed.
+ */
+export function inlineQuote(q, body) {
+  if (!q || !q.text) return body;
+  const head = q.text.split("\n").map((l) => "> " + l).join("\n");
+  return body ? head + "\n\n" + body : head;
+}
+
+/**
  * parseQuote: {to, at, len, text, quoted, rest} for a body that starts with an
  * explicit v1 quote, else null. quoted is the blockquote without its marker
  * (what to show when the parent no longer has the fragment).
@@ -411,7 +422,7 @@ export function shownWithoutMarker(body) {
 // also identify each real DOM text node, even when two leaves spell the same words.
 const mentionHref = /^agentnet:(person|guest|agent)\/([A-Za-z0-9_-]{1,64})$/;
 
-function projectQuote(tokens,parseCollective,recordRanges) {
+function projectQuote(tokens,parseCollective,recordRanges,forPicker = false) {
   const leaves = [];
   const ranges = recordRanges ? new Map() : null;
   const codeLines = recordRanges ? new Map() : null;
@@ -446,7 +457,14 @@ function projectQuote(tokens,parseCollective,recordRanges) {
       case "checkbox": return;
       case "link":
         if ((parseCollective(t.href) || mentionHref.test(t.href)) && t.text.startsWith("@")) leaf(t.text,"mention",marks);
-        else inline(t.tokens || [],marks);
+        else {
+          const first = leaves.length;
+          inline(t.tokens || [],marks);
+          // A shortened label has no selectable DOM span on desktop. Keep
+          // its canonical length for later offsets, but block the whole link.
+          if (forPicker && safeHref(t.href) && !hasSpoilerPlaceholder(t.text) && shortLinkLabel(t.text,t.href) !== t.text)
+            for (let i = first; i < leaves.length; i++) Object.assign(leaves[i], { kind: "spoiler", shortened: true });
+        }
         return;
       case "image": leaf(spoilerFallback(t.text || t.href),"text",marks); return;
       default: leaf(spoilerFallback(t.raw),"text",marks);
@@ -487,9 +505,9 @@ function projectQuote(tokens,parseCollective,recordRanges) {
   return {leaves,ranges,codeLines};
 }
 
-export function quoteLeaves(body,parseCollective=()=>false) {
+export function quoteLeaves(body,parseCollective=()=>false,forPicker=false) {
   const text = parseQuote(body)?.rest ?? body;
-  return projectQuote(markdownTokens(text,"reveal"),parseCollective,false).leaves;
+  return projectQuote(markdownTokens(text,"reveal"),parseCollective,false,forPicker).leaves;
 }
 
 export function selectedQuote(host,body,parseCollective) {
@@ -511,7 +529,11 @@ export function selectedQuote(host,body,parseCollective) {
     range.setEnd(composed.endContainer,composed.endOffset);
     break;
   }
-  if (!range) return null;
+  return rangeQuote(host, body, parseCollective, range);
+}
+
+export function rangeQuote(host, body, parseCollective, range) {
+  if (!range || range.collapsed || !host.contains(range.startContainer) || !host.contains(range.endContainer)) return null;
   for (const spoiler of host.querySelectorAll(".message-spoiler")) if (range.intersectsNode(spoiler)) return null;
   const walker = host.ownerDocument.createTreeWalker(host,NodeFilter.SHOW_TEXT);
   let start = Infinity, end = -Infinity;

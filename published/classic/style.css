@@ -339,6 +339,10 @@
 
 }
 
+.setup-new-folder input { display: block; width: 100%; min-height: 44px; padding: 8px; background: var(--canvas); color: var(--text); font: inherit; border: 1px solid var(--input-line); border-radius: 8px; }
+.setup-install { display: flex; align-items: center; min-height: 44px; padding-inline: 8px; color: var(--accent-text); overflow-wrap: anywhere; }
+.setup-links .hint:empty, .setup-new-folder .setup-error:empty { display: none; }
+
 .drive-space {
   padding: 1rem;
   border: 1px solid var(--border,#ccd0d5);
@@ -1472,12 +1476,23 @@ input[type=file]::file-selector-button {
 time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-when, .mc-who { font-variant-numeric: tabular-nums; }
 .bubble { max-width: min(100%, calc(68ch + 28px)); }
 
-/* With a mouse, a message's routine actions (Reply, Make a topic, Remind me…, Details,
-   the menu and +) appear on hover or keyboard focus, so they no longer outweigh the
-   prose; delivery state, reactions and anything needing you stay visible. Touch is unchanged. */
+/* Mouse reveals only the corner. Tab still reaches each original control. */
+.message-tools { display: none; }
+.menu-items.menu-centered { position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%); max-height: calc(100dvh - 32px); max-width: calc(100vw - 32px); overflow: auto; z-index: 60; }
 @media (hover: hover) and (pointer: fine) {
   .msg .foot .routine, .msg .foot > details.tech:not([open]), .msg .foot > .msg-menu:not([open]), .msg .react-pick:not([open]) { opacity: 0; }
-  .msg:hover :is(.foot .routine, .foot > details.tech, .foot > .msg-menu, .react-pick), .msg:focus-within :is(.foot .routine, .foot > details.tech, .foot > .msg-menu, .react-pick) { opacity: 1; }
+  .msg .foot :focus-visible, .msg :is(.foot > details, .react-pick):has(:focus-visible) { opacity: 1; }
+  .bubble:has(.message-tools) { position: relative; }
+  .msg:is(:hover, :focus-within) .bubble:not(:has(.edit-box)) > .message-tools { display: block; }
+  .message-tools { position: absolute; inset: auto 0 0; height: 0; z-index: 3; pointer-events: none; }
+  .message-tools button { display: grid; place-items: center; width: 32px; height: 32px; border: none; border-radius: 50%; font-size: 18px; padding: 0; background: var(--surface); color: var(--text); cursor: pointer; }
+  .message-tools button:is(:hover, [aria-pressed=true]) { background: var(--sunken); }
+  .message-tools .tool-corner, .tool-bar { position: absolute; bottom: -4px; right: -20px; pointer-events: auto; box-shadow: var(--shadow); outline: 1px solid var(--line); }
+  .msg.out .tool-corner { left: -20px; right: auto; }
+  .tool-bar { display: none; background: var(--surface); border-radius: 24px; width: max-content; right: auto; left: max(0px, 100% - 172px); }
+  .msg.out .tool-bar { left: auto; right: max(0px, 100% - 172px); }
+  .message-tools:has(.tool-corner:hover, .tool-bar:hover, :focus-visible) .tool-bar { display: flex; }
+  .message-tools:has(.tool-bar):has(.tool-corner:hover, .tool-bar:hover, :focus-visible) .tool-corner { opacity: 0; }
 }
 
 /* Phones: no "⋯" beside each message; a hold or the context menu opens it.
@@ -1493,7 +1508,7 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
 /* A separator before a hover-revealed action hides and shows with it. */
 @media (hover: hover) and (pointer: fine) {
   .msg .foot > .sep:has(+ :is(.routine, details.tech:not([open]), .msg-menu:not([open]))) { opacity: 0; }
-  .msg:is(:hover, :focus-within) .foot > .sep { opacity: .6; }
+  .msg:has(:focus-visible) .foot > .sep { opacity: .6; }
 }
 /* Attachment chips: 14px name and size on tight lines keep chips compact. */
 .attach-chip :is(.file-name, .file-size) { line-height: 1.2; }
@@ -1618,3 +1633,41 @@ time, .conv-time, .count, .badge, .thread-count, .an-outbox-due, .an-schedule-wh
 .file-animation { min-width: 1px; min-height: 1px; }
 .inline-file-motion { display: grid; place-items: center; max-width: 100%; min-width: 96px; min-height: 96px; margin-block-end: 6px; }
 .inline-file-motion img, .inline-file-motion canvas { max-width: min(360px, 100%); max-height: min(320px, 55dvh); object-fit: contain; }
+
+/* Keep the title and actions visible while the message scrolls. */
+#dialog:has(.delete-preview, .quote-words) { max-height: calc(100dvh - 32px); padding: 16px; overflow: hidden; }
+#dialog-form:has(.delete-preview, .quote-words) { display: flex; flex-direction: column; max-height: calc(100dvh - 64px); }
+#dialog-form:has(.delete-preview, .quote-words) > :not(#dialog-body) { flex: none; }
+#dialog-body:has(.delete-preview, .quote-words) { min-height: 0; overflow: auto; }
+#dialog-body:has(.quote-words) { display: flex; flex-direction: column; }
+.quote-words { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; overscroll-behavior: contain; }
+.quote-chunk { content-visibility: auto; contain-intrinsic-block-size: auto 660px; }
+.quote-words + .hint { max-height: 4.5em; overflow: auto; overflow-wrap: anywhere; flex: none; }
+.quote-words button { min-height: 44px; min-width: 44px; max-width: 100%; padding: 3px; border: 0; border-radius: 6px; color: inherit; background: var(--sunken); font: inherit; }
+.quote-words mark { background: var(--accent); color: var(--accent-ink); }
+.quote-adjust { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.quote-adjust .btn { min-height: 44px; padding: 4px; }
+.connection-settings { display: grid; gap: 10px; }
+.connection-settings label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.connection-settings p:empty { display: none; }
+.edit-actions { flex-wrap: wrap; }
+.edit-mentions { max-height: min(32dvh, 220px); overflow-y: auto; background: var(--surface); color: var(--text); }
+.edit-mentions .btn { display: block; min-height: 44px; width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.edit-mentions [aria-pressed=true] { background: var(--accent-soft); color: var(--accent-text); }
+
+#stashes, .stash-panel button { min-height: 44px; }
+#stash-status:empty { display: none; }
+.stash-panel[open] { display: flex; flex-direction: column; max-height: calc(100dvh - 28px); padding: 16px; }
+.stash-list { overflow: auto; min-height: 0; }
+.stash-list li { border-top: 1px solid var(--line); padding-block: 10px; overflow-wrap: anywhere; }
+.stash-list .btn { margin-inline-end: 8px; }
+.stash-panel .error:empty { display: none; }
+
+.quote-armed { -webkit-touch-callout: none; user-select: none; }
+.inline-quote { position: fixed; inset: 0; z-index: 70; pointer-events: none; user-select: none; }
+.quote-toolbar { position: fixed; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: 95vw; padding: 4px 8px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); border: 1px solid var(--line); border-radius: 16px; pointer-events: auto; }
+.quote-toolbar button { min-height: 44px; }
+.quote-highlight { position: fixed; background: var(--accent); opacity: .28; }
+.inline-quote [data-quote-handle] { position: fixed; width: 44px; height: 44px; display: grid; place-items: center; touch-action: none; pointer-events: auto; }
+.inline-quote [data-quote-handle]::before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); }
+.inline-quote.moving [data-quote-handle] { pointer-events: none; }

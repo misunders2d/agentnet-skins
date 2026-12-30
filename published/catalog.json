@@ -5,20 +5,20 @@
       "id": "classic",
       "name": "Classic",
       "description": "AgentNet's original interface: your chats in a list on the left and the open conversation on the right, with topics, people, agents, activity and every setting one click away. Plain, familiar and quick on a desktop or a phone, in light and dark.",
-      "version": "1.15.11",
+      "version": "1.15.12",
       "api": 1,
-      "agentnet": "v0.11.47",
-      "digest": "338d33ae3522e7102442ad5d3136492789facdacbab368da86253d2f4b15a0bd",
+      "agentnet": "v0.11.48",
+      "digest": "b18d409bd622061a709a981339d2f245693393ca9aed56f7a74558465ab66099",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "a5b79708c48002c695b37129c62180e9fbbf09819b0a0244ea817b3fa373a79c",
-          "size": 886
+          "sha256": "6e653dcde0638a14e60b004f3ec3ea888d0c4deb03ce8b248221c89dda3a0549",
+          "size": 880
         },
         {
           "path": "entry.mjs",
-          "sha256": "c98d4623ca74baef99dba2a80393d7b661d50b4cf4e59f556e15cdd1508881b0",
-          "size": 546943
+          "sha256": "43884722e8e17a7017a8be9e929a25cddd1294fa1230a7ceef50262407bf95d4",
+          "size": 606810
         },
         {
           "path": "composer-followup.mjs",
@@ -27,18 +27,18 @@
         },
         {
           "path": "manifest.mjs",
-          "sha256": "8efeb1174951e992f0a909afb0a2d45b0985ca8242c54eb24c46b9f1f5062ee4",
-          "size": 902
+          "sha256": "082a600a2edc2afde9f6310cbe51a65ed2d5070538b33b31d288331df1563af1",
+          "size": 896
         },
         {
           "path": "style.css",
-          "sha256": "9184299b000d02157cad009f69665ac7646ac0ec47dd044bf3785c2517e2a986",
-          "size": 88984
+          "sha256": "5bfa62c7248931bc910478964e35190a7385400995206c61bf77219d0bbd82f3",
+          "size": 93841
         },
         {
           "path": "template.mjs",
-          "sha256": "d169275b5fff279a685058ac02e3d32720b0f4cf70485ea70379bd95a6e81ba8",
-          "size": 14132
+          "sha256": "988102310d54b82c7c7ccb566be4026eaa90f5fdd6b649c518b2737f52e5141d",
+          "size": 14342
         },
         {
           "path": "typing.mjs",
@@ -57,8 +57,8 @@
         },
         {
           "path": "assistant-setup.mjs",
-          "sha256": "2d46fcbdceeef74f94611be71db6cdb2c5d64281c453aac3ceefb1c3d99671c4",
-          "size": 21662
+          "sha256": "06e27a97bbf4184cdf305f13a30d53a58566a225ca76cb910ea4456939aa63fa",
+          "size": 25159
         },
         {
           "path": "qr.mjs",
@@ -72,13 +72,13 @@
         },
         {
           "path": "topics.mjs",
-          "sha256": "3852be104a046196840cbe2a20671c02d12b71d98aceb514047ae762114bad2c",
-          "size": 35431
+          "sha256": "ace753961f7b62ff9d51d925388669f72045f02ea80ab5f9503573d345ee563d",
+          "size": 38490
         },
         {
-          "path": "person-topics.mjs",
-          "sha256": "7a7282fe499313f3d8a7c6f810a45249535724a0691228318b578b6fccd95d8c",
-          "size": 3162
+          "path": "stashes.mjs",
+          "sha256": "1e5d8662d7a2068fd8a4ef487491b170658b1746be3197613571d85972f524c8",
+          "size": 3859
         },
         {
           "path": "collective-mentions.mjs",
@@ -87,8 +87,8 @@
         },
         {
           "path": "optimistic.mjs",
-          "sha256": "01010853ac60e55f2913a5b5cf4292904ee0c658d710646a1ed75a683b4b7a38",
-          "size": 4623
+          "sha256": "9f259804b59b20cf99e94253b825a9b70607037d2fc8576f7578deb95af02c96",
+          "size": 4777
         },
         {
           "path": "pictures.mjs",
@@ -107,8 +107,8 @@
         },
         {
           "path": "message-markdown.mjs",
-          "sha256": "aab2f90c2184a1d88b359332bb7712229cea5e3fc350b74f36e3ed4f61eb6200",
-          "size": 25272
+          "sha256": "3d2468ad9e5a0a1526ac25e15c807517326d663f94652d446b35a995528b21c3",
+          "size": 26428
         },
         {
           "path": "reaction-preferences.mjs",
@@ -162,8 +162,8 @@
         },
         {
           "path": "schedule.mjs",
-          "sha256": "6fa0e9311930b8018276bdbe6c2f1be93153fdc77fffd8a298635fbc3a8ef4b4",
-          "size": 39805
+          "sha256": "8bed15314b5f2ec11135dd946b57729716e895b7ba1c235549bb0391fb692a3e",
+          "size": 41002
         },
         {
           "path": "schedule-model.mjs",
@@ -207,25 +207,25 @@
       "id": "pulp",
       "name": "Pulp",
       "description": "A 1990s crime film's colours on a messenger you can read all day: fat yellow titles on red, a black title card for every topic, a case with a gold glow when a request needs your OK, and agents in costume. Lists and messages stay plain ink on paper, by day or by night. Everything Comic does.",
-      "version": "1.15.5",
+      "version": "1.15.6",
       "api": 1,
-      "agentnet": "v0.11.47",
-      "digest": "fa8c465a6d778d3b2fe84385029ffc6564ab57f748af18061a6af283173ebb70",
+      "agentnet": "v0.11.48",
+      "digest": "00378b194648211b7437fd98e9c3fd64e3326d1e95ba9bfa3b43f70d548a28f9",
       "files": [
         {
           "path": "skin.json",
-          "sha256": "01959aada68801a4d6cdff55a7eb01b03dd9fa09dbe5f4468995c61cca8d6b55",
+          "sha256": "2f66a4e4423aa922367a67a70a5811e015d76bf138d76ae7c525d32b4f3a8967",
           "size": 1168
         },
         {
           "path": "entry.mjs",
-          "sha256": "eb02960421f0140f9d7a2266128efb4f01d7bf7a87f4e011c98312f028d82c37",
-          "size": 1804272
+          "sha256": "49e9c62f42cc49076261e4d96376eea7f51ba007619d170bcd1badd4bf9b73ac",
+          "size": 1843345
         },
         {
           "path": "style.css",
-          "sha256": "eeab0f7f40e342fec9d3ab0584a787c6405263fdb690306b408b25d651e231ae",
-          "size": 108615
+          "sha256": "eefce57550012ba907ebfe21b916e4b48750fbd975156b9189715fa1cc6a3b2c",
+          "size": 109445
         },
         {
           "path": "document.css",

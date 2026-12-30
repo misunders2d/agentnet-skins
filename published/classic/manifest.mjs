@@ -2,7 +2,7 @@ export default {
   "api": 1,
   "id": "classic",
   "name": "Classic",
-  "agentnet": "v0.11.47",
+  "agentnet": "v0.11.48",
   "entry": "entry.mjs",
   "style": "style.css",
   "files": [
@@ -18,7 +18,7 @@ export default {
     "qr.mjs",
     "icon.png",
     "topics.mjs",
-    "person-topics.mjs",
+    "stashes.mjs",
     "collective-mentions.mjs",
     "optimistic.mjs",
     "pictures.mjs",

@@ -53,6 +53,8 @@ export function pendingSends(host, changed = () => {}) {
       ledger.set(m.id, {key, m, ready: previous?.stored || Promise.resolve(), stored, saved}); notify(); return m.id;
     },
     has: id => ledger.has(id),
+    answerPending: (key, parent, except) => rows(key).some(({m}) =>
+      m.kind === "answer" && m.reply_to === parent && m.id !== except && !m._failed),
     move(id, key) { const x = ledger.get(id); if (x) { x.key = key; notify(); } },
     ready: id => ledger.get(id)?.ready || Promise.resolve(),
     finish(id, result) {

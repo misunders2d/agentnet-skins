@@ -153,6 +153,7 @@ function handleBack() {
       }
       return true;
     }
+    if (inlineQuote) { inlineQuote.cancel(); return true; }
     if (mentionView) { closeMentions(); return true; }
     if (!$('review').hidden) { toggleReview(false); return true; }
     if (root.classList.contains('show-conv')) { void backOneLevel(); return true; }
@@ -1321,11 +1322,13 @@ function outboxChatText(conv) {
 }
 // Only the verified conversation family proves that an earlier id belongs
 // to the listed person. The browser omits kind for ordinary DMs.
-function earlierDM(id, draft, view) {
+function earlierDM(id, draft, view, navigationOnly = false) {
  const listed = state.overview?.dms?.find(d => d.id === view?.id);
  const person = view?.peer?.person;
  const dm = d => d && (d.kind === undefined || d.kind === "dm") && !d.frozen && (!d.role || d.role === "member");
- return dm(view) && dm(listed) && view.id !== id && listedOutboxDM(view) &&
+ // Viewing a listed destination never authorizes moving a still-listed draft.
+ return (navigationOnly || !state.overview?.dms?.some(d => d.id === id)) &&
+   dm(view) && dm(listed) && view.id !== id && listedOutboxDM(view) &&
    (!draft.origin?.person || draft.origin.person === person) &&
    Array.isArray(view.scope) && view.scope.includes("c:" + id) && view.scope.includes("c:" + view.id);
 }
@@ -1393,21 +1396,21 @@ async function resumeOutboxDraft(key,draft,current,expected) {
  if(!current())return;
  if(!alive||host!==currentHost||gen!==state.gen||state.drafts[key]!==draft)throw Error('The original destination changed.');
  if (dm && (view.id !== id || expected)) {
-  const listed = () => earlierDM(id, draft, view) &&
+  const listed = () => earlierDM(id, draft, view, true) &&
     (!expected || expected.id === view.id && expected.person === view.peer.person);
-  const verify = async isCurrent => {
+  const verify = async (isCurrent, navigationOnly = false) => {
    const next = await api("/api/dm?id=" + encodeURIComponent(view.id), undefined, host);
    if (!isCurrent()) return;
    if (!alive || host !== currentHost || gen !== state.gen || state.drafts[key] !== draft ||
-       !listed() || !earlierDM(id, draft, next) || next.id !== view.id || next.peer.person !== view.peer.person)
+       !listed() || !earlierDM(id, draft, next, navigationOnly) || next.id !== view.id || next.peer.person !== view.peer.person)
     throw Error("The destination changed.");
    return next;
   };
   const open = async isCurrent => {
-   const next = await verify(isCurrent);
+   const next = await verify(isCurrent, true);
    if (next) await openDM(next.id, next, true, true);
   };
-  if (!listed()) return { listed, open };
+  if (!listed() || !earlierDM(id,draft,view)) return { listed, open };
   const next = await verify(current);
   if (!next) return;
   const dest = "dm:" + next.id;
@@ -1417,6 +1420,7 @@ async function resumeOutboxDraft(key,draft,current,expected) {
   if (state.sending || !draftFitsDM(draft, next, topic)) return { draftError: "The original topic, reply, agent or file is unavailable. Your draft stays here, unsent." };
   // Open before transferring. Navigation may itself save the source or a
   // newer draft, and the live host can replace the conversation meanwhile.
+  const priorTopic = topicSelections[next.id], priorFresh = topicFresh[next.id];
   topicSelections[next.id] = topic;
   topicFresh[next.id] = !!draft.newTopic;
   // Changing the read visit retires Outbox itself. After this point the
@@ -1424,12 +1428,22 @@ async function resumeOutboxDraft(key,draft,current,expected) {
   scheduleUI?.close();
   const navigation = openDM(next.id, next, true, true);
   const source = state.drafts[key], visit = state.readVisit;
-  try { await navigation; } catch { announce("Could not open the chat. Your draft stays in Drafts."); return; }
+  const rollback = () => {
+   if (!alive || host !== currentHost || gen !== state.gen || state.readVisit !== visit ||
+       topicSelections[next.id] !== topic || topicFresh[next.id] !== !!draft.newTopic ||
+       state.drafts[dest] || mediaDraft.hasContent() || state.files.length) return;
+   if (priorTopic === undefined) delete topicSelections[next.id]; else topicSelections[next.id] = priorTopic;
+   if (priorFresh === undefined) delete topicFresh[next.id]; else topicFresh[next.id] = priorFresh;
+   if (state.dmData === next) { selectReadTopic(); renderDMBody(false); }
+  };
+  try { await navigation; } catch { rollback(); announce("Could not open the chat. Your draft stays in Drafts."); return; }
   if (!alive || host !== currentHost || gen !== state.gen || state.readVisit !== visit || state.dmData !== next ||
       topicSelections[next.id] !== topic || topicFresh[next.id] !== !!draft.newTopic ||
       state.draftKey !== dest || state.drafts[key] !== source || state.drafts[dest] || mediaDraft.value() ||
-      state.files.length || !listed() || !earlierDM(id, draft, next) || !draftFitsDM(draft, next, topic))
+      state.files.length || !listed() || !earlierDM(id, draft, next) || !draftFitsDM(draft, next, topic)) {
+   rollback();
    return announce("The conversation changed. Your draft stays in Drafts.");
+  }
   const moved = { ...draft, origin: {kind:"dm",id:next.id,person:next.peer.person}, topic,
     files: (draft.files || []).map(({staged, ...file}) => file),
     typedFor: draft.typedFor && { key: dest, to: draft.typedFor.to === key ? dest : draft.typedFor.to } };
@@ -1438,9 +1452,9 @@ async function resumeOutboxDraft(key,draft,current,expected) {
    restoreDraft(dest, next);
    syncComposer();
    if (mediaDraft.value() !== draft.text || draft.reply?.id !== state.dmReply?.id ||
-       (draft.agent || null) !== (state.dmAgent || null)) throw Error("Draft context changed.");
+       !samePickedQuote(draft.reply?.fragment,state.dmReply?.fragment) || (draft.agent || null) !== (state.dmAgent || null)) throw Error("Draft context changed.");
   } catch {
-   delete state.drafts[dest]; restoreDraft(dest, next); syncComposer();
+   delete state.drafts[dest]; restoreDraft(dest, next); rollback(); syncComposer();
    return announce("Could not restore the full draft. Your draft stays in Drafts.");
   }
   delete state.drafts[key];
@@ -1579,25 +1593,27 @@ const notifyPermission = () => (typeof Notification === "undefined" ? "unsupport
 function androidConnection(android, panel) {
   if (!android) return () => {};
   const section = el("section", { class: "connection-settings", "aria-label": "Connection" });
-  let ticket = 0, saving = false;
+  // A visibility or native callback may supersede the first read after a
+  // write. Keep the intent until Android confirms it or the user retries.
+  let ticket = 0, saving = false, requested, writeError = "";
   const status = el("div", { role: "status" }), error = el("p", { role: "alert", class: "error" });
   const retry = el("button", { type: "button", class: "btn", hidden: true, onclick: () => refresh() }, "Retry connection settings");
   const toggle = el("input", { type: "checkbox", disabled: true, onchange: async () => {
     if (saving) return;
-    const requested = toggle.checked;
+    requested = toggle.checked;
+    writeError = "";
     saving = toggle.disabled = true;
     ++ticket;
     error.textContent = "";
     fill(status, "Changing background connection…");
     try { await android.setConnection(requested); }
-    catch { /* Read back the saved preference even if the write failed. */ }
-    finally { saving = false; void refresh(requested); }
+    catch (e) { writeError = e?.message || "Could not change the background connection."; }
+    finally { saving = false; void refresh(); }
   } });
-  async function refresh(requested) {
+  async function refresh() {
     if (!alive || saving) return;
     const read = ++ticket;
     retry.hidden = true;
-    error.textContent = "";
     if (toggle.disabled) fill(status, "Reading Android connection settings…");
     try {
       const value = await android.connection?.();
@@ -1606,11 +1622,14 @@ function androidConnection(android, panel) {
       toggle.checked = value.enabled;
       toggle.indeterminate = false;
       toggle.disabled = !android.setConnection;
-      if (requested !== undefined && value.enabled !== requested)
-        error.textContent = requested ? "Background connection stayed off. Check app notification permission and try again." :
-          "Could not turn off the background connection. Try again.";
+      if (requested === value.enabled) { requested = undefined; writeError = ""; }
+      const why = value.app_notifications === false ? "Allow app notifications in Android settings and retry." :
+        value.service === "failed" ? "Android could not start the service. Check App info and try again." :
+        "Check Android app settings and try again.";
+      error.textContent = requested === undefined ? "" : [writeError, requested ?
+        "Background connection stayed off. " + why : "Could not turn off the background connection. Try again."].filter(Boolean).join(" ");
       const service = { starting: "Background service starting.", active: "Background service active.",
-        stopped: "Background service stopped.", failed: "Background service failed. Try again." };
+        stopped: "Background service stopped.", failed: value.enabled ? "Background service failed. Turn the switch off and on to retry." : "Background service failed. Check App info and try again." };
       fill(status,
         el("p", {}, value.enabled ? "Background connection requested." : "Background connection turned off."),
         el("p", {}, Object.hasOwn(service, value.service) ? service[value.service] : "Background service status unknown."),
@@ -1629,7 +1648,7 @@ function androidConnection(android, panel) {
       toggle.disabled = toggle.indeterminate = true;
       retry.hidden = false;
       fill(status);
-      error.textContent = "Could not read Android connection settings. Check Android App info.";
+      error.textContent = [writeError, "Could not read Android connection settings. Check Android App info."].filter(Boolean).join(" ");
     }
   }
   function shortcut(label, method, steps) {
@@ -3570,9 +3589,9 @@ function dmMsg(m, t, prev, compact = false) {
   const sharedWith = t.agents.filter((a) => (a.state === "invited" || a.state === "active") && a.shared.includes(m.id));
   const cont = prev && !prev.event && prev.dir === m.dir && prev.from === m.from && prev.origin === m.origin && prev.agent_id === m.agent_id && !kindTag[m.kind] && !kindTag[prev.kind] &&
     !to && !prev.to && new Date(m.at) - new Date(prev.at) < 10 * 60e3;
-  const held = m.state === "conv_held";
   const dismissed = dismissedApproval(m);
-  const acts = m.actions || []; // a request to your agent: yours to decide on
+  const held = !dismissed && m.state === "conv_held";
+  const acts = dismissed ? [] : m.actions || []; // Ignore obsolete approval actions on a terminal job.
   const agentDetail = m.job_detail || (state.overview.needs_you || []).find(c => c.conv === t.id && c.id === m.id && c.reason === "agent_needs_human")?.why || "";
   const meta = !cont && el("div", { class: "meta" }, el("span", { class: "who", ...(m.agent_id ? { title: namedProvenance(m) } : {}) }, author),
     agent && el("span", { class: "tag" }, "Agent"),
@@ -3591,14 +3610,14 @@ function dmMsg(m, t, prev, compact = false) {
         !m.deleted && fileChips(humanGroup(t) && (m.synced_from || m.via) ? {...m,dir:"in"} : m, m.attachments)),
       reactionsRow(m, t.id),
       held && el("div", { class: "decide" }, el("p", { class: "decide-why" }, m.state_text)),
-      agentDetail && ((m.actions || []).includes("resolve") || m.exec?.state === "needs_human") && agentNeedsYouTurn(m,t,agentDetail),
+      agentDetail && (acts.includes("resolve") || m.exec?.state === "needs_human") && agentNeedsYouTurn(m,t,agentDetail),
       acts.length > 0 && el("div", { class: "decide" }, el("p", { class: "decide-why" }, m.state_text),
         proposalCard(m.proposal),
         m.job_detail && !acts.includes("resolve") && m.exec?.state !== "needs_human" && (acts.includes("cancel") && nativeActivity(m.job_detail) || el("p", {class:"hint"}, m.job_detail)),
         el("div", { class: "acts" }, acts.map((a, i) => actionButton(a, m, t, i === 0)))),
-      !dismissed && m.exec?.state === "not_run" && m.job_detail && el("p", {class:"hint"}, m.job_detail),
+      !dismissed && m.exec?.state === "not_run" && m.job_detail && m.job_detail !== dismissalReason && el("p", {class:"hint"}, m.job_detail),
       sharedWith.length > 0 && el("p", { class: "shared-note" }, "Shared with " + sharedWith.map((a) => agentName(a).replace(/^Your/, "your")).join(" and ")),
-      el("div", { class: "foot" }, execLine(m, t), !dismissed && !held && !acts.length && m.exec?.state !== "not_run" && (m.delivery||m.state_text) && el("span", {}, m.dir==="out"&&m.delivery?(deliveryText(m)):namedState(m.state_text,t.peer)),
+      el("div", { class: "foot" }, execLine(m, t, dismissed), !dismissed && !held && !acts.length && m.exec?.state !== "not_run" && (m.delivery||m.state_text) && el("span", {}, m.dir==="out"&&m.delivery?(deliveryText(m)):namedState(m.state_text,t.peer)),
         !t.frozen && !dmVisitor(t) && !m.excerpt_pid && !m.deleted && el("button", { type: "button", class: "text-btn routine", onclick: () => { replyTo(m); $("body").focus(); } }, "Reply"),
         reminderLine(m),
         storageSendActions(m, t.id),
@@ -4262,7 +4281,7 @@ function pickMention(i) {
   keepDraft(); closeMentions(); renderAgentTarget(); $("body").focus();
 }
 function mentionKey(e) {
-  if (mentionShortcut(e) &&
+  if (mentionShortcut(e) && !activeEdit() &&
       state.dm && state.dmData && !state.sending && !$("body").disabled && !$("mention-button").hidden) {
     e.preventDefault(); openMentionPicker(); return;
   }
@@ -4609,6 +4628,10 @@ async function sendDM(retry) {
     if (state.messageOpening?.conv === t.id) state.messageOpening = null;
     trackMentions();
     const text=mediaDraft.value(), mentions=(state.mentions || []).slice(), agents=selectedAgentPIDs(text,mentions);
+    if (state.dmReply?.fragment && !text.trim() && !state.files.length) {
+      $("compose-error").textContent = "Write a reply or attach a file before sending.";
+      return;
+    }
     if (agents.length > 1) {
       try{agents.forEach(selectedComposerFollowup);}catch(e){$("compose-error").textContent=e.message;return;}
       if (askGone()) { kindHint(); return; }
@@ -5377,7 +5400,7 @@ function quotePoint(body, x, y, word) {
 function armInlineQuote(source, y) {
   const { body, read, submit } = source;
   const stop = new AbortController(), capture = { signal:stop.signal, capture:true };
-  let selected, drag, timer;
+  let selected, drag, timer, press;
   const stopHold = () => { clearTimeout(timer); timers.delete(timer); timer = null; };
   const marks = el("div", {}), hint = el("span", {role:"status"});
   const cancel = () => {
@@ -5402,8 +5425,8 @@ function armInlineQuote(source, y) {
   }
   function paint() {
     if (!body.isConnected) { cancel(); return; }
-    const boxes = selected && selected.toString().length <= quoteMax ?
-      Array.from(selected.getClientRects()).filter(r => r.width && r.height) : [];
+    // Even a refused range needs both endpoints so it can be shortened.
+    const boxes = selected ? [...selected.getClientRects()].filter(r => r.width && r.height) : [];
     fill(marks, boxes.map(r => {
       const mark = el("span",{class:"quote-highlight"});
       place(mark,r.left,r.top);
@@ -5421,13 +5444,16 @@ function armInlineQuote(source, y) {
     if (drag) return;
     quote.hidden = !selected;
     quote.disabled = !selected || !first || !read(selected);
-    hint.textContent = !selected ? "Hold and drag to select text" : quote.disabled ? "Choose up to 1,024 visible characters." : "";
-    const above = (first?.top ?? y) - toolbar.offsetHeight - 36;
-    toolbar.style.top = (above > 4 ? above : Math.min(innerHeight-toolbar.offsetHeight-4,(last?.bottom ?? y)+36)) + "px";
+    hint.textContent = !selected ? "Hold and drag to select text" :
+      quote.disabled ? quoteProblem(selected.toString().trim().length) : "";
+    const height = toolbar.offsetHeight, above = (first?.top ?? y) - height - 36, below = (last?.bottom ?? y) + 36;
+    // When a tall selection fills the screen, leave both handles reachable.
+    toolbar.style.top = (above > 4 ? above : below + height < innerHeight - 4 ? below : (innerHeight-height)/2) + "px";
   }
   function hold(e) {
     const anchor = quotePoint(body,e.clientX,e.clientY,true);
     if (!anchor) return false;
+    press = {x:e.clientX,y:e.clientY};
     timer = setTimeout(() => {
       timer = null;
       drag = {anchor,dx:0,dy:0};
@@ -5447,7 +5473,11 @@ function armInlineQuote(source, y) {
   });
   function move(e) {
     if (e.touches.length !== 1) { cancel(); return; }
-    if (!drag) { stopHold(); return; }
+    if (!drag) {
+      const touch = e.touches[0];
+      if (timer && Math.hypot(touch.clientX-press.x,touch.clientY-press.y) > 8) stopHold();
+      return;
+    }
     if (e.cancelable) e.preventDefault();
     if (!drag.handle) extend(e.touches[0]);
   }
@@ -5463,19 +5493,34 @@ function armInlineQuote(source, y) {
   }
   // WebView may suppress touchmove for a one-character adjustment.
   panel.addEventListener("pointermove", e => { if (drag?.handle && e.isPrimary) extend(e); },capture);
-  const finish = () => { stopHold(); drag = null; paint(); };
+  const finish = e => {
+    stopHold();
+    // WebView may coalesce the last movement into the lift.
+    if (drag && e.changedTouches.length) extend(e.changedTouches[0]);
+    drag = null;
+    paint();
+  };
   for (const node of [body,panel]) {
     node.addEventListener("touchmove",move,{...capture,passive:false});
     node.addEventListener("touchend",finish,capture);
     node.addEventListener("touchcancel",cancel,capture);
   }
-  root.addEventListener("keydown",e=>{ if(e.key==="Escape") cancel(); },capture);
+  root.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    cancel();
+  }, capture);
   $("timeline").addEventListener("scroll",cancel,capture);
   root.ownerDocument.defaultView.addEventListener("resize",cancel,capture);
   root.append(panel);
   body.classList.add("quote-armed");
   paint();
   return {body,panel,hold,cancel};
+}
+function quoteProblem(length) {
+  if (!length) return "Select visible text.";
+  return length > quoteMax ? "Choose up to 1,024 characters." : "Avoid hidden text and shortened links.";
 }
 let inlineQuote;
 cleanups.push(() => inlineQuote?.cancel());
@@ -5578,7 +5623,7 @@ function selectQuote(m, currentRow, submitQuote) {
     const selection = picked && source.slice(picked.at, picked.at + picked.len);
     hint.textContent = !tokens.length ? "No selectable words in this message." :
       !end ? "Tap the first word, then the last." :
-      !picked ? "Choose up to " + quoteMax + " characters without hidden text or shortened links." :
+      !picked ? quoteProblem(end - start) :
       "Selected “" + selection + "”. " + (anchor ? "Tap the last word or quote this word." : "Adjust the ends or tap to start again.");
     $("dialog-ok").disabled = !picked;
   }
@@ -5597,7 +5642,7 @@ function messageTools(m, conv, bubble, details, canReply) {
   const react = canDo(m, "react");
   const more = () => {
     details.open = true;
-    details.querySelector(".menu-items button")?.focus({ preventScroll: true });
+    details.querySelector(".menu-items button:not([hidden]):enabled")?.focus({ preventScroll: true });
   };
   const reply = () => { if (conv) replyTo(m); else decide("reply",m); $("body").focus(); };
   const send = (emoji, button) => {
@@ -5621,7 +5666,7 @@ function messageTools(m, conv, bubble, details, canReply) {
     if (tech) { tech.open = true; tech.querySelector("summary").focus(); }
   }));
   const corner = el("button", { type: "button", class: "tool-corner", "aria-label": "Message controls",
-    onclick: react ? all : more }, react ? "☺" : "…");
+    onpointerdown: react ? undefined : () => details.captureQuote?.(), onclick: react ? all : more }, react ? "☺" : "…");
   const bar = react && el("div", { class: "tool-bar", role: "group", "aria-label": "Quick actions" },
     ["👍", "❤️", "😂"].map(emoji => el("button", { type: "button", "aria-label": "React " + emoji,
       "aria-pressed": String((m.reactions || []).some(r => r.emoji === emoji && r.mine)),
@@ -5721,7 +5766,7 @@ function messageMenu(m, conv, bubble, body = bubble) {
       if (details.open && !fragment) capture();
       if (!details.open) { fragment = null; quoteReply.hidden = true; if (details.ordinaryReply) details.ordinaryReply.hidden = false; }
     });
-    bubble.addEventListener("contextmenu",capture);
+    bubble.addEventListener("contextmenu",e => { if (!e.shiftKey) capture(); });
     bubble.addEventListener("touchstart",capture,{passive:true});
   }
   if (desktop) messageTools(m, conv, bubble, details, canQuote());
@@ -5927,7 +5972,10 @@ function editInPlace(m, conv, bubble, rebased = null) {
     const before = ta.value.slice(0, ta.selectionStart), match = before.match(/(?:^|\s)@([^@\s]*)$/);
     if (!force && !match) return;
     const start = match ? before.lastIndexOf("@") : ta.selectionStart, end = ta.selectionEnd, original = ta.value;
-    const targets = t => mentionTargets(t).filter(p => p.original.a?.topic == null || p.original.a.topic === (m.topic || ""));
+    const targets = t => mentionTargets(t).filter(p => {
+      const participant = p.kind === "guest" ? t.guests?.find(g => g.pid === p.id) : p.original.a;
+      return !participant?.audience_pending && (participant?.topic == null || participant.topic === (m.topic || ""));
+    });
     const choices = targets(view).filter(p => force || p.name.toLowerCase().includes(match[1].toLowerCase()));
     if (choices.some(p => p.kind === "agent")) linkNote.hidden = false;
     active = 0;
@@ -5955,7 +6003,10 @@ function editInPlace(m, conv, bubble, rebased = null) {
     root.querySelector(".edit-box[data-current-edit]")?.removeAttribute("data-current-edit");
     box.dataset.currentEdit = "";
   });
-  if (conv) box.openMentionPicker = () => { ta.focus(); showPicker(true); };
+  if (conv) box.openMentionPicker = () => {
+    if (!current() || saving || stale || !box.isConnected || state.dmData?.id !== conv || state.dmData.frozen) return;
+    ta.focus(); showPicker(true);
+  };
   const mention = conv && el("button", { type: "button", class: "btn", "aria-label": "Mention someone in edit",
     "aria-keyshortcuts": "Control+2 Meta+2", onclick: box.openMentionPicker }, "@");
   ta.addEventListener("keydown", e => {
@@ -6300,17 +6351,24 @@ function nativeActivity(detail) {
 }
 // A refused "Mark as handled" decision for this exact request shows with its
 // state (Comic RequestResolution): the host did not apply it.
-function execLine(m, t) {
-  const line = execState(m, t), refused = m.continuation?.handled?.refused;
+function execLine(m, t, dismissed = false) {
+  const line = execState(m, t, dismissed), refused = m.continuation?.handled?.refused;
   return refused ? el("span", {}, line, el("span", { class: "exec-refused", role: "status" }, (line ? " · " : "") + "Not applied: " + refused)) : line;
 }
+const dismissalReason = "not run: the agent left the chat";
+// Only DM requests can carry this terminal fact. A replica has no local job.
 function dismissedApproval(m) {
-  const fact = m.exec?.state ? m.exec : m.dir === "in" && m;
-  return fact?.state === "not_run" && !fact.attempt && !fact.attempts &&
-    fact.detail === "not run: the agent left the chat";
+  if (!m.pid || m.excerpt_pid || !["task","question"].includes(m.kind) ||
+      m.attempt || m.attempts || m.exec?.attempt || m.exec?.attempts) return false;
+  if (m.exec?.state === "not_run" && m.exec.detail === dismissalReason) return true;
+  if (m.replica) return false;
+  if (m.dir === "in") return m.state === "not_run" && (!m.exec || m.exec.state === "awaiting") &&
+    (m.job_detail || m.detail) === dismissalReason;
+  return m.dir === "out" && m.exec?.state === "not_run" && !m.exec.detail &&
+    !!m.exec.host && m.exec.host === state.overview?.me?.address && m.job_detail === dismissalReason;
 }
-function execState(m, t) {
-  const e = m.exec, dismissed = dismissedApproval(m);
+function execState(m, t, dismissed) {
+  const e = m.exec;
   if (!e?.state && !dismissed) return null;
   // The terminal answer or result in this thread supersedes the host's last
   // word on the request: once it is answered, nothing is "running" for it.
@@ -7365,18 +7423,24 @@ function stashTargets(draft) {
   const unavailable = () => { throw Error("The original reply, topic or recipient is unavailable. Nothing was changed."); };
   if (t.frozen || t.read_only || t.readOnly || t.audience_pending || groupContextWaiting() || (dmHumanGuest(t) && !guestAuthor(t))) unavailable();
   const device = p => {
-    if (!p?.address || !p.fingerprint || !["pinned", "self"].includes(p.state)) unavailable();
+    if (!p?.address || !["pinned", "self"].includes(p.state)) unavailable();
+    const pin = (person, address) => {
+      const matches = (person.devices || []).filter(d => d.address === address);
+      const direct = person.address === address ? person.fingerprint : undefined;
+      if (matches.length > 1 || (matches.length && direct && matches[0].fingerprint !== direct)) unavailable();
+      return direct || matches[0]?.fingerprint;
+    };
+    const fingerprint = pin(p,p.address);
+    if (!fingerprint) unavailable();
     const known = p.person && (state.overview.person?.person === p.person ? state.overview.person :
       state.overview.people?.find(x => x.person === p.person));
     if (known) {
-      const fp = known.devices?.find(d => d.address === p.address)?.fingerprint ||
-        (known.address === p.address && known.fingerprint);
-      if (!["pinned", "self"].includes(known.state) || fp !== p.fingerprint) unavailable();
+      if (!["pinned", "self"].includes(known.state) || pin(known,p.address) !== fingerprint) unavailable();
     }
-    return [p.person, p.address, p.fingerprint];
+    return [p.person, p.address, fingerprint];
   };
   const parentId = draft.reply?.id || draft.answering?.id;
-  let parent;
+  let parent, binding;
   if (parentId) {
     // Exact stored IDs take precedence. Only our outgoing copies can
     // change their physical ID while retaining the original logical ID.
@@ -7394,8 +7458,13 @@ function stashTargets(draft) {
   if (state.dm) {
     if (draft.topic !== (topicSelections[t.id] || "") || !draftFitsDM(draft, t, draft.topic)) unavailable();
   } else {
-    const binding = directBinding(t), trust = directAgentKey(t);
-    if (!t.key?.pinned || t.key.pending || !trust?.pinned || trust.pending || binding.key !== trust.pinned ||
+    // Even a plain device topic can name the original host separately
+    // from the peer. Preserve both pins without changing send routing.
+    binding = directBinding(t);
+    if (t.topic?.agent_host) binding.host = t.topic.agent_host;
+    const trust = binding.host === t.peer ? t.key : t.agent_host_key;
+    if (!t.peer || !t.key?.pinned || t.key.pending || !trust?.pinned || trust.pending || binding.key !== trust.pinned ||
+        (binding.host === state.overview.me.address && trust.pinned !== state.overview.me.fingerprint) ||
         draft.agent_id !== binding.id || draft.reply || draft.answering &&
         !answerMatches(t,draft.answering)) unavailable();
   }
@@ -7411,7 +7480,7 @@ function stashTargets(draft) {
       receiver.fingerprint !== choice?.fingerprint)) unavailable();
   const people = humanGroup(t) || dmVisitor(t) || dmHumanGuest(t) ? t.members : [t.peer];
   const guests = (t.guests || []).filter(g => g.state === "active" && (g.topic == null || !draft.newTopic && g.topic === draft.topic));
-  if (state.dm && (!people?.length || people.some(p => !p?.person) || guests.some(g => !g.pid || !g.host?.person))) unavailable();
+  if (state.dm && (!people?.length || people.some(p => !p?.person) || guests.some(g => !g.pid || !g.host?.person || g.audience_pending || g.host_here && !g.can_send))) unavailable();
   for (const {ref} of draft.mentions) {
     for (const r of ref.kind === "collective" ? parseCollective("agentnet:collective/"+ref.id) : [ref]) {
       if (r.kind === "person" && !people.some(p => p.person === r.id && ["self","pinned"].includes(p.state))) unavailable();
@@ -7419,8 +7488,8 @@ function stashTargets(draft) {
     }
   }
   const audience = state.dm ? [t.kind || "dm", t.role || "member",
-    people.map(p => humanGroup(t) ? p.person : device(p)).sort(), guests.map(g => [g.pid,g.host.person]).sort()] :
-    [t.peer, t.key.pinned, directBinding(t)];
+    people.map(p => humanGroup(t) ? p.person : device(p)).sort(), guests.map(g => [g.pid,device(g.host),g.host.state]).sort()] :
+    [t.peer, t.key.pinned, binding];
   return JSON.stringify([parent, agents, audience]);
 }
 function sameComposer(before) {
@@ -7477,6 +7546,7 @@ async function restoreStash(panel, id) {
     restoreDraft(key, t);
     syncComposer();
     if (mediaDraft.value() !== draft.text || state.dmReply?.id !== draft.reply?.id ||
+        !samePickedQuote(state.dmReply?.fragment,draft.reply?.fragment) ||
         state.answering?.id !== draft.answering?.id || !samePickedQuote(state.answering?.fragment,draft.answering?.fragment) ||
         (state.dmAgent || null) !== (draft.agent || null) ||
         state.mentions.length !== draft.mentions.length) throw Error("Draft context changed.");
@@ -7548,7 +7618,7 @@ function openStashes() {
         draft.agent && el("p", {class:"hint"}, "Addressed to an agent"), actions);
     }));
   }
-  node.append(el("h2", {}, "Stashes"), el("p", { class: "hint" }, "Only on this device, for this chat or topic. Ctrl+S stashes a message."),
+  node.append(el("h2", {}, "Stashes"), el("p", { class: "hint" }, "Only on this device, for this chat or topic. Ctrl+S or ⌘S stashes a message."),
     status, error, save, retry, list, control("Close", () => node.close()));
   node.addEventListener("close", () => { if (stashPanel === panel) stashPanel = null; node.remove(); }, {once:true});
   retry.hidden = save.hidden = true;
@@ -7672,6 +7742,10 @@ async function send(ev, retry) {
   // refresh while it is on its way changes none of it.
   let key = retry?.key || state.draftKey, text = retry ? retry.text : mediaDraft.value(), answering = retry ? retry.answering : state.answering, files = retry ? retry.files : answering ? [] : state.files.slice();
   if (!retry && !answering) { $("compose-error").textContent = deviceReadOnly; return; }
+  if (answering?.fragment && !text.trim()) {
+    $("compose-error").textContent = "Write an answer before sending.";
+    return;
+  }
   if (answering && (state.draftKey !== key || retry && retry.host !== currentHost ||
       !state.data || !answerMatches(state.data,answering))) {
     $("compose-error").textContent = "This request changed or cannot be answered now. Check the original request.";
@@ -8536,16 +8610,16 @@ function start() {
     const on = { signal: abort.signal };
     const keyOf = (target) => {
       const msg = target.closest?.(".msg");
-      if (!msg || target.closest("a[href], button, summary, input, textarea, select, .edit-box, .react-pick")) return null;
+      if (!msg || target.closest("a[href], button, [role=button], .message-spoiler, summary, input, textarea, select, .edit-box, .react-pick")) return null;
       return msg.querySelector(":scope .foot > .msg-menu") ? msg : null;
     };
     const menuAt = msg => root.contains(msg) && msg.getClientRects().length ? msg.querySelector(":scope .foot > .msg-menu") : null;
     const menuOf = (target) => { const id = keyOf(target); return id == null ? null : menuAt(id); };
     const closeOthers = (keep) => { for (const d of root.querySelectorAll(".msg-menu[open]")) if (d !== keep && !d.contains(keep)) d.open = false; };
-    const openMenu = (d) => { closeOthers(d); d.open = true; d.querySelector(".menu-items button")?.focus({ preventScroll: true }); };
+    const openMenu = (d) => { closeOthers(d); d.open = true; d.querySelector(".menu-items button:not([hidden]):enabled")?.focus({ preventScroll: true }); };
     const msgKey = (t) => t.closest?.(".msg");
     const hold = holdGesture({ resolve: menuAt, show: (d) => { closeOthers(d); if (!d.open) navigator.vibrate?.(8); d.open = true; }, hide: (d) => { d.open = false; },
-      focus: (d) => d.querySelector(".menu-items button")?.focus({ preventScroll: true }), schedule: setTimeout, cancel: (timer) => { globalThis.clearTimeout(timer); timers.delete(timer); } });
+      focus: (d) => d.querySelector(".menu-items button:not([hidden]):enabled")?.focus({ preventScroll: true }), schedule: setTimeout, cancel: (timer) => { globalThis.clearTimeout(timer); timers.delete(timer); } });
     let tap;
     root.addEventListener("pointerdown", e => {
       tap = null;
@@ -8595,6 +8669,7 @@ function start() {
     root.addEventListener("mousedown", (e) => hold.suppressMouseFocus(e), capture);
     root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, capture);
     root.addEventListener("contextmenu", (e) => {
+      if (e.shiftKey) return;
       const d = menuOf(e.target);
       if (!d) return;
       e.preventDefault(); if (!hold.active() && !inlineQuote?.body.contains(e.target) && !d.open) openMenu(d);
@@ -8651,9 +8726,9 @@ function start() {
   }), next);
   $("composer").addEventListener("submit", send);
   $("stashes").addEventListener("click", () => openStashes());
-  $("body").setAttribute("aria-keyshortcuts", "Control+S");
+  $("body").setAttribute("aria-keyshortcuts", "Control+S Meta+S");
   $("body").addEventListener("keydown", e => {
-    if (!alive || host.savedReadOnly || e.defaultPrevented || e.isComposing || e.keyCode === 229 || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey ||
+    if (!alive || host.savedReadOnly || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey === e.metaKey || e.altKey || e.shiftKey ||
         !(e.code === "KeyS" || e.key.toLowerCase() === "s") || root.querySelector("dialog[open]")) return;
     e.preventDefault();
     if (e.repeat || state.sending) return;

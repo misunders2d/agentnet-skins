@@ -398,6 +398,28 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
     await page.evaluate(()=>{f.dm=f.savedView;fixture.state.drafts['dm:'+f.conv].plain_reply=true;delete fixture.state.drafts['dm:'+f.conv].agent;fixture.state.drafts['dm:'+f.conv].files.length=2;});
     await button('Back to Drafts').click();
    }
+   // A previous list result does not authorize moving a relisted conversation.
+   assert(await page.evaluate(async()=>{
+    const {state,resumeOutboxDraft}=fixture,key='dm:'+f.conv,old=state.drafts[key];
+    state.overview.dms.push({id:f.conv,peer:f.dm.peer});
+    const refused=await resumeOutboxDraft(key,old,()=>true);
+    state.overview.dms.pop();
+    return !!refused?.open&&state.drafts[key]===old&&!state.drafts['dm:'+f.dm.id];
+   }));
+   // Fail textarea restoration after the tentative topic was selected.
+   assert(await page.evaluate(async()=>{
+    const {state,resumeOutboxDraft,topicSelections,topicFresh}=fixture,key='dm:'+f.conv,old=state.drafts[key];
+    topicSelections[f.dm.id]='';topicFresh[f.dm.id]=true;
+    const body=app.querySelector('#body'),prop=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value');
+    let fault=false;
+    Object.defineProperty(body,'value',{configurable:true,get:prop.get,set(value){
+     if(value===old.text){fault=true;value='';}prop.set.call(this,value);
+    }});
+    try{await resumeOutboxDraft(key,old,()=>true);}finally{delete body.value;}
+    return fault&&state.drafts[key]===old&&!state.drafts['dm:'+f.dm.id]&&!body.value&&
+      topicSelections[f.dm.id]===''&&topicFresh[f.dm.id]===true;
+   }));
+   await open();await button('Drafts').click();
    await earlier.click();await dialog.waitFor({state:'hidden'});
    assert.deepEqual(await page.evaluate(()=>{
     const state=fixture.state;

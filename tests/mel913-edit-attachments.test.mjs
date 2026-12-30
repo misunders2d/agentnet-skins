@@ -179,6 +179,19 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
                 return row.querySelector('.bubble');
               };
 
+              // Image decoding is asynchronous. A late modal would steal focus
+              // from the next edit and an empty preview could pass a byte comparison.
+              const openPreview = async id => {
+                const start = performance.now();
+                stageEl.querySelector('[data-file-open="' + id + ':0"]').click();
+                while (performance.now() - start < 1100) {
+                  const viewer = app.querySelector('dialog.file-viewer[open][data-file-open="' + id + ':0"]');
+                  if (viewer) return viewer;
+                  await new Promise(requestAnimationFrame);
+                }
+                throw new Error('Image preview did not open for ' + id);
+              };
+
               const setFiles = (input, files) => {
                 const dt = new DataTransfer();
                 for (const f of files) dt.items.add(f);
@@ -362,12 +375,10 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
               };
               previewMsgRev = 1;
               stageEl.replaceChildren(fixture.fileChips(revMsg, revMsg.attachments));
-              stageEl.querySelector('[data-file-open="' + revMsg.id + ':0"]').click();
-              await new Promise(r => setTimeout(r, 40));
-              const viewer1 = app.querySelector('.file-viewer');
+              const viewer1 = await openPreview(revMsg.id);
               const img1Src = viewer1?.querySelector('.file-preview')?.src || '';
               const img1Bytes = img1Src ? [...new Uint8Array(await (await fetch(img1Src)).arrayBuffer())] : [];
-              viewer1?.close();
+              viewer1.close();
               stageEl.querySelector('[data-file-open="' + revMsg.id + ':1"]').click();
               await new Promise(r => setTimeout(r, 30));
               const dl1Href = stageEl.querySelector('.file-download')?.href || '';
@@ -377,12 +388,10 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
               const revMsg2 = { ...revMsg, revision: 2 };
               stageEl.replaceChildren(fixture.fileChips(revMsg2, revMsg2.attachments));
               const txtOpenVisibleAtRev2 = !stageEl.querySelector('[data-file-open="' + revMsg.id + ':1"]').hidden;
-              stageEl.querySelector('[data-file-open="' + revMsg.id + ':0"]').click();
-              await new Promise(r => setTimeout(r, 40));
-              const viewer2 = app.querySelector('.file-viewer');
+              const viewer2 = await openPreview(revMsg.id);
               const img2Src = viewer2?.querySelector('.file-preview')?.src || '';
               const img2Bytes = img2Src ? [...new Uint8Array(await (await fetch(img2Src)).arrayBuffer())] : [];
-              viewer2?.close();
+              viewer2.close();
               stageEl.querySelector('[data-file-open="' + revMsg.id + ':1"]').click();
               await new Promise(r => setTimeout(r, 30));
               const dl2Href = stageEl.querySelector('.file-download')?.href || '';
@@ -417,9 +426,7 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
               mountSlots(stageEl);
               const vidNodeSameKey = stageEl.querySelector('.file-video, .inline-video');
               const tieImgBtn1RevKey = stageEl.querySelector('[data-file-open="' + tieMsg1.id + ':0"]')?.dataset.fileRevKey || '';
-              stageEl.querySelector('[data-file-open="' + tieMsg1.id + ':0"]').click();
-              await new Promise(r => setTimeout(r, 40));
-              const tieViewer1 = app.querySelector('.file-viewer');
+              const tieViewer1 = await openPreview(tieMsg1.id);
               const tieImg1Src = tieViewer1?.querySelector('.file-preview')?.src || '';
               const tieImg1Bytes = tieImg1Src ? [...new Uint8Array(await (await fetch(tieImg1Src)).arrayBuffer())] : [];
               // Leave tieViewer1 open to verify fileChips closes stale viewer on revision_key change.
@@ -435,12 +442,10 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
               const vidNode2 = stageEl.querySelector('.file-video, .inline-video');
               const staleViewerClosedOnKeyChange = !tieViewer1?.open && !app.querySelector('.file-viewer');
               const tieTxtOpenVisible = !stageEl.querySelector('[data-file-open="' + tieMsg1.id + ':1"]').hidden;
-              stageEl.querySelector('[data-file-open="' + tieMsg1.id + ':0"]').click();
-              await new Promise(r => setTimeout(r, 40));
-              const tieViewer2 = app.querySelector('.file-viewer');
+              const tieViewer2 = await openPreview(tieMsg2.id);
               const tieImg2Src = tieViewer2?.querySelector('.file-preview')?.src || '';
               const tieImg2Bytes = tieImg2Src ? [...new Uint8Array(await (await fetch(tieImg2Src)).arrayBuffer())] : [];
-              tieViewer2?.close();
+              tieViewer2.close();
               stageEl.querySelector('[data-file-open="' + tieMsg1.id + ':1"]').click();
               await new Promise(r => setTimeout(r, 30));
               const tieDl2Href = stageEl.querySelector('.file-download')?.href || '';
@@ -582,6 +587,7 @@ test('MEL-913 standalone skins edit message attachments with base_rev, pending, 
               fixture.editInPlace(queued, conv, beforeStore);
               const draft = beforeStore.querySelector('.edit-box textarea');
               draft.focus();
+              if (shadow.activeElement !== draft) throw new Error('Queued editor never received initial focus');
               draft.value = 'Keep the new caption';
               draft.dispatchEvent(new Event('input'));
               setFiles(beforeStore.querySelector('.edit-box input[type="file"]'), [new File(['fresh'], 'added.txt')]);

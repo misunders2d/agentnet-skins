@@ -14,7 +14,7 @@ import {collectiveOptions, parseCollective, collectiveHref} from './collective-m
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
 import { connectMessageFiles, historyPaging, messageContext, messageFileSlot, placeMessageRows } from "./choices.mjs";
-import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, rangeQuote, sliceQuote, quoteMax, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
+import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, inlineQuote as answerBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, rangeQuote, sliceQuote, quoteMax, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { avatarPicture, openPictureEditor, pastePictures } from "./pictures.mjs";
 import { moveOneTopic, topicControls, topicNeedsYouItems, personRoots, personTopicEntries, mainPreferences } from './topics.mjs';
@@ -3571,6 +3571,7 @@ function dmMsg(m, t, prev, compact = false) {
   const cont = prev && !prev.event && prev.dir === m.dir && prev.from === m.from && prev.origin === m.origin && prev.agent_id === m.agent_id && !kindTag[m.kind] && !kindTag[prev.kind] &&
     !to && !prev.to && new Date(m.at) - new Date(prev.at) < 10 * 60e3;
   const held = m.state === "conv_held";
+  const dismissed = dismissedApproval(m);
   const acts = m.actions || []; // a request to your agent: yours to decide on
   const agentDetail = m.job_detail || (state.overview.needs_you || []).find(c => c.conv === t.id && c.id === m.id && c.reason === "agent_needs_human")?.why || "";
   const meta = !cont && el("div", { class: "meta" }, el("span", { class: "who", ...(m.agent_id ? { title: namedProvenance(m) } : {}) }, author),
@@ -3595,9 +3596,9 @@ function dmMsg(m, t, prev, compact = false) {
         proposalCard(m.proposal),
         m.job_detail && !acts.includes("resolve") && m.exec?.state !== "needs_human" && (acts.includes("cancel") && nativeActivity(m.job_detail) || el("p", {class:"hint"}, m.job_detail)),
         el("div", { class: "acts" }, acts.map((a, i) => actionButton(a, m, t, i === 0)))),
-      m.exec?.state === "not_run" && m.job_detail && el("p", {class:"hint"}, m.job_detail),
+      !dismissed && m.exec?.state === "not_run" && m.job_detail && el("p", {class:"hint"}, m.job_detail),
       sharedWith.length > 0 && el("p", { class: "shared-note" }, "Shared with " + sharedWith.map((a) => agentName(a).replace(/^Your/, "your")).join(" and ")),
-      el("div", { class: "foot" }, execLine(m, t), !held && !acts.length && m.exec?.state !== "not_run" && (m.delivery||m.state_text) && el("span", {}, m.dir==="out"&&m.delivery?(deliveryText(m)):namedState(m.state_text,t.peer)),
+      el("div", { class: "foot" }, execLine(m, t), !dismissed && !held && !acts.length && m.exec?.state !== "not_run" && (m.delivery||m.state_text) && el("span", {}, m.dir==="out"&&m.delivery?(deliveryText(m)):namedState(m.state_text,t.peer)),
         !t.frozen && !dmVisitor(t) && !m.excerpt_pid && !m.deleted && el("button", { type: "button", class: "text-btn routine", onclick: () => { replyTo(m); $("body").focus(); } }, "Reply"),
         reminderLine(m),
         storageSendActions(m, t.id),
@@ -4027,6 +4028,10 @@ function inviteHumanDialog(t, address = "") {
 function mentionWho(kind, id, t = state.dmData) {
   if (!t) return null;
   const mine = state.overview?.person?.person;
+  if (kind === "agent") {
+    const a = (t.agents || []).find(a => a.pid === id);
+    return a ? { label: agentName(a), title: a.host.address + " · Assistant" } : null;
+  }
   if (kind === "guest") {
     const g = (t.guests || []).find(g => g.pid === id);
     return g && g.host?.label ? { label: g.host.label, me: !!g.host_here, title: g.host.label + " · Guest" } : null;
@@ -4167,7 +4172,17 @@ function mentionInvites(t, query) {
   if (rights.assistants) out.push({ kind: "invite-assistant" });
   return out;
 }
-function mentionRow(it, i) {
+// Edits share exact participants and labels with the composer. Only the
+// composer offers invitations, collective addressing and agent routing.
+function mentionTargets(t) {
+  const agents = dmHumanGuest(t) && !guestAuthor(t) ? [] : (t.agents || []).filter(a => a.can_ask);
+  return [...agents.map(a => {
+    const name = agentName(a);
+    return {kind:"agent", id:a.pid, agentID:a.agent_id, host:a.host.address, hostKey:a.host.fingerprint,
+      name, original:{kind:"assistant", a, name}};
+  }), ...mentionPeople(t).map(p => ({kind:p.ref.kind, id:p.ref.id, person:p.person, name:p.name, original:p}))];
+}
+function mentionRow(it, i, editPick) {
   const [label, sub] = it.kind === "assistant" ? ["@" + it.name, whoseAgent(it.a) ? whoseAgent(it.a) + " assistant" : "Assistant"]
     : it.kind === "collective" ? ["@" + it.name, it.sub]
     : it.kind === "person" ? ["@" + it.name, it.role]
@@ -4175,19 +4190,33 @@ function mentionRow(it, i) {
     : it.kind === "invite-people" ? ["Bring in human…", "Guest participation · choose what earlier context they see"]
     : ["Invite an assistant…", "Its owner accepts; it runs only when asked"];
   const title = it.kind === "assistant" ? (it.a.agent_id || it.a.pid) + " · " + it.a.host.address + " · participation " + it.a.pid : it.title || "";
-  return el("button", { id: "mention-" + i, type: "button", class: "mention-row" + (it.kind.startsWith("invite") ? " mention-invite" : "") + (!i ? " selected" : ""),
-    title, "aria-label": (it.kind.startsWith("invite") ? label : "Mention " + it.name) + ", " + sub, onclick: () => pickMention(i) }, label, el("small", {}, sub));
+  const attrs = editPick ? { class:"btn", "aria-pressed":String(i === 0) } :
+    { id:"mention-" + i, class:"mention-row" + (it.kind.startsWith("invite") ? " mention-invite" : "") + (!i ? " selected" : "") };
+  return el("button", { ...attrs, type: "button",
+    title, "aria-label": (it.kind.startsWith("invite") ? label : "Mention " + it.name) + ", " + sub,
+    onclick: editPick || (() => pickMention(i)) }, label, el("small", {}, editPick ? " · " + sub : sub));
+}
+function activeEdit() {
+  return root.querySelector(".edit-box[data-current-edit]") || root.querySelector(".edit-box");
+}
+function openMentionPicker() {
+  const edit = activeEdit();
+  if (edit) { edit.openMentionPicker?.(); return; }
+  showMentions(true);
+  $("body").focus({preventScroll:true});
+}
+function mentionShortcut(e) {
+  return e.code === "Digit2" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing && e.keyCode !== 229;
 }
 function showMentions(force = false) {
+  if (activeEdit()) { closeMentions(); return; }
   const input = $("body"), t = state.dmData;
   const before = input.value.slice(0, input.selectionStart ?? input.value.length);
   const match = before.match(/(?:^|\s)@([^@\s]*)$/);
   if (!t || !state.dm || state.sending || (!force && !match)) { closeMentions(); return; }
   if (!mentionView) void loadTeams();
   const query = force ? "" : match[1].toLowerCase();
-  const agents = dmHumanGuest(t) && !guestAuthor(t) ? [] : (t.agents || []).filter(a => a.can_ask);
-  const people = mentionPeople(t);
-  const exact=[...agents.map(a=>({kind:'agent',id:a.pid,agentID:a.agent_id,host:a.host.address,hostKey:a.host.fingerprint,name:agentName(a),original:{kind:'assistant',a,name:agentName(a)}})),...people.map(p=>({kind:p.ref.kind,id:p.ref.id,person:p.person,name:p.name,original:p}))];
+  const exact = mentionTargets(t);
   const collective=collectiveOptions(exact,state.teams).map(c=>({...c,targets:c.targets.map(p=>p.original)}));
   const items = [...collective,...exact.map(p=>p.original)].filter(p=>p.name.toLowerCase().includes(query)), invites=mentionInvites(t,query);
   const gen = state.gen, conv = t.id;
@@ -4233,9 +4262,9 @@ function pickMention(i) {
   keepDraft(); closeMentions(); renderAgentTarget(); $("body").focus();
 }
 function mentionKey(e) {
-  if (e.code === "Digit2" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing && e.keyCode !== 229 &&
+  if (mentionShortcut(e) &&
       state.dm && state.dmData && !state.sending && !$("body").disabled && !$("mention-button").hidden) {
-    e.preventDefault(); showMentions(true); $("body").focus({preventScroll:true}); return;
+    e.preventDefault(); openMentionPicker(); return;
   }
   if (!mentionView) return;
   const n = mentionView.items.length;
@@ -4538,7 +4567,7 @@ function setDMAgent(a) {
 
 function startSend(key, text, files, reply, answering, t, kind, retry, id, topic = "", topicRoot = "", addressedPID = state.dmAgent, group = "", resending = false) {
   sends.begin(key, { id, ...(state.dm ? { lid: id, origin: "ui", send_group: group, send_group_author: state.overview?.me?.fingerprint, pid: addressedPID || "" } : { author: {label: "You", about: ""}, to: t.peer }),
-    topic, _topicRoot: topicRoot, dir: "out", from: state.overview?.me?.address || "", body: quotedBody(reply?.fragment,text), kind, at: new Date().toISOString(), reply_to: reply?.id || answering?.id || "", quote: reply?.id || "",
+    topic, _topicRoot: topicRoot, dir: "out", from: state.overview?.me?.address || "", body: answering ? answerBody(answering.fragment,text) : quotedBody(reply?.fragment,text), kind, at: new Date().toISOString(), reply_to: reply?.id || answering?.id || "", quote: reply?.id || "",
     attachments: files.map(f => ({name:f.name,size:f.size,openable:false})), files: files.map(f => ({name:f.name,size:f.size,openable:false})) }, retry);
   if (!resending && alive && state.draftKey === key && samePickedQuote(state.dmReply?.fragment,reply?.fragment)) {
     if (mediaDraft.value() === text) { mediaDraft.restore(""); grow(); state.typedFor = null; state.mentions = []; state.mentionText = ""; }
@@ -4554,16 +4583,16 @@ function failSend(id, key, ws, text, files, reply, answering, reason, mentions, 
   if (!sends.fail(id, reason)) return; // a pushed durable message already merged
   if (!alive) return; // the current renderer owns drafts; this failed turn keeps its Retry
   const here = alive && wsNow() === ws && state.draftKey === key;
-  const d = here ? {text: mediaDraft.value(), files: state.files, agent: state.dm ? state.dmAgent : null, reply:state.dmReply} : draftsOf(ws)[key] || {text:"",files:[]};
+  const d = here ? {text: mediaDraft.value(), files: state.files, agent: state.dm ? state.dmAgent : null, reply:state.dmReply, answering:state.answering} : draftsOf(ws)[key] || {text:"",files:[]};
   // Restore only into an empty draft still aimed where this send was: a newer chosen
   // assistant keeps its target even with no text, and an assistant that can no longer
   // be asked is not replaced by the conversation. Otherwise this turn keeps its Retry.
   const newerTarget = !!d.agent && d.agent !== agent, eligible = !agent || !here || !!agentOf(agent)?.can_ask;
-  const restore = !followup && !d.text && !(d.files || []).length && !d.reply && !newerTarget && eligible;
+  const restore = !followup && !d.text && !(d.files || []).length && !d.reply && !d.answering && !newerTarget && eligible;
   if (restore) {
     if (here) {
       mediaDraft.restore(text); state.mentions = mentions || []; state.mentionText = $("body").value; grow();
-      state.files = files; renderPending(); if (reply) setDMReply(reply, !agent); if (answering) setAnswering(answering); if (agent && !state.dmAgent && agentOf(agent)) setDMAgent(agentOf(agent)); /* never over a newer target */ keepDraft(); syncComposer();
+      state.files = files; renderPending(); if (reply) setDMReply(reply, !agent); if (answering) setAnswering(answering,answering.fragment); if (agent && !state.dmAgent && agentOf(agent)) setDMAgent(agentOf(agent)); /* never over a newer target */ keepDraft(); syncComposer();
     } else draftsOf(ws)[key] = {...d, text, files, reply, answering, mentions, ...(agent ? {agent} : {})};
     sends.remove(id);
   }
@@ -5454,8 +5483,8 @@ cleanups.push(() => inlineQuote?.cancel());
 // Touch selection uses the same UTF-16 projection and quote codec as desktop.
 // A word tap picks a whole span. Fine adjustments move by grapheme, never
 // splitting an emoji, a mention or a concealed spoiler.
-function selectQuote(m, canQuote, bubble) {
-  const host = currentHost, gen = state.gen, original = shownText(m), revision = revisionTokenOf(m);
+function selectQuote(m, currentRow, submitQuote) {
+  const host = currentHost, gen = state.gen, original = shownText(m);
   const leaves = quoteLeaves(original, parseCollective, true);
   const source = leaves.map(l => l.text).join("");
   const words = el("div", { class: "quote-words", role: "group", "aria-label": "Message words",
@@ -5555,11 +5584,9 @@ function selectQuote(m, canQuote, bubble) {
   }
   dialog({ title: "Select text", focus: tokens[0]?.button, body: [words, hint, el("div", { class: "quote-adjust" }, steps.map(s => s.button))],
     ok: "Quote", run: async () => {
-      const row = state.dmData?.messages?.find(x => x.id === m.id);
-      if (!picked || !canQuote() || host !== currentHost || gen !== state.gen || !bubble.isConnected ||
-          !row || row.deleted || row.excerpt_pid || revisionTokenOf(row) !== revision || shownText(row) !== original || row.topic !== m.topic)
+      if (!picked || host !== currentHost || gen !== state.gen || !currentRow())
         throw Error("The message changed. Close and select the text again.");
-      replyTo(row, { ...picked, to: row.lid || row.id });
+      submitQuote(picked);
     } });
   update();
 }
@@ -5572,7 +5599,7 @@ function messageTools(m, conv, bubble, details, canReply) {
     details.open = true;
     details.querySelector(".menu-items button")?.focus({ preventScroll: true });
   };
-  const reply = () => { replyTo(m); $("body").focus(); };
+  const reply = () => { if (conv) replyTo(m); else decide("reply",m); $("body").focus(); };
   const send = (emoji, button) => {
     const remove = (m.reactions || []).some(r => r.emoji === emoji && r.mine);
     if (button) { button.disabled = true; button.setAttribute("aria-pressed", String(!remove)); }
@@ -5633,15 +5660,29 @@ function messageMenu(m, conv, bubble, body = bubble) {
   if (!frozen && canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
   const quoteRoot = body?.querySelector("[data-quote-root]");
   let fragment;
-  const canQuote = () => alive && !!conv && state.dm === conv && !state.thread && state.dmData?.id === conv && !state.dmData.frozen &&
-    !m.event && !m.excerpt_pid && !dmVisitor() && (!dmHumanGuest(state.dmData) || guestAuthor(state.dmData));
   const desktop = matchMedia("(hover: hover) and (pointer: fine)").matches;
-  const sourceRevision = revisionTokenOf(m);
+  const sourceRevision = revisionTokenOf(m), original = shownText(m);
+  const source = !conv && canAnswer(state.data,m) && answerSource(state.data,m);
+  const canQuote = () => alive && !m.event && !m.excerpt_pid && (conv
+    ? state.dm === conv && !state.thread && state.dmData?.id === conv && !state.dmData.frozen &&
+      !dmVisitor() && (!dmHumanGuest(state.dmData) || guestAuthor(state.dmData))
+    : source && canAnswer(state.data,m));
+  const currentRow = () => {
+    if (!canQuote() || !bubble.isConnected) return;
+    const row = (conv ? state.dmData : state.data).messages.find(x => x.id === m.id);
+    if (row && !row.deleted && !row.excerpt_pid && row.topic === m.topic &&
+        revisionTokenOf(row) === sourceRevision && shownText(row) === original &&
+        (conv || canAnswer(state.data,row) && source === answerSource(state.data,row))) return row;
+  };
   const submitQuote = choice => {
-    const row = canQuote() && bubble.isConnected && state.dmData.messages.find(x => x.id === m.id);
-    if (!row || row.deleted || row.excerpt_pid || row.topic !== m.topic || revisionTokenOf(row) !== sourceRevision || shownText(row) !== shownText(m))
-      return announce("The message changed. Select the text again.");
-    replyTo(row,{...choice,to:row.lid || row.id});
+    const row = currentRow();
+    if (!row) return announce("The message changed. Select the text again.");
+    if (conv) replyTo(row,{...choice,to:row.lid || row.id});
+    else {
+      setAnswering(row,{...choice,to:row.id,source});
+      retargetDraft();
+      keepDraft();
+    }
     $("body").focus();
   };
   const quoteReply = !!quoteRoot && canQuote() &&
@@ -5655,7 +5696,7 @@ function messageMenu(m, conv, bubble, body = bubble) {
     if (matchMedia("(any-pointer: coarse)").matches && quoteRoot.textContent.trim()) {
       items.push(el("button", { type: "button", onclick: e => {
         e.currentTarget.closest("details").open = false;
-        if (canQuote()) selectQuote(m, canQuote, bubble);
+        if (currentRow()) selectQuote(m, currentRow, submitQuote);
       } }, "Select text"));
     }
   }
@@ -5869,10 +5910,14 @@ function editInPlace(m, conv, bubble, rebased = null) {
     if (attachBtn) attachBtn.disabled = locked;
   }
   // The editor owns its picker. Do not retarget the new-message draft.
+  closeMentions();
+  const linkNote = el("p", { class:"hint", role:"note" }, "This mention only links to the agent. It won’t start or rerun work.");
+  const updateLinkNote = () => { linkNote.hidden = !spans.some(s => mentionAgentPIDs(s).length); };
+  updateLinkNote();
   const picker = el("div", { class: "edit-mentions", hidden: true, role: "group", "aria-label": "Mention in edit" });
   let active = 0, options = [];
   function closePicker() {
-    picker.hidden = true; options = []; fill(picker);
+    picker.hidden = true; options = []; fill(picker); updateLinkNote();
     ta.setAttribute("aria-expanded", "false");
   }
   function showPicker(force = false) {
@@ -5882,30 +5927,40 @@ function editInPlace(m, conv, bubble, rebased = null) {
     const before = ta.value.slice(0, ta.selectionStart), match = before.match(/(?:^|\s)@([^@\s]*)$/);
     if (!force && !match) return;
     const start = match ? before.lastIndexOf("@") : ta.selectionStart, end = ta.selectionEnd, original = ta.value;
-    const people = mentionPeople(view).filter(p => force || p.name.toLowerCase().includes(match[1].toLowerCase()));
+    const targets = t => mentionTargets(t).filter(p => p.original.a?.topic == null || p.original.a.topic === (m.topic || ""));
+    const choices = targets(view).filter(p => force || p.name.toLowerCase().includes(match[1].toLowerCase()));
+    if (choices.some(p => p.kind === "agent")) linkNote.hidden = false;
     active = 0;
-    options = people.map((p, i) => el("button", { type: "button", class: "btn", "aria-pressed": String(i === 0), onclick: () => {
+    options = choices.map((p, i) => mentionRow(p.original, i, () => {
       closePicker();
       if (!current() || state.dmData?.id !== conv || state.dmData.frozen || saving || stale || ta.value !== original) return;
-      if (!mentionPeople(state.dmData).some(q => q.ref.kind === p.ref.kind && q.ref.id === p.ref.id && q.name === p.name)) {
+      if (!targets(state.dmData).some(q => q.kind === p.kind && q.id === p.id && q.name === p.name &&
+          q.agentID === p.agentID && q.host === p.host && q.hostKey === p.hostKey && q.person === p.person)) {
         err.textContent = "Participants changed. Pick the mention again."; return;
       }
-      const token = "@" + p.name + " ";
-      ta.setRangeText(token, start, end, "end");
+      const name = mentionName(p.name);
+      if (!name) return;
+      ta.setRangeText("@" + name + " ", start, end, "end");
       spans = shiftMentions(spans, edited, ta.value, ta.selectionStart).kept;
-      spans.push({ start, name: p.name, ref: p.ref });
+      spans.push({ start, name, ref: {kind:p.kind, id:p.id} });
       edited = ta.value;
+      updateLinkNote();
       ta.focus();
-    } }, "@" + p.name + " · " + p.role));
+    }));
     fill(picker, options.length ? options : el("p", { class: "hint" }, "No matching participants."));
     picker.hidden = false;
     ta.setAttribute("aria-expanded", "true");
   }
+  box.addEventListener("focusin", () => {
+    root.querySelector(".edit-box[data-current-edit]")?.removeAttribute("data-current-edit");
+    box.dataset.currentEdit = "";
+  });
+  if (conv) box.openMentionPicker = () => { ta.focus(); showPicker(true); };
   const mention = conv && el("button", { type: "button", class: "btn", "aria-label": "Mention someone in edit",
-    "aria-keyshortcuts": "Control+2 Meta+2", onclick: () => { ta.focus(); showPicker(true); } }, "@");
+    "aria-keyshortcuts": "Control+2 Meta+2", onclick: box.openMentionPicker }, "@");
   ta.addEventListener("keydown", e => {
     if (e.isComposing || e.keyCode === 229) return;
-    if (conv && e.code === "Digit2" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+    if (conv && mentionShortcut(e)) {
       e.preventDefault(); showPicker(true); return;
     }
     if (picker.hidden) return;
@@ -6130,7 +6185,7 @@ function editInPlace(m, conv, bubble, rebased = null) {
     })();
   });
   const field = formattingField(ta, { el, root, signal: abort.signal, browser: currentHost.platform === "browser",
-    refs: () => spans, write: (value, refs) => { spans = refs; edited = value; } });
+    refs: () => spans, write: (value, refs) => { spans = refs; edited = value; updateLinkNote(); } });
   if (rebased) {
     err.textContent = editOverLimit(draftFiles);
     status.textContent = "Reloaded the latest version. Review text and attachments before saving.";
@@ -6138,7 +6193,7 @@ function editInPlace(m, conv, bubble, rebased = null) {
   renderEditFiles();
   box.append(...present([field, picker, fileList, addInput, replaceInput,
     (m.kind === "question" || m.kind === "task") && el("p", { class: "hint" }, "Editing changes the text and files shown here and on their devices. What their agent already received stays as sent; nothing runs again."),
-    el("div", { class: "edit-actions" }, saveBtn, reloadBtn, cancelBtn, mention, attachBtn), status, err]));
+    linkNote, el("div", { class: "edit-actions" }, saveBtn, reloadBtn, cancelBtn, mention, attachBtn), status, err]));
   if (existingFilesEl) existingFilesEl.hidden = true;
   if (p) p.replaceWith(box);
   else if (existingFilesEl) existingFilesEl.before(box);
@@ -6249,18 +6304,24 @@ function execLine(m, t) {
   const line = execState(m, t), refused = m.continuation?.handled?.refused;
   return refused ? el("span", {}, line, el("span", { class: "exec-refused", role: "status" }, (line ? " · " : "") + "Not applied: " + refused)) : line;
 }
+function dismissedApproval(m) {
+  const fact = m.exec?.state ? m.exec : m.dir === "in" && m;
+  return fact?.state === "not_run" && !fact.attempt && !fact.attempts &&
+    fact.detail === "not run: the agent left the chat";
+}
 function execState(m, t) {
-  const e = m.exec;
-  if (!e || !e.state) return null;
+  const e = m.exec, dismissed = dismissedApproval(m);
+  if (!e?.state && !dismissed) return null;
   // The terminal answer or result in this thread supersedes the host's last
   // word on the request: once it is answered, nothing is "running" for it.
   if (t && (t.messages || []).some((x) => x.reply_to === m.id && (x.kind === "answer" || x.kind === "result"))) return null;
+  if (dismissed) return el("span", { class: "exec not_run" }, "Not run: the agent left the chat");
   const word = e.state === "running" ? "Working" : execWord[e.state] || e.state;
   const native = nativeActivity(e.detail);
   const local = (m.actions || []).includes("cancel") && (m.detail || m.job_detail);
   const activity = !local && e.state === "running" && !e.stale && !m.stop?.pending && !m.stop?.result ? native : null;
   const detail = e.state === "not_run"
-    ? (e.detail === "not run: the agent left the chat" ? "the agent left the chat" : Object.hasOwn(blockerWord, e.detail) && blockerWord[e.detail])
+    ? Object.hasOwn(blockerWord, e.detail) && blockerWord[e.detail]
     : !native && e.detail && (blockerWord[e.detail] || e.detail);
   const text = word + " on " + e.host + (e.state === "running" && e.at ? " since " + when(e.at) : "") + (detail ? ": " + detail : "");
   return el("span", { class: "exec " + e.state + (e.stale ? " stale" : ""), title: "Asserted by " + e.host + (e.at ? " at " + new Date(e.at).toLocaleString() : "") },
@@ -6629,6 +6690,7 @@ function decide(a, m, t) {
   }
   if (a === "do_it") return act({ do: a, id: m.id }).then(() => refetch(false)).catch(e => announce(e.message));
   if (a === "reply") {
+    if (!canAnswer(state.data,m)) return announce("This request is no longer available to answer.");
     setAnswering(m);
     $("body").focus();
     return;
@@ -6875,7 +6937,7 @@ function renderAgentTarget() {
         el("button", { type: "button", class: "text-btn", disabled: state.sending, "aria-label": "Make @" + s.name + " plain text", onclick: () => { state.mentions = (state.mentions || []).filter(x => x !== s);
           if (mentionAgentPIDs(s).length) state.dmAgent = selectedAgentPIDs($("body").value,state.mentions,null)[0] || null;
           keepDraft(); renderAgentTarget(); syncComposer(); } }, "×"))),
-      el("button", { type: "button", class: "text-btn", disabled: state.sending, onclick: () => { showMentions(true); $("body").focus(); } }, "@ Mention"));
+      el("button", { type: "button", class: "text-btn", disabled: state.sending, onclick: openMentionPicker }, "@ Mention"));
     box.append(...selectedModelReports());
     return;
   }
@@ -7227,11 +7289,28 @@ function setDMReply(m, plain = false, fragment = m?.fragment, savedAgent) {
   renderTarget();
 }
 
-function setAnswering(m) {
-  state.answering = m;
+// A device answer has no signed display parent. Keep its exact source
+// locally so a refreshed or restored draft cannot silently change requests.
+function answerSource(t, m) {
+  return JSON.stringify([t.peer, t.key.pinned, directBinding(t), t.topic?.id || t.messages[0].id,
+    m.id, m.from, m.from_key, m.kind, m.topic, revisionTokenOf(m)]);
+}
+function canAnswer(t,m,sendingID) {
+  return alive && !host.savedReadOnly && !state.dm && !!state.thread && !!t && !t.key.pending &&
+    !t.frozen && !t.read_only && !t.readOnly && !m.deleted && !m._local && !m.excerpt_pid &&
+    Array.isArray(m.actions) && m.actions.includes("reply") && !sends.answerPending(t.topic?.id || t.messages[0].id,m.id,sendingID);
+}
+function answerMatches(t,answer,sendingID) {
+  const rows = t.messages.filter(m => m.id === answer.id), row = rows[0], q = answer.fragment;
+  return rows.length === 1 && canAnswer(t,row,sendingID) && (!q || q.to === row.id && q.source === answerSource(t,row) &&
+    quoteMatches(q, quoteLeaves(shownText(row),parseCollective)));
+}
+function setAnswering(m, fragment) {
+  state.answering = m && { ...m, fragment };
   $("replying").hidden = !m;
   $("replying-label").textContent = "Answering";
-  if (m) $("replying-text").textContent = (kindTag[m.kind] || "message").toLowerCase() + ": " + firstLine(replyText(shownText(m)), 70);
+  if (m) fill($("replying-text"), fragment ? formattedNodes(fragment.text,true) :
+    (kindTag[m.kind] || "message").toLowerCase() + ": " + firstLine(replyText(shownText(m)), 70));
   syncComposer();
   kindHint();
 }
@@ -7277,7 +7356,7 @@ function stashOccupied() {
 function stashSnapshot() {
   const { files, ...draft } = composerDraft();
   if (draft.reply) draft.reply = { id: draft.reply.id, fragment: draft.reply.fragment };
-  if (draft.answering) draft.answering = { id: draft.answering.id };
+  if (draft.answering) draft.answering = { id: draft.answering.id, fragment: draft.answering.fragment };
   if (!state.dm) draft.newTopic = !!topicFresh[state.thread];
   return { draft: structuredClone(draft), files: files.slice() };
 }
@@ -7318,7 +7397,7 @@ function stashTargets(draft) {
     const binding = directBinding(t), trust = directAgentKey(t);
     if (!t.key?.pinned || t.key.pending || !trust?.pinned || trust.pending || binding.key !== trust.pinned ||
         draft.agent_id !== binding.id || draft.reply || draft.answering &&
-        !t.messages.find(m => m.id === parentId)?.actions?.includes("reply")) unavailable();
+        !answerMatches(t,draft.answering)) unavailable();
   }
   const agents = selectedAgentPIDs(draft.text, draft.mentions, draft.agent).map(pid => {
     const a = agentOf(pid);
@@ -7398,7 +7477,8 @@ async function restoreStash(panel, id) {
     restoreDraft(key, t);
     syncComposer();
     if (mediaDraft.value() !== draft.text || state.dmReply?.id !== draft.reply?.id ||
-        state.answering?.id !== draft.answering?.id || (state.dmAgent || null) !== (draft.agent || null) ||
+        state.answering?.id !== draft.answering?.id || !samePickedQuote(state.answering?.fragment,draft.answering?.fragment) ||
+        (state.dmAgent || null) !== (draft.agent || null) ||
         state.mentions.length !== draft.mentions.length) throw Error("Draft context changed.");
   } catch (error) {
     dropFiles(state.files);
@@ -7463,6 +7543,7 @@ function openStashes() {
       return el("li", {}, el("small", {}, new Date(at).toLocaleString()),
         el("p", {}, firstLine(maskSpoilers(draft.text), 130) || "Draft without text"),
         names.length > 0 && el("p", {class:"hint"}, names.join(", ")),
+        draft.answering && el("p", {class:"hint"}, draft.answering.fragment ? "Quote and answer" : "Answer"),
         draft.reply && el("p", {class:"hint"}, draft.reply.fragment ? "Quote and reply" : "Reply"),
         draft.agent && el("p", {class:"hint"}, "Addressed to an agent"), actions);
     }));
@@ -7507,8 +7588,8 @@ function restoreDraft(key, t) {
   grow();
   setKind(d ? d.kind : !state.dm&&directBinding(t).agent ? "question" : "message");
   // Answer only what can still be answered by hand.
-  const m = d && d.answering && t.messages.find((x) => x.id === d.answering.id && (x.actions || []).includes("reply"));
-  setAnswering(m || null);
+  const m = d?.answering && answerMatches(t,d.answering) && t.messages.find(x => x.id === d.answering.id);
+  setAnswering(m || null, d?.answering?.fragment);
   // A DM's reply target comes back only if that message is in this DM.
   const r = state.dm && d && d.reply && t.messages.find((x) => x.id === d.reply.id);
   setDMReply(r || null, !!(d && d.plain_reply), d?.reply?.fragment, d?.agent || null);
@@ -7591,6 +7672,11 @@ async function send(ev, retry) {
   // refresh while it is on its way changes none of it.
   let key = retry?.key || state.draftKey, text = retry ? retry.text : mediaDraft.value(), answering = retry ? retry.answering : state.answering, files = retry ? retry.files : answering ? [] : state.files.slice();
   if (!retry && !answering) { $("compose-error").textContent = deviceReadOnly; return; }
+  if (answering && (state.draftKey !== key || retry && retry.host !== currentHost ||
+      !state.data || !answerMatches(state.data,answering))) {
+    $("compose-error").textContent = "This request changed or cannot be answered now. Check the original request.";
+    return;
+  }
   const group = retry?.group || "";
   const id = retry?.id || sendID(), mentions = retry?.mentions || (state.mentions || []).slice();
   const newTopic = retry ? retry.newTopic : !!topicFresh[t.id];
@@ -7626,13 +7712,17 @@ async function send(ev, retry) {
   const host = retry?.host || currentHost, ws = retry?.ws || wsNow(), me=retry?.me || state.overview?.me, receiverSelection = retry ? retry.receiverSelection : state.replyReceiver && { ...state.replyReceiver }, nativeReceiver = retry ? retry.nativeReceiver : !!state.overview?.reply_receivers, nativeSessions = retry ? retry.nativeSessions : !!state.overview?.reply_sessions, receiverContext = retry ? retry.receiverContext : receiverCapture();
   if (typingUI) typingUI.stop();
   if (!retry && newTopic) topicFresh[t.id] = false;
-  startSend(key, text, files, null, answering, t, answering ? "answer" : draft.kind, () => { sends.remove(id); void send(null, {id,key,text,files,answering,t,newTopic,topicRoot,mentions,draft,receiverSelection,nativeReceiver,nativeSessions,receiverContext,followup,host,ws,me}); }, id, "", topicRoot, undefined, "", !!retry);
+  if (retry) sends.remove(retry.id);
+  startSend(key, text, files, null, answering, t, answering ? "answer" : draft.kind, () => { void send(null, {id,key,text,files,answering,t,newTopic,topicRoot,mentions,draft,receiverSelection,nativeReceiver,nativeSessions,receiverContext,followup,host,ws,me}); }, id, "", topicRoot, undefined, "", !!retry);
   if (alive) { syncComposer(); $("compose-error").textContent = ""; }
   try {
     await sends.ready(id);
     let r;
     if (answering) {
-      await act({ do: "reply", id: answering.id, send_id: id, body: text }, host);
+      // An earlier send can hold this one while a push withdraws reply rights.
+      if (alive && currentHost === host && state.draftKey === key && (!state.data || !answerMatches(state.data,answering,id)))
+        throw Error("This request changed while your answer was waiting.");
+      await act({ do: "reply", id: answering.id, send_id: id, body: answerBody(answering.fragment, text) }, host);
     } else if(followup) {
       const ids=await preparedFiles(files,host);
       try{const result=await api("/api/request/followup",{id,conv:"",ref:followup.ref,attempt:followup.attempt,body:text,files:ids},host);r={id,state:"queued",detail:result.note};}finally{sentStaged(files);}
@@ -7868,7 +7958,7 @@ function keepForReload() {
   keepDraft();
   const drafts = {};
   for (const [k, d] of Object.entries(state.drafts)) {
-    drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? d.answering.id : null, reply: d.reply ? d.reply.id : null, ...(d.reply?.fragment ? { fragment: d.reply.fragment } : {}), ...(d.reply && d.plain_reply ? { plain_reply: true } : {}), mentions: (d.mentions || []).map(({ start, name, ref }) => ({ start, name, ref })), reply_receiver: d.reply_receiver || null, ...(d.reply_receiver_host ? { reply_receiver_host: d.reply_receiver_host } : {}) };
+    drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? d.answering.id : null, ...(d.answering?.fragment ? { answerFragment:d.answering.fragment } : {}), reply: d.reply ? d.reply.id : null, ...(d.reply?.fragment ? { fragment: d.reply.fragment } : {}), ...(d.reply && d.plain_reply ? { plain_reply: true } : {}), mentions: (d.mentions || []).map(({ start, name, ref }) => ({ start, name, ref })), reply_receiver: d.reply_receiver || null, ...(d.reply_receiver_host ? { reply_receiver_host: d.reply_receiver_host } : {}) };
   }
   const fields = {};
   if (state.dialogRestore && $("dialog").open) {
@@ -7896,7 +7986,7 @@ async function restoreAfterReload() {
     try { await switchWorkspace(keep.workspace); } catch (e) { return false; }
   }
   for (const [k, d] of Object.entries(keep.drafts || {})) {
-    state.drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? { id: d.answering } : null, reply: d.reply ? { id: d.reply, fragment: d.fragment } : null, plain_reply: !!d.plain_reply, mentions: d.mentions || [], reply_receiver: d.reply_receiver || null };
+    state.drafts[k] = { text: d.text, kind: d.kind, answering: d.answering ? { id: d.answering, fragment:d.answerFragment } : null, reply: d.reply ? { id: d.reply, fragment: d.fragment } : null, plain_reply: !!d.plain_reply, mentions: d.mentions || [], reply_receiver: d.reply_receiver || null };
   }
   if (keep.thread) await openThread(keep.thread,undefined,undefined,false);
   else if (keep.dm) await openDM(keep.dm,undefined,false);
@@ -8573,7 +8663,7 @@ function start() {
   $("body").addEventListener("input", noteTyping);
   $("body").addEventListener("input", e => { trackMentions(e.isComposing ? undefined : e.target.selectionStart); showMentions(); });
   $("body").addEventListener("keydown", mentionKey);
-  $("mention-button").addEventListener("click", () => { showMentions(true); $("body").focus(); });
+  $("mention-button").addEventListener("click", openMentionPicker);
   $("routing-close").addEventListener("click", () => $("routing-settings").close());
   on(root, "pointerdown", e => { if (mentionView && !$("mentions").contains(e.target) && e.target !== $("body") && e.target !== $("mention-button")) closeMentions(); });
   $("body").addEventListener("keydown", (e) => {

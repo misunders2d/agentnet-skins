@@ -359,6 +359,17 @@ export function quotedBody(q, body) {
 }
 
 /**
+ * inlineQuote: the readable fallback for a send that cannot carry the signed
+ * display parent (an answer: envelope.CheckQuote admits no quote on it): the
+ * fragment as an ordinary blockquote, no marker, so no header is ever claimed.
+ */
+export function inlineQuote(q, body) {
+  if (!q || !q.text) return body;
+  const head = q.text.split("\n").map((l) => "> " + l).join("\n");
+  return body ? head + "\n\n" + body : head;
+}
+
+/**
  * parseQuote: {to, at, len, text, quoted, rest} for a body that starts with an
  * explicit v1 quote, else null. quoted is the blockquote without its marker
  * (what to show when the parent no longer has the fragment).

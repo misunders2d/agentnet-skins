@@ -116,6 +116,9 @@ const host={version:1,platform:android?'android':new URL(location).searchParams.
   if(p.startsWith('/api/agents'))return{agents:[]};
   if(p.includes('/groups/invitations'))return[];
   if(p.startsWith('/api/typing/status'))return{send:false,scopes:[]};
+  if(p.startsWith('/api/thread?id=')&&f.device)return structuredClone(f.device);
+  if(p.startsWith('/api/topics?')&&f.device)return {topics:[f.device.topic]};
+  if(p==='/api/act'&&b.do==='reply')return new Promise((resolve,reject)=>f.writes.push({p,body:b,resolve,reject}));
   if(p==='/api/act'&&b.do==='read'){f.acks.push(...b.ids);return {note:'Read'};}
   if(p==='/api/topic/organization/preview'){
    f.topicPosts.push({path:p,body:structuredClone(b)});
@@ -1765,4 +1768,256 @@ test('MEL-905 armed text yields to a scroll before hold',()=>classicFixture({isM
  await page.waitForFunction(before=>document.querySelector('#skin').shadowRoot.querySelector('#timeline').scrollTop>before+20,y,{timeout:1100});
  assert.equal(await page.locator('.inline-quote,.msg-menu[open]').count(),0);
  await cdp.detach();
+}));
+
+async function deviceRequest(page, options={}) {
+ const id='7'.repeat(32);
+ await page.evaluate(({id,options})=>{
+  const {me,chat}=fixture.stashFixture,peer=chat.peer;
+  fixture.device={id,peer:peer.address,key:{pinned:peer.fingerprint,pending:options.pending},topic:{id,title:'Inventory'},
+   messages:[{id,kind:'question',dir:'in',from:peer.address,from_key:peer.fingerprint,to:me.address,
+    author:{label:peer.label},body:'Check **warehouse** count',at:'2026-10-28T10:02:00Z',
+    actions:options.actions||['reply'],can:[],files:[]}]};
+  fixture.openMessage(id,{dir:'in'});
+ },{id,options});
+ const row=page.locator('#m-'+id);
+ await row.locator('[data-quote-root]').waitFor();
+ return row;
+}
+async function desktopAnswerQuote(row) {
+ const word=row.locator('strong').first(),menu=row.locator('.msg-menu');
+ await word.evaluate(n=>{
+  const s=n.getRootNode().getSelection(),r=document.createRange();
+  r.selectNodeContents(n);s.removeAllRanges();s.addRange(r);
+ });
+ await word.click({button:'right'});
+ await menu.getByRole('button',{name:'Quote and Reply',exact:true}).waitFor();
+ assert.equal(await menu.getByRole('button',{name:'Reply',exact:true}).count(),0);
+ await menu.getByRole('button',{name:'Quote and Reply',exact:true}).click();
+}
+
+test('MEL-905 Classic device quote preserves typed answer through stash, pending and failure, no parent marker',()=>classicFixture({},async page=>{
+ const row=await deviceRequest(page),body=page.locator('#body'),panel=page.locator('.stash-panel');
+ await body.fill('Stock checked');
+ await desktopAnswerQuote(row);
+ assert.equal(await page.locator('#replying-label').textContent(),'Answering');
+ assert.equal(await page.locator('#replying-text').textContent(),'warehouse');
+ assert.equal(await body.inputValue(),'Stock checked');
+ await body.press('Control+s');
+ await page.locator('#stash-status').filter({hasText:'Message stashed'}).waitFor();
+ assert.equal(await body.inputValue(),'');
+ await page.locator('#stashes').click();
+ await panel.getByText('Quote and answer',{exact:true}).waitFor();
+ await panel.getByText('Restore copy').click();
+ await panel.waitFor({state:'hidden'});
+ assert.equal(await body.inputValue(),'Stock checked');
+ assert.equal(await page.locator('#replying-text').textContent(),'warehouse');
+ assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+ await page.locator('#send').click();
+ await page.waitForFunction(()=>fixture.writes.length===1);
+ const [request]=await page.evaluate(()=>fixture.writes.map(({p,body})=>({p,body})));
+ assert.equal(request.p,'/api/act');
+ assert.deepEqual(request.body,{do:'reply',id:'7'.repeat(32),send_id:request.body.send_id,body:'> **warehouse**\n\nStock checked'});
+ assert.equal(await body.inputValue(),'');
+ assert.match(await page.locator('.msg.out .body').innerText(),/warehouse.*Stock checked/s);
+ await page.evaluate(()=>fixture.writes[0].reject(Error('Test refusal')));
+ await page.locator('#compose-error').filter({hasText:'Test refusal'}).waitFor();
+ assert.equal(await body.inputValue(),'Stock checked');
+ assert.equal(await page.locator('#replying-text').textContent(),'warehouse');
+ assert.deepEqual(await page.evaluate(()=>fixture.stashFixture.requests),[]);
+}));
+
+test('MEL-905 Classic device tap and drag and Select text use Answering only',()=>classicFixture(
+ {isMobile:true,hasTouch:true,viewport:{width:390,height:800}},async page=>{
+ const row=await deviceRequest(page),words=row.locator('[data-quote-root]'),body=page.locator('#body');
+ const cdp=await page.context().newCDPSession(page);
+ const touch=(type,at)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:at?[at]:[]});
+ const point=end=>words.evaluate((n,end)=>{
+  const r=document.createRange(),word=n.querySelector('strong');
+  r.selectNodeContents(end?word.nextSibling:word);
+  const box=r.getBoundingClientRect();
+  return {x:box.x+box.width/2,y:box.y+box.height/2};
+ },end);
+ await words.tap();
+ await page.getByText('Hold and drag to select text').waitFor();
+ await touch('touchStart',await point(false));
+ await page.locator('.quote-highlight').first().waitFor({timeout:1100});
+ await touch('touchMove',await point(true));
+ await touch('touchEnd');
+ await page.locator('.inline-quote').getByText('Quote',{exact:true}).tap();
+ assert.equal(await page.locator('#replying-label').textContent(),'Answering');
+ assert.equal(await page.locator('#replying-text').textContent(),'warehouse count');
+ await body.fill('Stock checked');
+ await touch('touchStart',await point(false));
+ await row.getByText('Select text',{exact:true}).waitFor({timeout:1100});
+ await touch('touchEnd');
+ await row.getByText('Select text',{exact:true}).tap();
+ await page.locator('.quote-words').getByText('count',{exact:true}).tap();
+ await page.locator('#dialog-ok').tap();
+ assert.equal(await body.inputValue(),'Stock checked');
+ assert.equal(await page.locator('#replying-text').textContent(),'count');
+ assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+ await page.locator('#send').tap();
+ await page.waitForFunction(()=>fixture.writes.length===1);
+ assert.equal(await page.evaluate(()=>fixture.writes[0].body.body),'> count\n\nStock checked');
+ await row.locator('.acts button').getByText('Reply',{exact:true}).tap();
+ assert(await page.locator('#replying').isHidden());
+ assert.equal(await page.evaluate(()=>fixture.writes.length),1);
+ await page.evaluate(()=>fixture.writes[0].resolve({note:'Saved'}));
+ await cdp.detach();
+}));
+
+test('MEL-905 Classic device refuses pending keys, missing rights, edited stashes and revoked answers',()=>classicFixture({},async page=>{
+ const row=await deviceRequest(page,{pending:'unverified'}),body=page.locator('#body');
+ const change=async (patch,pending='')=>{
+  const old=await row.locator('.bubble').elementHandle();
+  await page.evaluate(({patch,pending})=>{
+   fixture.device.key.pending=pending;
+   Object.assign(fixture.device.messages[0],patch);
+   fixture.refresh();
+  },{patch,pending});
+  await old.waitForElementState('hidden');
+ };
+ const unavailable=async()=>{
+  await row.locator('strong').click({button:'right'});
+  await row.locator('.msg-menu[open]').waitFor();
+  assert.equal(await row.locator('.msg-menu').getByText(/^(Reply|Quote and Reply|Select text)$/).count(),0);
+  await page.keyboard.press('Escape');
+ };
+ await unavailable();
+ await change({actions:[]});
+ await unavailable();
+ await change({actions:['reply']});
+ await desktopAnswerQuote(row);
+ await body.fill('Original answer');
+ await body.press('Control+s');
+ await page.locator('#stash-status').filter({hasText:'Message stashed'}).waitFor();
+ await change({revision:1,body:'Recount **warehouse** tomorrow'});
+ const panel=page.locator('.stash-panel');
+ await page.locator('#stashes').click();
+ await panel.getByText('Restore copy').click();
+ await panel.getByRole('alert').filter({hasText:/unavailable|changed/}).waitFor();
+ assert.equal(await body.inputValue(),'');
+ await panel.getByText('Close',{exact:true}).click();
+ await desktopAnswerQuote(row);
+ await body.fill('New answer');
+ await change({actions:[]});
+ await page.locator('#send').click();
+ await page.locator('#compose-error').filter({hasText:/cannot be answered/}).waitFor();
+ assert.equal(await body.inputValue(),'New answer');
+ assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+ assert.deepEqual(await page.evaluate(()=>fixture.stashFixture.requests),[]);
+}));
+
+test('MEL-905 Classic device rechecks a quoted answer when an earlier answer releases the queue',()=>classicFixture({},async page=>{
+ const first=await deviceRequest(page),second=page.locator('#m-'+'8'.repeat(32));
+ await page.evaluate(()=>{
+  const messages=fixture.device.messages;
+  messages.push({...messages[0],id:'8'.repeat(32),body:'Check **inventory** again'});
+  fixture.refresh();
+ });
+ await second.waitFor();
+ const body=page.locator('#body'),send=page.locator('#send');
+ await first.locator('.acts button').getByText('Reply',{exact:true}).click();
+ await body.fill('First answer');
+ await send.click();
+ await page.waitForFunction(()=>fixture.writes.length===1);
+ assert.equal(await page.evaluate(()=>fixture.writes[0].body.body),'First answer');
+ await desktopAnswerQuote(second);
+ await body.fill('Second answer');
+ await send.click();
+ await page.locator('.msg.out').nth(1).waitFor();
+ const old=await second.locator('.bubble').elementHandle();
+ await page.evaluate(()=>{fixture.device.messages[1].actions=[];fixture.refresh();});
+ await old.waitForElementState('hidden');
+ await page.evaluate(()=>fixture.writes[0].resolve({note:'Saved'}));
+ await page.locator('#compose-error').filter({hasText:'while your answer was waiting'}).waitFor();
+ assert.equal(await body.inputValue(),'Second answer');
+ assert.equal(await page.locator('#replying-text').textContent(),'inventory');
+ assert.equal(await page.evaluate(()=>fixture.writes.length),1);
+}));
+
+for (const touch of [false,true]) test('MEL-976 Classic agent edits are links only '+(touch?'group topic touch':'DM desktop'),()=>
+ classicFixture(touch?{isMobile:true,hasTouch:true,viewport:{width:390,height:800}}:{},async page=>{
+  const header='> Check\n> [](agentnet:quote/v1/'+'1'.repeat(32)+'/0/5)\n\n';
+  const original='Hi [@Briar](agentnet:person/'+'b'.repeat(32)+') [@Old](agentnet:agent/'+'6'.repeat(32)+')';
+  await page.evaluate(({touch,body})=>{
+   const {chat,me}=fixture.stashFixture;
+   if(touch)fixture.addTopic();else {delete chat.kind;chat.members=[];}
+   const topic=touch?'7'.repeat(32):'';
+   chat.agents=[{pid:'4'.repeat(32),host:{...chat.peer},agent_id:'5'.repeat(32),can_ask:true,state:'active',
+    topic:topic||null,inviter:chat.peer,tasks_from:[],shared:[],missing:0}];
+   const root=chat.messages[0];
+   Object.assign(root,{body:'Check inventory',topic});
+   chat.messages.push({...root,id:'2'.repeat(32),lid:'2'.repeat(32),reply_to:root.id,quote:root.id,body,
+    dir:'out',from:me.address,author:me.label,can:['edit'],attachments:[{name:'invoice.pdf',size:83}]});
+   if(touch)fixture.openMessage('2'.repeat(32),{conv:chat.id,dir:'out'});else fixture.open(chat.id);
+  },{touch,body:header+original});
+  const row=page.locator('#m-'+'2'.repeat(32)),edit=row.locator('.edit-box'),field=edit.locator('textarea');
+  const body=page.locator('#body'),bottom=page.locator('#mention-button'),options=edit.locator('.edit-mentions');
+  const choose=button=>touch?button.tap():button.click();
+  await row.waitFor();
+  await body.fill('Independent draft');
+  await row.locator('.msg-menu summary').focus();
+  await page.keyboard.press('Enter');
+  await choose(row.getByText('Edit',{exact:true}));
+  await field.press('End');await field.press('Space');
+  const note=edit.getByText('This mention only links to the agent. It won’t start or rerun work.',{exact:true});
+  await note.waitFor();
+  assert.equal(await field.inputValue(),'Hi @Briar @Old ');
+  assert.match(await edit.locator('.edit-files').innerText(),/invoice.pdf/);
+  await choose(bottom);
+  await options.waitFor();
+  assert(await page.locator('#mentions').isHidden());
+  assert.equal(await options.locator('button').count(),2);
+  await choose(options.getByRole('button',{name:/Mention Briar, /}));
+  if(touch)await edit.getByLabel('Mention someone in edit').tap();
+  else {
+   for (const mod of ['ctrlKey','metaKey']) {
+    assert(await field.evaluate((n,mod)=>!n.dispatchEvent(new KeyboardEvent('keydown',{code:'Digit2',key:'і',[mod]:true,bubbles:true,cancelable:true})),mod));
+    await options.waitFor();await field.press('Escape');
+   }
+   await field.pressSequentially('@assi');
+  }
+  const agent=options.locator('button[title*="participation"]');
+  await agent.waitFor();
+  const name=await agent.evaluate(n=>n.firstChild.textContent.slice(1));
+  if(touch)await agent.tap();else await field.press('Enter');
+  await note.waitFor();
+  assert.equal(await field.inputValue(),'Hi @Briar @Old @Briar @'+name+' ');
+  assert.equal(await body.inputValue(),'Independent draft');
+  assert.equal(await page.locator('#agent-target .mentioned-person').count(),0);
+  await choose(edit.getByText('Save',{exact:true}));
+  await page.waitForFunction(()=>fixture.controls.length===1);
+  const {controls,requests,uploads,writes}=await page.evaluate(()=>({controls:fixture.controls,requests:fixture.stashFixture.requests,uploads:fixture.uploads,writes:fixture.writes.length}));
+  assert.equal(controls[0].p,'/api/message/edit');
+  assert.equal(controls[0].b.text,header+original+' [@Briar](agentnet:person/'+'b'.repeat(32)+') [@'+name+'](agentnet:agent/'+'4'.repeat(32)+')');
+  for(const k of ['files','pid','agent_id','target'])assert(!Object.hasOwn(controls[0].b,k));
+  assert.deepEqual({requests,uploads,writes},{requests:[],uploads:[],writes:0});
+  assert.equal(await body.inputValue(),'Independent draft');
+  await edit.waitFor({state:'hidden'});await choose(bottom);
+  await page.locator('#mentions').waitFor();
+ }));
+
+test('MEL-964 Classic muted dismissal on host and incoming peer execution, other failures unchanged',()=>classicFixture({},async page=>{
+ const detail='not run: the agent left the chat', text='Not run: the agent left the chat';
+ await page.evaluate(detail=>{
+  fixture.open('c'.repeat(64));
+  fixture.message({dir:'in',kind:'question',pid:'4'.repeat(32),state:'not_run',detail,attempts:0,state_text:'Waiting for approval'});
+ },detail);
+ const row=page.locator('#m-'+'1'.repeat(32)),line=row.locator('.foot .exec');
+ const check=async()=>{
+  await line.filter({hasText:text}).waitFor();
+  assert.equal(await line.innerText(),text);
+  assert(!/Waiting for approval|not run: the agent left the chat/.test(await row.innerText()));
+  assert(await line.evaluate(n=>getComputedStyle(n).color===getComputedStyle(n.parentElement).color));
+ };
+ await check();
+ await page.evaluate(detail=>fixture.message({detail:'',state:'',exec:{state:'not_run',attempt:0,detail,host:'other/desk'},job_detail:detail,body:'Peer request'}),detail);
+ await row.getByText('Peer request',{exact:true}).waitFor();
+ await check();
+ await page.evaluate(()=>fixture.message({job_detail:'',exec:{state:'failed',detail:'Unable to complete',host:'other/desk'},state_text:''}));
+ await row.locator('.exec.failed').waitFor();
+ assert.match(await line.innerText(),/Failed there.*Unable to complete/);
+ assert(await line.evaluate(n=>getComputedStyle(n).color!==getComputedStyle(n.parentElement).color));
 }));

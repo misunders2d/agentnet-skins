@@ -1304,10 +1304,27 @@ test('MEL-971 Android settings distinguish sync from visibility and refresh on r
  await page.evaluate(()=>{fixture.flags={enabled:false,service:'stopped',app_notifications:false};fixture.visibility(false);fixture.visibility(true);});
  await section.getByText('Background service stopped.').waitFor();
  assert.match(await error.textContent(),/Allow app notifications/);
- await signal({enabled:false,service:'failed',app_notifications:true});
+ await page.evaluate(()=>{fixture.flags.app_notifications=true;fixture.visibility(true);});
  await section.getByText('App notifications allowed.').waitFor();
+ assert.equal(await error.textContent(),'','restored permission clears denial without enabling sync');
+ assert.equal(await toggle.isChecked(),false);
+ // The service can already be stopped when the first read after a failed start resolves.
+ await page.evaluate(()=>{fixture.android.setConnection=async()=>({...fixture.flags,service:'failed'});});
+ await toggle.tap();
+ await error.filter({hasText:'could not start the service'}).waitFor();
+ await signal({enabled:false,service:'failed',app_notifications:true});
+ await section.getByText('Background service failed').waitFor();
  assert.match(await error.textContent(),/could not start the service/);
  assert.doesNotMatch(await error.textContent(),/permission|notification/i);
+ await signal({enabled:false,service:'stopped',app_notifications:true});
+ await section.getByText('Background service stopped.').waitFor();
+ assert.match(await error.textContent(),/could not start the service/);
+ // Stop can win between a successful enable and its readback.
+ await page.evaluate(()=>{fixture.android.setConnection=async()=>({...fixture.flags,enabled:true,service:'active'});});
+ await toggle.tap();
+ await section.getByText('Background service stopped.').waitFor();
+ assert.equal(await toggle.isChecked(),false);
+ assert.equal(await error.textContent(),'','a later Stop is not an enable refusal');
  await page.evaluate(()=>{fixture.android.setConnection=async()=>{throw Error('Android refused the request');};});
  await toggle.tap();
  await error.filter({hasText:'Android refused the request'}).waitFor();
@@ -2088,6 +2105,12 @@ test('MEL-905 Classic touch cancels with Back and Escape and shortens an oversiz
  await page.keyboard.press('Escape');
  await panel.waitFor({state:'detached'});
  assert(await page.evaluate(()=>fixture.escape.defaultPrevented&&!fixture.bubbled));
+ await words.first().tap();await panel.waitFor();
+ await page.evaluate(()=>document.querySelector('#skin').shadowRoot.activeElement?.blur());
+ assert(await page.evaluate(()=>document.activeElement===document.body));
+ await page.keyboard.press('Escape');
+ await panel.waitFor({state:'detached',timeout:1100});
+ assert.equal(await body.inputValue(),'Unsent');
  const cdp=await page.context().newCDPSession(page);
  const touch=(type,p)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:p?[p]:[]});
  const point=async (n,end=false)=>{

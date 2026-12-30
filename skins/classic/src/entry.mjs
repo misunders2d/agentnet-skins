@@ -1595,18 +1595,34 @@ function androidConnection(android, panel) {
   const section = el("section", { class: "connection-settings", "aria-label": "Connection" });
   // A visibility or native callback may supersede the first read after a
   // write. Keep the intent until Android confirms it or the user retries.
-  let ticket = 0, saving = false, requested, writeError = "";
+  let ticket = 0, saving = false, requested, refusal = "", writeError = "";
+  function reconcile(value) {
+    if (requested === undefined || typeof value?.enabled !== "boolean") return;
+    if (requested === value.enabled) {
+      requested = undefined;
+      refusal = writeError = "";
+    } else if (requested) {
+      if (value.app_notifications === false) refusal = "permission";
+      else if (value.service === "failed") refusal = "service";
+      else if (refusal === "permission" && value.app_notifications === true) {
+        // Permission recovery clears the warning. Enabling still takes a tap.
+        requested = undefined;
+        refusal = writeError = "";
+      }
+    }
+  }
   const status = el("div", { role: "status" }), error = el("p", { role: "alert", class: "error" });
   const retry = el("button", { type: "button", class: "btn", hidden: true, onclick: () => refresh() }, "Retry connection settings");
   const toggle = el("input", { type: "checkbox", disabled: true, onchange: async () => {
     if (saving) return;
     requested = toggle.checked;
-    writeError = "";
+    refusal = writeError = "";
     saving = toggle.disabled = true;
     ++ticket;
     error.textContent = "";
     fill(status, "Changing background connection…");
-    try { await android.setConnection(requested); }
+    // A later read can already reflect Stop or service teardown.
+    try { reconcile(await android.setConnection(requested)); }
     catch (e) { writeError = e?.message || "Could not change the background connection."; }
     finally { saving = false; void refresh(); }
   } });
@@ -1622,9 +1638,9 @@ function androidConnection(android, panel) {
       toggle.checked = value.enabled;
       toggle.indeterminate = false;
       toggle.disabled = !android.setConnection;
-      if (requested === value.enabled) { requested = undefined; writeError = ""; }
-      const why = value.app_notifications === false ? "Allow app notifications in Android settings and retry." :
-        value.service === "failed" ? "Android could not start the service. Check App info and try again." :
+      reconcile(value);
+      const why = refusal === "permission" ? "Allow app notifications in Android settings and retry." :
+        refusal === "service" ? "Android could not start the service. Check App info and try again." :
         "Check Android app settings and try again.";
       error.textContent = requested === undefined ? "" : [writeError, requested ?
         "Background connection stayed off. " + why : "Could not turn off the background connection. Try again."].filter(Boolean).join(" ");
@@ -5505,11 +5521,16 @@ function armInlineQuote(source, y) {
     node.addEventListener("touchend",finish,capture);
     node.addEventListener("touchcancel",cancel,capture);
   }
-  root.addEventListener("keydown", e => {
-    if (e.key !== "Escape") return;
+  const escape = e => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
     e.preventDefault();
     e.stopPropagation();
     cancel();
+  };
+  root.addEventListener("keydown", escape, capture);
+  // A tap on prose may leave keyboard focus outside the shadow root.
+  root.ownerDocument.defaultView.addEventListener("keydown", e => {
+    if (e.target === root.ownerDocument.body && panel.getClientRects().length) escape(e);
   }, capture);
   $("timeline").addEventListener("scroll",cancel,capture);
   root.ownerDocument.defaultView.addEventListener("resize",cancel,capture);

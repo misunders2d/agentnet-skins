@@ -45,6 +45,7 @@ f.addReply=(body,quote)=>{
  rows.push({...rows[0],id,lid:id,body,quote,at:'2026-10-28T10:01:00Z'});
  f.refresh();
 };
+f.message=patch=>{Object.assign(threads[source].messages[0],patch);f.refresh();};
 f.changeRow=()=>{threads[source].messages[0].revision=(threads[source].messages[0].revision||0)+1;f.refresh();};
 f.fileReads=[];
 f.setAnimation=(gif,openable)=>{
@@ -88,12 +89,13 @@ f.guest=({kind,state,here,can,event})=>{
 };
 f.disable=()=>{overview.files=null;overview.seq++;changed({type:'change',seq:overview.seq})};
 f.enable=()=>{overview.files={max_file:1024,max_count:10};overview.seq++;changed({type:'change',seq:overview.seq})};
-const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fixture',name:'Drop fixture',state:'enrolled',address:me.address},skins:[],onSkinsChange(){return()=>{}},onOpen:fn=>opened=fn,listen(fn){changed=fn;return()=>{}},
+const host={version:1,platform:android?'android':new URL(location).searchParams.has('mobile')?'browser':'daemon',workspace:{id:'drop-fixture',name:'Drop fixture',state:'enrolled',address:me.address},skins:[],onSkinsChange(){return()=>{}},onOpen:fn=>opened=fn,listen(fn){changed=fn;return()=>{}},
  android:android?{visible:()=>visible,onVisibility(fn){visibilityListeners.add(fn);return()=>visibilityListeners.delete(fn);},legacyDrafts:async()=>({drafts:[]})}:undefined,
  onFileDrop:nativeMode?fn=>{nativeListeners.add(fn);return()=>nativeListeners.delete(fn)}:undefined,
  file:async(id,index,dir)=>{f.fileReads.push({id,index,dir});return {bytes:new Uint8Array(f.gif)};},
  stage:async file=>{f.uploads.push({name:file.name,size:file.size,bytes:[...new Uint8Array(await file.arrayBuffer())]});return 'staged-'+f.uploads.length},
  api:async(p,b)=>{
+  if(f.setup && ["/api/agents","/api/responder","/api/assistant-setup","/api/folders"].some(path=>p.startsWith(path)))return f.setup(p,b);
   if(p==='/api/message/edit'||p==='/api/message/delete'){f.controls.push({p,b:structuredClone(b)});return {note:'Saved'};}
   if(p.startsWith('/api/overview')){
    if(f.holdOverview)await new Promise(resolve=>{f.releaseOverview=resolve;});
@@ -127,6 +129,7 @@ const host={version:1,platform:android?'android':'daemon',workspace:{id:'drop-fi
   }
   return {};
  }};
+f.android=host.android;
 if(new URL(location).searchParams.has('online')){
  let active=true, configured=true;
  const listeners=new Set(),notify=()=>listeners.forEach(l=>l());
@@ -1018,3 +1021,361 @@ test('MEL-951 Classic shows GIFs without a press, can turn them off, and MEL-953
   }
  }finally{await browser.close();await new Promise(r=>server.close(r));}
 });
+
+test('MEL-905 touch alone selects, adjusts and sends a quote in Classic', async () => {
+ await new Promise(r => server.listen(0, '127.0.0.1', r));
+ const browser = await chromium.launch({headless:true, executablePath:env.AGENTNET_CHROMIUM});
+ try {
+  for (const platform of ['android', 'mobile']) {
+   const page = await browser.newPage({viewport:{width:390,height:740}, isMobile:true, hasTouch:true});
+   page.setDefaultTimeout(4000);
+   const errors = [];
+   page.on('pageerror', e => errors.push(e.message));
+   await page.goto('http://127.0.0.1:' + server.address().port + '/?skin=classic&' + platform);
+   await page.waitForFunction(() => window.ready);
+   await page.evaluate(() => { fixture.open('c'.repeat(64)); fixture.incoming('Again here and **here** now! ||private|| later'); });
+   const row = page.locator('#m-' + '2'.repeat(32)), dialog = page.locator('#dialog');
+   const input = page.locator('#body');
+   const cdp = await page.context().newCDPSession(page);
+   const select = async () => {
+    const r = await row.locator('[data-quote-root]').boundingBox();
+    await cdp.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x:r.x+10,y:r.y+10}]});
+    await row.getByText('Select text',{exact:true}).waitFor({timeout:1100});
+    await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+    await row.getByText('Select text',{exact:true}).tap();
+    await dialog.getByText('Select text',{exact:true}).waitFor({timeout:1100});
+   };
+   await input.fill('A draft');
+   await select();
+   assert.equal((await dialog.innerText()).includes('private'),false);
+   const words = dialog.locator('.quote-words');
+   await words.getByText('Again').tap();
+   await words.getByText('later').tap();
+   assert(await page.locator('#dialog-ok').isDisabled(), 'no crossing spoilers');
+   await page.locator('#dialog-cancel').tap();
+   assert.equal(await input.inputValue(),'A draft');
+   await select();
+   await words.getByText('here',{exact:true}).last().tap();
+   await words.getByText('now!').tap();
+   await dialog.getByRole('button',{name:'Start later'}).tap();
+   await dialog.getByRole('button',{name:'End earlier'}).tap();
+   assert.deepEqual(await words.locator('mark').allTextContents(),['ere','now']);
+   await page.locator('#dialog-ok').tap();
+   assert.equal(await page.evaluate(() => fixture.writes.length),0);
+   await page.locator('#send').tap();
+   await page.waitForFunction(() => fixture.writes.length === 1);
+   const sent = await page.evaluate(() => fixture.writes[0].body);
+   assert.equal(sent.quote,'2'.repeat(32));
+   assert.equal(sent.body,'> **ere** now\n> [](agentnet:quote/v1/'+sent.quote+'/16/7)\n\nA draft');
+   await page.evaluate(sent => fixture.addReply(sent.body,sent.quote),sent);
+   await page.locator('#m-'+'3'.repeat(32)+' .replyref').getByText('ere').waitFor();
+   assert.deepEqual(errors,[]);
+   await page.close();
+  }
+ } finally { await browser.close(); await new Promise(r => server.close(r)); }
+});
+
+async function classicFixture(options, run) {
+ await new Promise(r => server.listen(0, '127.0.0.1', r));
+ const browser = await chromium.launch({headless:true, executablePath:env.AGENTNET_CHROMIUM});
+ try {
+  const page = await browser.newPage({viewport:{width:1280,height:820},reducedMotion:'reduce',...options});
+  page.setDefaultTimeout(4000);
+  const errors = [];
+  page.on('pageerror',e => errors.push(e.message));
+  await page.goto('http://127.0.0.1:' + server.address().port + '/?skin=classic' + (options.isMobile?'&android':''));
+  await page.waitForFunction(() => window.ready);
+  await run(page);
+  assert.deepEqual(errors,[]);
+ } finally { await browser.close(); await new Promise(r => server.close(r)); }
+}
+
+test('MEL-961 MEL-962 Classic install guidance, refresh and nested folder creation', () => classicFixture({}, async page => {
+ await page.evaluate(() => {
+  fixture.folders=[];
+  fixture.setup=async (p,b) => {
+   if(p.startsWith('/api/folders')){
+    const path=new URL(p,location).searchParams.get('path')||'/work';
+    fixture.folders.push(b||path);
+    if(b){
+     if(b.name==='held')await new Promise(resolve=>{fixture.created=resolve;});
+     if(b.name==='taken')throw Error('Already exists');
+     if(b.name==='locked')throw Error('No permission');
+     return {name:b.name,path:b.path+'/'+b.name};
+    }
+    return {path,home:'/work',parent:path.slice(0,path.lastIndexOf('/')),can_create:!fixture.readOnly,dirs:[]};
+   }
+   const install={os:'Windows',url:'https://example.test/windows'};
+   const harnesses=[{id:'pi',label:'Pi',name:'pi',found:true,detected:true,supported:true,install},
+    {id:'codex',name:'codex',label:'Codex',detected:!!fixture.installed,found:!!fixture.installed,supported:true,install},
+    {id:'other',name:'other',label:'Other',found:false,install:{os:'Linux',url:'javascript:void(0)'}}];
+   return {local:true,agents:[],harnesses};
+  };
+ });
+ await page.locator('#settings-btn').click();
+ await page.locator('#settings-tab-device').click();
+ const setup=page.locator('#assistant-setup');
+ await setup.getByRole('button',{name:'Set up your agents'}).click();
+ const checkLink=async root=>{
+  assert.equal(await root.locator('.setup-install').count(),1);
+  assert.equal(await root.getByRole('link',{name:'Install Codex for Windows'}).getAttribute('href'),'https://example.test/windows');
+ };
+ await checkLink(setup);
+ await setup.getByLabel('Set up Pi').check();
+ await setup.getByLabel('Choose working folder for Pi').click();
+ const name=setup.getByLabel('New folder name'), create=setup.getByText('Create folder',{exact:true});
+ for(const [value,msg] of [['../x','Enter one'],['.hidden','Enter one'],['taken','Already exists'],['locked','No permission']]){
+  await name.fill(value); await create.click(); await setup.getByText(msg).waitFor();
+  assert.equal(await name.inputValue(),value);
+ }
+ for(const [value,path] of [['sub','/work/sub'],['child','/work/sub/child']]){
+  await name.fill(value); await create.click(); await setup.getByText(path,{exact:true}).waitFor();
+  assert.equal(await setup.getByText('No folder chosen yet').count(),1);
+ }
+ assert.deepEqual(await page.evaluate(()=>fixture.folders),['/work',{path:'/work',name:'taken'},{path:'/work',name:'locked'},{path:'/work',name:'sub'},'/work/sub',{path:'/work/sub',name:'child'},'/work/sub/child']);
+ await setup.getByText('Use this folder').click();
+ for(const action of ['Up','Cancel']){
+  await setup.getByLabel('Change working folder for Pi').click();
+  await name.fill('held');await create.click();
+  await setup.getByText(/won’t stop creation/).waitFor({timeout:1100});
+  assert(await setup.getByText('Use this folder').isDisabled());
+  assert(await setup.getByText('Creating…',{exact:true}).isDisabled());
+  await setup.getByText(action,{exact:true}).click();
+  const picker=setup.locator('.setup-folders');
+  if(action==='Up')await picker.getByText('/work/sub',{exact:true}).waitFor({timeout:1100});
+  else assert.equal(await picker.count(),0);
+  await page.evaluate(async()=>{fixture.created();await new Promise(r=>requestAnimationFrame(r));});
+  if(action==='Up'){
+   await picker.getByText('/work/sub',{exact:true}).waitFor();
+   await picker.getByText('Cancel',{exact:true}).click();
+  }else assert.equal(await picker.count(),0);
+  assert.equal(await page.evaluate(()=>fixture.folders.includes('/work/sub/child/held')),false);
+  await setup.getByText('/work/sub/child',{exact:true}).waitFor();
+ }
+ await page.evaluate(()=>{fixture.readOnly=true;});
+ await setup.getByLabel('Change working folder for Pi').click();
+ await setup.getByText('Use this folder').waitFor();
+ assert.equal(await name.count(),0);
+ await setup.getByText('Cancel',{exact:true}).click();
+ await page.getByText('Default answers and permissions').click();
+ await checkLink(page.locator('#responder'));
+ await page.getByText('Advanced agent settings').click();
+ await page.getByText('Create agent…').click();
+ await checkLink(page.locator('#dialog'));
+ await page.locator('#named-label').fill('Local helper');
+ await page.evaluate(()=>{fixture.installed=true;});
+ await page.locator('#dialog').getByText('Check again').click();
+ assert.equal(await page.locator('#named-label').inputValue(),'Local helper');
+ await page.locator('#named-harness').selectOption('codex');
+ await page.locator('#dialog-cancel').click();
+ await page.locator('#responder').getByText('Check again').click();
+ await page.locator('#responder input[value=codex]').check();
+ await setup.getByText('Check again').click();
+ await setup.getByLabel('Set up Codex').check();
+ assert.equal(await setup.locator('.setup-install').count(),0);
+ await setup.getByText('/work/sub/child',{exact:true}).waitFor();
+}));
+
+test('MEL-971 Android settings distinguish sync from visibility and refresh on return', () =>
+ classicFixture({isMobile:true,hasTouch:true,viewport:{width:390,height:740}},async page=>{
+ await page.evaluate(()=>{
+  fixture.flags={enabled:true,restricted:true,ignoring_optimizations:false,channel_enabled:false,app_notifications:false,badging:false};
+  Object.assign(fixture.android,{connection:async()=>fixture.flags,
+   setConnection:enabled=>new Promise(resolve=>{fixture.apply=()=>resolve(fixture.flags={enabled});}),
+   connectionSettings:async()=>({opened:false}),notificationSettings:async()=>{throw Error('Unavailable');}});
+ });
+ await page.locator('#settings-btn').tap();
+ await page.locator('#settings-tab-notifications').tap();
+ const section=page.locator('.connection-settings');
+ for(const text of ['restricts background activity','may delay sync','App notifications are blocked','notification is hidden'])await section.getByText(text).waitFor();
+ for(const [button,steps] of [['App battery settings','Allow background usage'],['Background notification settings','→ Background connection'],['Chat activity settings','→ Chat activity']]){
+  await section.getByText(button,{exact:true}).tap();
+  await section.locator('p[role=status]').filter({hasText:steps}).waitFor({timeout:1100});
+ }
+ await page.evaluate(()=>{fixture.flags={enabled:true,restricted:false,channel_enabled:true,ignoring_optimizations:true,app_notifications:true};fixture.visibility(true);});
+ await section.getByText('no background restriction').waitFor();
+ await section.getByText('Exempt from battery').waitFor();
+ await section.getByText('Stay connected in the background').tap();
+ await section.getByText('Changing background connection…').waitFor({timeout:1100});
+ await page.evaluate(()=>fixture.apply());
+ await section.getByText('Background connection turned off.').waitFor();
+ await section.getByText('Background restriction unknown.').waitFor();
+}));
+
+test('MEL-966 Classic shows one corner then the approved bar in both themes', () => classicFixture({}, async page=>{
+ await page.evaluate(()=>{fixture.open('c'.repeat(64)); fixture.reacted=[];});
+ const row=page.locator('#m-'+'1'.repeat(32)), bubble=row.locator('.bubble'), bar=row.locator('.tool-bar');
+ for(const theme of ['light','dark'])for(const dir of ['in','out'])for(const body of ['Hi','Longer message '.repeat(20)]){
+  await page.mouse.move(1,1);
+  await page.evaluate(({theme,dir,body})=>{
+   document.querySelector('#skin').shadowRoot.querySelector('.skin-root').dataset.theme=theme;
+   fixture.message({dir,body});
+  },{theme,dir,body});
+  await page.waitForFunction(({dir,body})=>document.querySelector('#skin').shadowRoot.querySelector('.msg.'+dir+' [data-quote-root]')?.textContent.trim()===body.trim(),{dir,body});
+  await bubble.hover();
+  const corner=bubble.locator('.tool-corner');
+  assert(await corner.isVisible());
+  assert(!await bar.isVisible());
+  assert(await row.locator('.foot .routine,.foot .tech,.foot .msg-menu,.react-pick').evaluateAll(nodes=>nodes.every(n=>getComputedStyle(n).opacity==='0')));
+  const point=await corner.boundingBox();
+  await page.mouse.move(point.x+point.width/2,point.y+point.height/2);
+  await bar.waitFor({timeout:1100});
+  assert.deepEqual(await bar.locator('button').evaluateAll(buttons=>buttons.map(b=>b.ariaLabel)),['React 👍','React ❤️','React 😂','All emoji','Reply','More actions']);
+  const b=await bubble.boundingBox(),r=await bar.boundingBox();
+  assert(Math.abs(r.y+r.height-b.y-b.height)<=5);
+  assert(r.x<b.x+b.width && r.x+r.width>b.x);
+  assert(Math.abs((dir==='in'?r.x-b.x:b.x+b.width-r.x-r.width)-Math.max(0,b.width-172))<2);
+ }
+ await bar.getByLabel('React ❤️').click();
+ await page.waitForFunction(()=>fixture.reacted.length===1);
+ assert.equal(await page.evaluate(()=>fixture.reacted[0].emoji),'❤️');
+ await bubble.click({button:'right'});
+ await row.locator('.msg-menu[open]').getByText('Copy text').waitFor({timeout:1100});
+}));
+
+test('MEL-975 MEL-964 Classic long delete fits and only the known dismissal reason shows', () => classicFixture({}, async page=>{
+ await page.evaluate(()=>{fixture.open('c'.repeat(64));fixture.message({dir:'out',can:['delete'],body:'- **item** long line\n'.repeat(160),exec:{state:'not_run',host:'fixture',detail:'not run: the agent left the chat'}});});
+ const row=page.locator('#m-'+'1'.repeat(32));
+ await row.locator('.exec').filter({hasText:'the agent left the chat'}).waitFor();
+ await page.evaluate(()=>fixture.message({exec:{state:'not_run',host:'another',detail:'unknown raw detail'}}));
+ await row.locator('.exec').filter({hasText:'another'}).waitFor();
+ assert(!await row.innerText().then(t=>t.includes('unknown raw detail')));
+ for(const [width,height] of [[850,335],[360,365]]){
+  await page.setViewportSize({width,height});
+  for(const button of ['#dialog-cancel','#dialog-ok']){
+   await row.locator('.msg-menu summary').focus();
+   await page.keyboard.press('Enter');
+   await row.getByText('Delete…',{exact:true}).click();
+   for(const selector of ['#dialog-title','#dialog-cancel','#dialog-ok']){
+    const box=await page.locator(selector).boundingBox();
+    assert(box.y>=0&&box.y+box.height<=height&&box.x>=0&&box.x+box.width<=width);
+   }
+   const before=await page.evaluate(()=>fixture.controls.length);
+   await page.locator(button).click();
+   await page.locator('#dialog').waitFor({state:'hidden'});
+   assert.equal(await page.evaluate(()=>fixture.controls.length),before+Number(button==='#dialog-ok'));
+  }
+ }
+}));
+
+for(const touch of [false,true])test('MEL-976 Classic edit mentions '+(touch?'touch':'keyboard'), () =>
+ classicFixture(touch?{isMobile:true,hasTouch:true,viewport:{width:390,height:800}}:{},async page=>{
+ await page.evaluate(()=>{fixture.open('c'.repeat(64));fixture.message({dir:'out',can:['edit'],body:'Hi [@Briar](agentnet:person/'+'b'.repeat(32)+')'});});
+ const row=page.locator('#m-'+'1'.repeat(32)), input=page.locator('#body'), edit=row.locator('.edit-box'), field=edit.locator('textarea');
+ await input.fill('Unsent draft');
+ await row.locator('.msg-menu summary').focus();
+ await page.keyboard.press('Enter');
+ await row.getByText('Edit',{exact:true}).click();
+ await field.press('End');
+ await field.press('Space');
+ if(touch) {
+  await edit.getByLabel('Mention someone in edit').tap();
+  await edit.locator('.edit-mentions button').tap();
+ } else {
+  await field.press('Control+2');
+  await edit.locator('.edit-mentions button').waitFor();
+  await field.press('Escape');
+  await field.pressSequentially('@Br');
+  await field.press('Enter');
+ }
+ assert.equal(await field.inputValue(),'Hi @Briar @Briar ');
+ await edit.getByText('Save',{exact:true}).click();
+ await page.waitForFunction(()=>fixture.controls.length===1);
+ assert.equal(await page.evaluate(()=>fixture.controls[0].b.text),'Hi '+Array(2).fill('[@Briar](agentnet:person/'+'b'.repeat(32)+')').join(' '));
+ assert.equal(await input.inputValue(),'Unsent draft');
+ assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+}));
+
+test('MEL-905 long touch quote picker timings and scroll', () =>
+ classicFixture({isMobile:true,hasTouch:true,viewport:{width:390,height:740}},async page=>{
+  await page.evaluate(()=>fixture.open('c'.repeat(64)));
+  const row=page.locator('#m-'+'1'.repeat(32));
+  for(const bytes of [30000,100000]){
+   await page.evaluate(size=>fixture.message({body:'first ' + 'word '.repeat(size/5-3) + 'last word',revision:size}),bytes);
+   await page.waitForFunction(size=>document.querySelector('#skin').shadowRoot.querySelector('[data-quote-root]')?.textContent.length===size,bytes);
+   const timing=await row.evaluate(async row=>{
+    const root=row.getRootNode(), menu=row.querySelector('.msg-menu');
+    const frame=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    async function measure(node){
+     const t=performance.now();node.click();await frame();return Math.ceil(performance.now()-t);
+    }
+    menu.open=true;await frame();
+    const open=await measure([...menu.querySelectorAll('button')].find(b=>b.textContent==='Select text'));
+    const words=root.querySelector('.quote-words');
+    const first=await measure(words.querySelector('button'));
+    const changed=new Set(),observer=new MutationObserver(records=>records.forEach(r=>changed.add(r.target)));
+    observer.observe(words,{subtree:true,childList:true});
+    const adjust=await measure(root.querySelector('[aria-label="Start later"]'));
+    observer.disconnect();
+    return {open,first,adjust,count:words.querySelectorAll('button').length,changed:changed.size};
+   });
+   console.log('Classic quote timing ms',bytes,timing);
+   assert(Math.max(timing.open,timing.first,timing.adjust)<1100);
+   assert.equal(timing.changed,1,'one character adjustment rewrites only the selected word');
+   const words=page.locator('.quote-words');
+   assert.equal(await words.evaluate(n=>n.querySelectorAll('button[tabindex="0"]').length),1);
+   const rect=await words.boundingBox();
+   const cdp=await page.context().newCDPSession(page);
+   const touch=(type,offset)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:offset?[{x:rect.x+40,y:rect.y+offset}]:[]});
+   await touch('touchStart',rect.height-30);
+   await touch('touchMove',rect.height/2);
+   await touch('touchMove',20);
+   await touch('touchEnd');
+   await page.waitForFunction(()=>document.querySelector('#skin').shadowRoot.querySelector('.quote-words').scrollTop>50);
+   await cdp.detach();
+   await page.locator('#dialog [role=status]').filter({hasText:'Selected “irst”'}).waitFor();
+   await words.locator('button').first().focus();
+   await page.keyboard.press('End');
+   await page.keyboard.press('ArrowLeft');
+   await page.keyboard.press('Space');
+   await page.keyboard.press('ArrowRight');
+   await page.keyboard.press('Space');
+   await page.locator('#dialog [role=status]').filter({hasText:'Selected “last word”'}).waitFor();
+   assert(await words.evaluate(n=>{
+    const a=n.getRootNode().activeElement.getBoundingClientRect(),r=n.getBoundingClientRect();
+    return a.y>=r.y-1 && a.bottom<=r.bottom+1;
+   }),'End moves focus and scrolls to the last word');
+   await page.keyboard.press('Tab');
+   assert(await page.locator('.quote-adjust').evaluate(n=>n.contains(n.getRootNode().activeElement)));
+   await page.locator('#dialog-cancel').tap();
+  }
+ }));
+
+test('MEL-905 touch refuses hidden or shortened ranges and stale parents', () =>
+ classicFixture({isMobile:true,hasTouch:true,viewport:{width:390,height:740}},async page=>{
+  const long='https://example.test/'+'privatepath/'.repeat(9);
+  await page.evaluate(long=>{
+   fixture.open('c'.repeat(64));
+   fixture.message({body:'Start ||secret|| before '+long+' after'});
+  },long);
+  const row=page.locator('#m-'+'1'.repeat(32)),select=async()=>{
+   await row.locator('.msg-menu summary').focus();
+   await page.keyboard.press('Enter');
+   await row.getByText('Select text',{exact:true}).tap();
+  };
+  const dialog=page.locator('#dialog'),words=dialog.locator('.quote-words'),confirm=page.locator('#dialog-ok');
+  await row.locator('[data-message-link]').waitFor();
+  await row.locator('.message-spoiler').tap();
+  await select();
+  assert.doesNotMatch(await dialog.textContent(),/secret|privatepath/);
+  assert.match(await words.textContent(),/Shortened link/);
+  await words.getByText('before').tap();
+  await words.getByText('after').tap();
+  assert(await confirm.isDisabled());
+  await words.getByText('after').tap();
+  assert(await confirm.isEnabled());
+  await page.evaluate(()=>fixture.message({edited:true,revision:1,text:'Edited words'}));
+  await row.getByText('Edited words',{exact:true}).waitFor();
+  await confirm.tap();
+  await page.locator('#dialog-error').getByText(/message changed/).waitFor();
+  await page.locator('#dialog-cancel').tap();
+  await select();
+  await words.getByText('Edited').tap();
+  await page.evaluate(()=>fixture.message({deleted:true}));
+  await row.getByText('Message deleted',{exact:true}).waitFor();
+  await confirm.tap();
+  await page.locator('#dialog-error').getByText(/message changed/).waitFor();
+  await page.locator('#dialog-cancel').tap();
+  assert(await page.locator('#replying').isHidden());
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+ }));

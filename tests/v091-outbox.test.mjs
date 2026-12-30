@@ -74,7 +74,7 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
  try{await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.AGENTNET_CHROMIUM,args:['--disable-gpu']});
   for(const skin of process.env.AGENTNET_OUTBOX_SKIN?[process.env.AGENTNET_OUTBOX_SKIN]:['classic'])for(const width of process.env.AGENTNET_OUTBOX_WIDTH?[Number(process.env.AGENTNET_OUTBOX_WIDTH)]:[1280,1024,390])await t.test(skin+' '+width,async()=>{
-   const context=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce'}),page=await context.newPage(),errors=[],consoleMessages=[];page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.stack));page.on('console',m=>{if(['warning','error'].includes(m.type()))consoleMessages.push({type:m.type(),text:m.text(),location:m.location()});});
+   const context=await browser.newContext({viewport:{width,height:844},hasTouch:width===390,reducedMotion:'reduce'}),page=await context.newPage(),errors=[],consoleMessages=[];page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.stack));page.on('console',m=>{if(['warning','error'].includes(m.type()))consoleMessages.push({type:m.type(),text:m.text(),location:m.location()});});
    try{await page.goto(origin);await page.evaluate(async skin=>{
     const shadow=document.querySelector('#skin').attachShadow({mode:'open'}),sheet=new CSSStyleSheet();sheet.replaceSync(await(await fetch('/'+skin+'/style.css')).text());shadow.adoptedStyleSheets=[sheet];const app=document.createElement('div');app.className='skin-root';shadow.append(app);window.app=app;
     const fp='11111111-11111111-11111111-11111111',key='22222222-22222222-22222222-22222222',person={person:'atlas',label:'Atlas',state:'self',address:'atlas/desk',devices:[]},peer={person:'briar',label:'Briar',address:'briar/desk',devices:[]};
@@ -112,7 +112,13 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
     }};
     const module=await import('/'+skin+'/entry.mjs');await module.mount(app,host);window.stopOutbox=()=>module.unmount(app);fixture.state.overview=structuredClone(f.overview);fixture.state.dmNames={[peer.address]:[a]};app.style.visibility='visible';fixture.setup();
     // Create two drafts through the actual keepDraft path, retaining File identity.
-    await fixture.openThread(threadID,undefined,structuredClone(thread),true,true);app.querySelector('#body').value='Exact Pi draft';fixture.state.files=[{key:'thread-file',name:'pi.txt',size:2,file:new File(['pi'],'pi.txt')}];fixture.keepDraft();f.threadDraft=fixture.state.drafts[threadID];f.threadFile=f.threadDraft.files[0].file;
+    await fixture.openThread(threadID,undefined,structuredClone(thread),true,true);
+    if(skin==='classic'){
+     const menu=app.querySelector('#m-'+threadID+' .msg-menu');
+     if(!menu || fixture.state.dmData || fixture.state.thread!==threadID || [...menu.querySelectorAll('button')].some(b=>['Select text','Quote'].includes(b.textContent)))
+      throw Error('Device thread must not use a DM quote parent');
+    }
+    app.querySelector('#body').value='Exact Pi draft';fixture.state.files=[{key:'thread-file',name:'pi.txt',size:2,file:new File(['pi'],'pi.txt')}];fixture.keepDraft();f.threadDraft=fixture.state.drafts[threadID];f.threadFile=f.threadDraft.files[0].file;
     await fixture.openDM(conv,structuredClone(dm),true,true);fixture.topicSelections[conv]=topic;fixture.topicFresh[conv]=false;app.querySelector('#body').value='Exact named-topic draft';fixture.state.files=[{key:'dm-file',name:'kept.txt',size:4,file:new File(['keep'],'kept.txt')}];fixture.keepDraft();f.dmDraft=fixture.state.drafts['dm:'+conv];f.dmFile=f.dmDraft.files[0].file;fixture.state.drafts['meta']={text:'',files:[],agent_id:agentID};fixture.setup();await fixture.loadOverview();f.calls=[];
    },skin);
    const open=async()=>{if(skin==='classic'&&width===390)await page.evaluate(()=>fixture.showList());await page.locator('#nav-outbox').click();await page.getByRole('dialog',{name:'Outbox',exact:true}).waitFor();};
@@ -291,7 +297,7 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
    // A recovered DM is served under its current ID. A stale overview must
    // not invent a destination or make another request to the old ID.
    await page.evaluate(()=>{
-    delete f.dm.kind;f.dm.id='9'.repeat(64);f.original=f.dm.messages[0];f.dm.messages=[];f.dm.topics=[];
+    delete f.dm.kind;f.dm.id='9'.repeat(64);f.dm.scope=['c:'+f.conv,'c:'+f.dm.id];f.original=f.dm.messages[0];f.dm.messages=[];f.dm.topics=[];
     fixture.state.drafts['dm:'+f.conv].files.push(
      {key:'drop',file:new File([],'dropping.txt'),nativeReading:true,name:'dropping.txt'},
      {key:'interrupted',file:new File([],'failed.txt'),nativeError:'Interrupted',name:'failed.txt'});
@@ -336,6 +342,58 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
    await recovered.click();await dialog.waitFor({state:'hidden'});
    await page.locator('#m-'+'1'.repeat(32)).waitFor({state:'visible'});
    assert(await page.evaluate(()=>fixture.state.dm===f.dm.id&&!app.querySelector('#body').value&&fixture.state.drafts['dm:'+f.conv].text==='Exact named-topic draft'));
+   await open();
+   // MEL-965. The browser omits kind in the list and the redirected DM.
+   await page.evaluate(()=>{
+    const state=fixture.state, old=state.drafts['dm:'+f.conv];
+    state.overview.dms=state.overview.dms.filter(d=>d.id!==f.conv);
+    old.files=old.files.slice(0,1);old.files[0].staged='earlier-handle';
+    f.nativeFile=new File(['native file'],'read.txt');
+    old.files.push({key:'read',file:f.nativeFile,size:f.nativeFile.size,name:f.nativeFile.name,nativeReading:false});
+    old.reply={id:f.original.id};old.plain_reply=true;
+    f.dm.topics=f.savedTopics;f.dm.messages=[f.original];f.original.topic=f.topic;
+    app.querySelector('#body').value='Current unsent text';fixture.keepDraft();
+   });
+   await button('Drafts').click();
+   const earlier=button('Resume draft: Briar · Earlier chat');
+   await earlier.click();
+   await dialog.getByText(/Both drafts were kept/).waitFor();
+   await draft.getByText('Exact named-topic draft',{exact:true}).waitFor();
+   assert.equal(await page.locator('#body').inputValue(),'Current unsent text');
+   await button('Back to Drafts').click();
+   const currentRow=button('Resume draft: Briar').locator('..');
+   await currentRow.getByText('Delete draft…').click();await button('Keep draft').click();
+   assert.equal(await page.locator('#body').inputValue(),'Current unsent text');
+   await currentRow.getByText('Delete draft…').click();await button('Delete draft').click();
+   assert.equal(await page.locator('#body').inputValue(),'');
+   for(const change of ['scope','person','group','reply','agent','topic','empty','reading','interrupted']){
+    await earlier.waitFor();
+    await page.evaluate(change=>{
+     f.savedView=structuredClone(f.dm);
+     if(change==='scope')f.dm.scope=['c:'+f.dm.id];
+     if(change==='person')f.dm.peer={...f.dm.peer,person:'different'};
+     if(change==='group')f.dm.kind='group';
+     if(change==='reply')f.dm.messages=[];
+     if(change==='agent')fixture.state.drafts['dm:'+f.conv].agent='missing';
+     if(change==='topic')f.dm.topics=[];
+     if(['empty','reading','interrupted'].includes(change)){
+      fixture.state.drafts['dm:'+f.conv].files.push({key:'unreadable',name:'zero',file:new File([],'zero'),
+       nativeReading:change==='reading',nativeError:change==='interrupted'?'Failed':''});
+     }
+    },change);
+    await earlier.click();
+    await dialog.getByText(/Your draft stays here, unsent/).waitFor();
+    assert(await page.evaluate(()=>!app.querySelector('#body').value&&fixture.state.drafts['dm:'+f.conv].files[0].file===f.dmFile));
+    await page.evaluate(()=>{f.dm=f.savedView;delete fixture.state.drafts['dm:'+f.conv].agent;fixture.state.drafts['dm:'+f.conv].files.length=2;});
+    await button('Back to Drafts').click();
+   }
+   await earlier.click();await dialog.waitFor({state:'hidden'});
+   assert.deepEqual(await page.evaluate(()=>{
+    const state=fixture.state;
+    return {current:state.dm===f.dm.id,topic:fixture.topicSelections[f.dm.id]===f.topic,reply:state.dmReply?.id===f.original.id,
+     body:app.querySelector('#body').value,file:state.files[0]?.file===f.dmFile&&state.files[1]?.file===f.nativeFile,staged:!!state.files[0]?.staged,
+     source:!!state.drafts['dm:'+f.conv],sent:f.calls.some(c=>/\/(send|ask)$/.test(c.path))};
+   }),{current:true,topic:true,reply:true,body:'Exact named-topic draft',file:true,staged:false,source:false,sent:false});
    await open();
    // Dedicated view closes with native Escape and returns focus to its nav opener.
    await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert(await page.locator('#nav-outbox').evaluate(b=>b.getRootNode().activeElement===b));

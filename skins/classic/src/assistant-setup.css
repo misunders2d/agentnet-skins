@@ -338,3 +338,7 @@
   }
 
 }
+
+.setup-new-folder input { display: block; width: 100%; min-height: 44px; padding: 8px; background: var(--canvas); color: var(--text); font: inherit; border: 1px solid var(--input-line); border-radius: 8px; }
+.setup-install { display: flex; align-items: center; min-height: 44px; padding-inline: 8px; color: var(--accent-text); overflow-wrap: anywhere; }
+.setup-links .hint:empty, .setup-new-folder .setup-error:empty { display: none; }

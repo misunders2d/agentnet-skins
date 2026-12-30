@@ -411,7 +411,7 @@ export function shownWithoutMarker(body) {
 // also identify each real DOM text node, even when two leaves spell the same words.
 const mentionHref = /^agentnet:(person|guest|agent)\/([A-Za-z0-9_-]{1,64})$/;
 
-function projectQuote(tokens,parseCollective,recordRanges) {
+function projectQuote(tokens,parseCollective,recordRanges,forPicker = false) {
   const leaves = [];
   const ranges = recordRanges ? new Map() : null;
   const codeLines = recordRanges ? new Map() : null;
@@ -446,7 +446,14 @@ function projectQuote(tokens,parseCollective,recordRanges) {
       case "checkbox": return;
       case "link":
         if ((parseCollective(t.href) || mentionHref.test(t.href)) && t.text.startsWith("@")) leaf(t.text,"mention",marks);
-        else inline(t.tokens || [],marks);
+        else {
+          const first = leaves.length;
+          inline(t.tokens || [],marks);
+          // A shortened label has no selectable DOM span on desktop. Keep
+          // its canonical length for later offsets, but block the whole link.
+          if (forPicker && safeHref(t.href) && !hasSpoilerPlaceholder(t.text) && shortLinkLabel(t.text,t.href) !== t.text)
+            for (let i = first; i < leaves.length; i++) Object.assign(leaves[i], { kind: "spoiler", shortened: true });
+        }
         return;
       case "image": leaf(spoilerFallback(t.text || t.href),"text",marks); return;
       default: leaf(spoilerFallback(t.raw),"text",marks);
@@ -487,9 +494,9 @@ function projectQuote(tokens,parseCollective,recordRanges) {
   return {leaves,ranges,codeLines};
 }
 
-export function quoteLeaves(body,parseCollective=()=>false) {
+export function quoteLeaves(body,parseCollective=()=>false,forPicker=false) {
   const text = parseQuote(body)?.rest ?? body;
-  return projectQuote(markdownTokens(text,"reveal"),parseCollective,false).leaves;
+  return projectQuote(markdownTokens(text,"reveal"),parseCollective,false,forPicker).leaves;
 }
 
 export function selectedQuote(host,body,parseCollective) {

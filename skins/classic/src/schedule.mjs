@@ -70,7 +70,7 @@ export function inviteHistorySince(el, mode, shareable) {
   return { fields, history: () => ({ refs: selection().slice(-64).map(message => message.group_ref) }) };
 }
 
-export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft,audienceText=defaultAudience,topicText=()=> 'Named topic',agentText=()=> 'an agent',subscribe,isCurrent=()=>true,onBlockingChange,outboxRoot,onOutboxChange,chatText=()=> 'Chat',getDrafts=()=>[],resumeDraft,getReminders=()=>[],getReminderHistory=()=>[],getReminderStatus=()=>[],openOriginalSave}) {
+export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft,audienceText=defaultAudience,topicText=()=> 'Named topic',agentText=()=> 'an agent',subscribe,isCurrent=()=>true,onBlockingChange,outboxRoot,onOutboxChange,chatText=()=> 'Chat',getDrafts=()=>[],resumeDraft,deleteDraft,getReminders=()=>[],getReminderHistory=()=>[],getReminderStatus=()=>[],openOriginalSave}) {
   if(typeof owner!=='string'||!owner)throw Error('Supply the creating skin draft namespace.');
   const doc=root.ownerDocument,win=doc.defaultView,handle=host.workspace.handle;
   const node=(tag,text='',props={})=>{const n=doc.createElement(tag);n.textContent=text;Object.assign(n,props);return n;};
@@ -357,7 +357,8 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
       else if(result?.deleted)status.textContent='That message was deleted.';
       else if(result?.unavailable)status.textContent='This message’s chat is part of another chat now. It can’t be opened from here.';
       else if(result?.listed){
-        status.textContent='These messages are part of another chat now. Your draft stays here, unsent.';
+        status.textContent=result.conflict ? 'Both drafts were kept. Send or clear the current draft, then open the earlier one again.' :
+          'These messages are part of another chat now. Your draft stays here, unsent.';
         const go=button('Open that chat',()=>{
           if(!current()||!result.listed())return;
           leaveOpening();void resume('Opening chat…',result.open);
@@ -368,6 +369,7 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
     }catch(error){
       if(!current())return;
       if(draft&&error?.status===404){status.textContent='This conversation isn’t on this device.';return;}
+      if(draft){status.textContent='The destination could not be verified. Your draft stays here, unsent.';return;}
       leaveOpening();notice='That original destination could not be opened. Try again when it is available.';paint();
     }
   }
@@ -376,11 +378,30 @@ export function mountSchedule({root,host,owner,context,capture,getDraft,setDraft
     content.append(para('Unsent on this device. Files held in this window are not a promise of attachment persistence after reload.'));
     if(!drafts.length)content.append(para('No unsent drafts on this device.'));
     for(const draft of drafts){
-      const article=node('article','',{className:'an-outbox-row'}),open=button('',()=>void resume('Opening draft in '+draft.title+'…',current=>resumeDraft(draft.key,draft.record,current),draft),!resumeDraft);
+      const article=node('article','',{className:'an-outbox-row'}),open=button('',()=>void resume('Opening draft in '+draft.title+'…',current=>resumeDraft(draft.key,draft.record,current,draft.earlier),draft),!resumeDraft);
       open.className+=' an-outbox-summary an-outbox-draft';open.setAttribute('aria-label','Resume draft: '+draft.title);
       open.append(node('strong',draft.title,{className:'an-outbox-chat'}),node('span',maskSpoilers(draft.text||'').trim().slice(0,140)||'Attachment draft',{className:'an-outbox-preview'}),node('span',draft.detail||'Unsent draft',{className:'hint an-outbox-meta'}));
       if(draft.files?.length)open.append(node('span',draft.files.map(f=>typeof f==='string'?f:f.name).join(', '),{className:'an-outbox-files'}));
       article.append(open);content.append(article);
+      if(draft.resolve)void draft.resolve().then(earlier=>{
+        if(!earlier||!viewing()||!article.isConnected)return;
+        draft.earlier=earlier;
+        draft.title=earlier.title+' · Earlier chat';
+        open.querySelector('strong').textContent=draft.title;
+        open.setAttribute('aria-label','Resume draft: '+draft.title);
+      }).catch(()=>{}); // Leave the unsent preview available offline.
+      if(deleteDraft){
+        const remove=button('Delete draft…',()=>{
+          const confirm=button('Delete draft',()=>{
+            notice=deleteDraft(draft.key,draft.record)?'Draft deleted.':'Draft changed or busy. Check it before deleting.';
+            paint();
+          });
+          const cancel=button('Keep draft',()=>{paint();});
+          remove.replaceWith(para('Delete this unsent draft and its attachments?'),cancel,confirm);
+          cancel.focus();
+        });
+        article.append(remove);
+      }
     }
   }
   // Keep exact deletions after Back, even before the next overview catches up.

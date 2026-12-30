@@ -1,4 +1,5 @@
 import { mediaFromText, mountMediaPicker,splitMediaDraft,mediaText,mediaSummary,motionButton,isAnimatedImageBytes,draftPicture,mountAnimation} from './media-picker.mjs';
+import {installLink} from './assistant-setup.mjs';
 import {watchVisibleRows} from './visible-rows.mjs';
 import {nativeActivityDetail} from './native-activity.mjs';
 import {mountVideoFile,videoFileName} from './video-file.mjs';
@@ -13,7 +14,7 @@ import {collectiveOptions, parseCollective, collectiveHref} from './collective-m
 import { maskSpoilers, previewText, portableLink } from "./link-text.mjs";
 import { captureMessageEdits, formattingField, restoreMessageEdits } from "./text-formatting.mjs";
 import { connectMessageFiles, historyPaging, messageContext, messageFileSlot, placeMessageRows } from "./choices.mjs";
-import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
+import { captureMessageSpoilers, messageCopyLinks, messageMarkdown, mountLinkActions, parseQuote, quoteLeaves, quoteMatches, quotedBody, replyText, restoreMessageSpoilers, samePickedQuote, selectedQuote, sliceQuote, quoteMax, shownWithoutMarker, withQuoteOf } from "./message-markdown.mjs";
 function niceGoogleDevice(address) { const name = String(address || "").split("/").pop() || "device"; return name.charAt(0).toUpperCase() + name.slice(1); }
 import { avatarPicture, openPictureEditor, pastePictures } from "./pictures.mjs";
 import { moveOneTopic, topicControls, topicNeedsYouItems } from './topics.mjs';
@@ -1317,30 +1318,129 @@ function outboxChatText(conv) {
  const label=t=>t?.kind==='group'?(t.title||t.peer?.label):(t?.peer?.label||t?.title);
  return label(d)||label(state.dmData?.id===conv?state.dmData:null)||'Chat unavailable';
 }
+// Only the verified conversation family proves that an earlier id belongs
+// to the listed person. The browser omits kind for ordinary DMs.
+function earlierDM(id, draft, view) {
+ const listed = state.overview?.dms?.find(d => d.id === view?.id);
+ const person = view?.peer?.person;
+ const dm = d => d && (d.kind === undefined || d.kind === "dm") && !d.frozen && (!d.role || d.role === "member");
+ return dm(view) && dm(listed) && view.id !== id && listedOutboxDM(view) &&
+   (!draft.origin?.person || draft.origin.person === person) &&
+   Array.isArray(view.scope) && view.scope.includes("c:" + id) && view.scope.includes("c:" + view.id);
+}
+
+async function earlierLabel(id, draft) {
+ const host = currentHost, gen = state.gen;
+ const view = await api("/api/dm?id=" + id, undefined, host);
+ if (!alive || gen !== state.gen || host !== currentHost || state.drafts["dm:" + id] !== draft || !earlierDM(id, draft, view)) return;
+ return { id: view.id, person: view.peer.person, title: view.peer.label || outboxChatText(view.id) };
+}
+
+function deleteOutboxDraft(key, draft) {
+ if (state.drafts[key] !== draft || state.sending || draft.files?.some(f => f.nativeReading)) return false;
+ if (state.draftKey === key) {
+  if (mediaDraft.value() !== draft.text || state.files !== draft.files) return false;
+  delete state.drafts[key];
+  restoreDraft(key, state.dmData || state.data);
+  syncComposer();
+ } else delete state.drafts[key];
+ for (const file of draft.files || []) if (file.url) URL.revokeObjectURL(file.url);
+ discardStaged(draft.files || []);
+ return true;
+}
+
+function draftFitsDM(draft, view, topic) {
+ if (topic === undefined || (topic && !view.topics?.some(t => t.id === topic)) || draft.answering ||
+     draft.files?.some(f => f.nativeReading || f.nativeError || !f.file?.size)) return false;
+ const matches = draft.reply && view.messages.filter(m => m.id === draft.reply.id && !m.deleted && !m.event &&
+   !m.excerpt_pid && (m.topic || "") === topic);
+ if (draft.reply && (matches.length !== 1 || draft.newTopic)) return false;
+ const q = draft.reply?.fragment;
+ if (q && (![matches[0].id, matches[0].lid].includes(q.to) || !quoteMatches(q, quoteLeaves(shownText(matches[0]), parseCollective)))) return false;
+ const refs = validMentions(draft.mentions, draft.text);
+ if (refs.length !== (draft.mentions || []).length) return false;
+ const agents = new Set([...refs.flatMap(mentionAgentPIDs), ...(draft.agent ? [draft.agent] : [])]);
+ for (const pid of agents) {
+  const found = (view.agents || []).filter(a => a.pid === pid);
+  if (found.length !== 1 || !found[0].can_ask ||
+      (found[0].topic != null && (draft.newTopic || found[0].topic !== topic))) return false;
+ }
+ if (draft.reply && agents.size && !q && !composerReplyFollowup(view, draft.agent, topic, state.overview.me, draft.reply.id)) return false;
+ if (draft.reply_receiver_host) {
+  try { receiverHostProof(draft.reply_receiver_host, receiverCapture()); } catch { return false; }
+ }
+ return true;
+}
+
 function outboxDrafts() {
  return Object.entries(state.drafts).filter(([,d])=>d.text?.trim()||(d.files||[]).some(f=>f.file||f.bytes)).map(([key,d])=>{
   const dm=key.startsWith('dm:'),id=dm?key.slice(3):key,summary=(state.overview?.threads||[]).find(t=>t.id===id),origin=d.origin;
   const title=dm?outboxChatText(id):(summary?.title||firstLine(summary?.last||summary?.first||'',60)||summary?.peer||'Original conversation');
   const topic=d.topic??(Object.hasOwn(topicSelections,id)?topicSelections[id]:undefined);
-  return {key,record:d,title,text:d.text||'',files:(d.files||[]).filter(f=>f.file||f.bytes),detail:dm?(d.newTopic?'New topic':topic?(state.dmData?.id===id?state.dmData.topics?.find(t=>t.id===topic)?.title:'')||'Named topic':topic===''?'Main flow':'Original topic unavailable'):(origin?.binding?.id||d.agent_id?namedAgentLabel(origin?.binding?.id||d.agent_id,origin?.binding?.host||summary?.agent_host||summary?.peer||''):'Original thread')};
+  const missing = dm && /^[a-f0-9]{64}$/.test(id) && !state.overview?.dms?.some(row => row.id === id);
+  return {key,record:d,title,resolve:missing ? () => earlierLabel(id, d) : null,text:d.text||'',files:(d.files||[]).filter(f=>f.file||f.bytes),detail:dm?(d.newTopic?'New topic':topic?(state.dmData?.id===id?state.dmData.topics?.find(t=>t.id===topic)?.title:'')||'Named topic':topic===''?'Main flow':'Original topic unavailable'):(origin?.binding?.id||d.agent_id?namedAgentLabel(origin?.binding?.id||d.agent_id,origin?.binding?.host||summary?.agent_host||summary?.peer||''):'Original thread')};
  });
 }
-async function resumeOutboxDraft(key,draft,current) {
+async function resumeOutboxDraft(key,draft,current,expected) {
  const host=currentHost,gen=state.gen,dm=key.startsWith('dm:'),id=dm?key.slice(3):key;
  if(!(/^[0-9a-f]{64}$/.test(id)&&dm||/^[0-9a-f]{32}$/.test(id)&&!dm)||state.drafts[key]!==draft)throw Error('The original draft changed.');
  const view=await api((dm?'/api/dm?id=':'/api/thread?id=')+encodeURIComponent(id),undefined,host);
  if(!current())return;
  if(!alive||host!==currentHost||gen!==state.gen||state.drafts[key]!==draft)throw Error('The original destination changed.');
- if(dm&&view.kind!=='group'&&view.id!==id&&/^[a-f0-9]{64}$/.test(view.id)){
-  // A recovery may unite two DMs. The host's answer belongs to its own
-  // conversation. Never re-key the original draft or its attachments.
-  const listed=()=>listedOutboxDM(view);
-  return {listed,open:async isCurrent=>{
-   const next=await api('/api/dm?id='+encodeURIComponent(view.id),undefined,host);
-   if(!isCurrent())return;
-   if(!listed()||next.id!==view.id||!listedOutboxDM(next)||next.peer.person!==view.peer.person)throw Error('The destination changed.');
-   await openDM(next.id,next,true,true);
-  }};
+ if (dm && (view.id !== id || expected)) {
+  const listed = () => earlierDM(id, draft, view) &&
+    (!expected || expected.id === view.id && expected.person === view.peer.person);
+  const verify = async isCurrent => {
+   const next = await api("/api/dm?id=" + encodeURIComponent(view.id), undefined, host);
+   if (!isCurrent()) return;
+   if (!alive || host !== currentHost || gen !== state.gen || state.drafts[key] !== draft ||
+       !listed() || !earlierDM(id, draft, next) || next.id !== view.id || next.peer.person !== view.peer.person)
+    throw Error("The destination changed.");
+   return next;
+  };
+  const open = async isCurrent => {
+   const next = await verify(isCurrent);
+   if (next) await openDM(next.id, next, true, true);
+  };
+  if (!listed()) return { listed, open };
+  const next = await verify(current);
+  if (!next) return;
+  const dest = "dm:" + next.id;
+  const topic = draft.topic ?? topicSelections[id];
+  if (state.draftKey === dest && !state.drafts[dest]) keepDraft();
+  if (state.drafts[dest]) return { listed, open, conflict: true };
+  if (state.sending || !draftFitsDM(draft, next, topic)) return { draftError: "The original topic, reply, agent or file is unavailable. Your draft stays here, unsent." };
+  // Open before transferring. Navigation may itself save the source or a
+  // newer draft, and the live host can replace the conversation meanwhile.
+  topicSelections[next.id] = topic;
+  topicFresh[next.id] = !!draft.newTopic;
+  // Changing the read visit retires Outbox itself. After this point the
+  // exact visit and destination, not the closed dialog, own the handoff.
+  scheduleUI?.close();
+  const navigation = openDM(next.id, next, true, true);
+  const source = state.drafts[key], visit = state.readVisit;
+  try { await navigation; } catch { announce("Could not open the chat. Your draft stays in Drafts."); return; }
+  if (!alive || host !== currentHost || gen !== state.gen || state.readVisit !== visit || state.dmData !== next ||
+      topicSelections[next.id] !== topic || topicFresh[next.id] !== !!draft.newTopic ||
+      state.draftKey !== dest || state.drafts[key] !== source || state.drafts[dest] || mediaDraft.value() ||
+      state.files.length || !listed() || !earlierDM(id, draft, next) || !draftFitsDM(draft, next, topic))
+   return announce("The conversation changed. Your draft stays in Drafts.");
+  const moved = { ...draft, origin: {kind:"dm",id:next.id,person:next.peer.person}, topic,
+    files: (draft.files || []).map(({staged, ...file}) => file),
+    typedFor: draft.typedFor && { key: dest, to: draft.typedFor.to === key ? dest : draft.typedFor.to } };
+  state.drafts[dest] = moved;
+  try {
+   restoreDraft(dest, next);
+   syncComposer();
+   if (mediaDraft.value() !== draft.text || draft.reply?.id !== state.dmReply?.id ||
+       (draft.agent || null) !== (state.dmAgent || null)) throw Error("Draft context changed.");
+  } catch {
+   delete state.drafts[dest]; restoreDraft(dest, next); syncComposer();
+   return announce("Could not restore the full draft. Your draft stays in Drafts.");
+  }
+  delete state.drafts[key];
+  $("body").focus();
+  return;
  }
  if(view.id!==id)throw Error('The original destination changed.');
  if(dm){
@@ -1387,7 +1487,7 @@ async function openOriginalSave(conv,current) {
  await scheduleUI?.openCreate();
 }
 function outboxOptions() {
- return {outboxRoot:root,onOutboxChange:outboxChanged,chatText:outboxChatText,getDrafts:outboxDrafts,resumeDraft:resumeOutboxDraft,
+ return {outboxRoot:root,onOutboxChange:outboxChanged,chatText:outboxChatText,getDrafts:outboxDrafts,resumeDraft:resumeOutboxDraft,deleteDraft:deleteOutboxDraft,
   getReminders:outboxReminders,getReminderHistory:outboxReminderHistory,getReminderStatus:()=>[...reminderFlights().keys()].map(reminderStatus),openOriginalSave};
 }
 function updateOutboxBadge() {
@@ -1468,6 +1568,73 @@ function setupOutboxNav() {
 // the relay which messages it actually presented, so those do not alert.
 
 const notifyPermission = () => (typeof Notification === "undefined" ? "unsupported" : Notification.permission);
+
+// Android's saved preference, OS restrictions and notification visibility
+// are separate facts. No one of them proves a running connection or delivery.
+function androidConnection(android, panel) {
+  if (!android) return () => {};
+  const section = el("section", { class: "connection-settings", "aria-label": "Connection" });
+  let ticket = 0, saving = false;
+  const status = el("div", { role: "status" }), error = el("p", { role: "alert", class: "error" });
+  const toggle = el("input", { type: "checkbox", disabled: true, onchange: async () => {
+    if (saving) return;
+    saving = toggle.disabled = true;
+    ++ticket;
+    error.textContent = "";
+    fill(status, "Changing background connection…");
+    try { await android.setConnection(toggle.checked); }
+    catch { error.textContent = "Could not change the background connection. Check the saved choice."; }
+    finally { saving = false; void refresh(); }
+  } });
+  async function refresh() {
+    if (!alive || saving) return;
+    const read = ++ticket;
+    try {
+      const value = await android.connection?.();
+      if (!alive || read !== ticket) return;
+      toggle.checked = value?.enabled === true;
+      toggle.disabled = typeof value?.enabled !== "boolean" || !android.setConnection;
+      fill(status,
+        el("p", {}, typeof value?.enabled !== "boolean" ? "Saved preference unknown." :
+          value.enabled ? "Background connection requested." : "Background connection turned off."),
+        el("p", {}, value?.restricted === true ? "Android restricts background activity. Allow background usage in App battery usage." :
+          value?.restricted === false ? "Android reports no background restriction." : "Background restriction unknown."),
+        el("p", {}, value?.ignoring_optimizations === true ? "Exempt from battery optimization." :
+          value?.ignoring_optimizations === false ? "Battery optimization may delay sync." : "Battery optimization status unknown."),
+        el("p", {}, value?.app_notifications === false ? "App notifications are blocked. Allow notifications for AgentNet to see alerts." :
+          value?.app_notifications === true ? "App notifications allowed." : "App notification permission unknown."),
+        el("p", {}, value?.channel_enabled === false ? "The Background connection notification is hidden." :
+          value?.channel_enabled === true ? "Background connection notification category enabled." : "Background connection category status unknown."),
+        value?.badging && el("p", {}, "This category can show a dot without any unread messages."));
+    } catch {
+      if (!alive || read !== ticket) return;
+      toggle.disabled = true;
+      fill(status, "Could not read Android connection settings. Check Android App info.");
+    }
+  }
+  function shortcut(label, method, steps) {
+    const feedback = el("p", { role: "status", class: "hint" });
+    const button = el("button", { type: "button", class: "btn", onclick: async () => {
+      if (button.disabled) return;
+      button.disabled = true; feedback.textContent = "Opening Android settings…";
+      try {
+        const result = await android[method]?.();
+        feedback.textContent = result?.opened ? "" : steps;
+      } catch { feedback.textContent = steps; }
+      finally { button.disabled = false; }
+    } }, label);
+    return el("div", {}, button, feedback);
+  }
+  section.append(el("h3", {}, "Connection"),
+    el("label", {}, toggle, " Stay connected in the background"),
+    el("p", { class: "hint" }, "Allow background usage in Android App info. Force-stopping AgentNet stops sync until you reopen it. The connection notification has a Stop button. Hiding it does not stop sync. Turning off Chat activity hides message alerts while messages can still arrive."),
+    status, error,
+    shortcut("App battery settings", "connectionAppSettings", "Open Android Settings → Apps → AgentNet → App battery usage → Allow background usage."),
+    shortcut("Background notification settings", "connectionSettings", "Open Android Settings → Apps → AgentNet → Notifications → Background connection."),
+    shortcut("Chat activity settings", "notificationSettings", "Open Android Settings → Apps → AgentNet → Notifications → Chat activity."));
+  panel.append(section);
+  return refresh;
+}
 
 function renderNotify(n) {
   const line = $("notify-line");
@@ -5122,8 +5289,7 @@ function reactPicker(m, conv) {
   return d;
 }
 
-// messageMenu: what you may do to a message, reachable by touch and
-// keyboard (a details element, no hover): edit or delete your own, react.
+
 async function copyMessageLink(url) {
   try {
     if (currentHost.android?.copyText) await currentHost.android.copyText(url);
@@ -5132,6 +5298,165 @@ async function copyMessageLink(url) {
   } catch {
     announce("Could not copy the link.");
   }
+}
+
+// Touch selection uses the same UTF-16 projection and quote codec as desktop.
+// A word tap picks a whole span. Fine adjustments move by grapheme, never
+// splitting an emoji, a mention or a concealed spoiler.
+function selectQuote(m, canQuote, bubble) {
+  const host = currentHost, gen = state.gen, original = shownText(m), revision = revisionTokenOf(m);
+  const leaves = quoteLeaves(original, parseCollective, true);
+  const source = leaves.map(l => l.text).join("");
+  const words = el("div", { class: "quote-words", role: "group", "aria-label": "Message words",
+    "aria-description": "Use the arrows, Home or End to move. Press Space to choose each end of the quote." });
+  const hint = el("p", { class: "hint", role: "status", "aria-atomic": "true" });
+  const boundaries = [0], tokens = [];
+  const segmenter = typeof Intl.Segmenter === "function" && new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  let offset = 0, start = 0, end = 0, anchor, picked, active = 0;
+  let chunk = el("div", { class: "quote-chunk" });
+  words.append(chunk);
+  const word = el("button", { type: "button", tabindex: "-1", "aria-pressed": "false" });
+  for (const leaf of leaves) {
+    const atomic = leaf.kind === "mention" || leaf.kind === "spoiler";
+    for (const text of atomic ? [leaf.text] : leaf.text.match(/\s+|\S+/gu) || []) {
+      const from = offset;
+      if (atomic) boundaries.push(offset += text.length);
+      else if (/^[\x00-\x7f]+$/.test(text)) {
+        for (let i = 0; i < text.length; ++i) boundaries.push(++offset);
+      } else for (const part of segmenter ? segmenter.segment(text) : text) {
+        offset += (part.segment ?? part).length;
+        boundaries.push(offset);
+      }
+      const to = offset;
+      if (!text.trim() || leaf.kind === "spoiler") { chunk.append(leaf.shortened ? "[Shortened link]" : text); continue; }
+      if (tokens.length && tokens.length % 96 === 0) {
+        chunk = el("div", { class: "quote-chunk" });
+        words.append(chunk);
+      }
+      const button = word.cloneNode();
+      button.textContent = text;
+      button.wordIndex = tokens.length;
+      chunk.append(button);
+      tokens.push({ button, from, to, text });
+    }
+  }
+  if (tokens.length) tokens[0].button.tabIndex = 0;
+  function move(index) {
+    tokens[active].button.tabIndex = -1;
+    active = Math.max(0, Math.min(index, tokens.length - 1));
+    tokens[active].button.tabIndex = 0;
+    return tokens[active];
+  }
+  words.addEventListener("keydown", event => {
+    const target = {ArrowLeft:active-1, ArrowUp:active-1, ArrowRight:active+1, ArrowDown:active+1,
+      Home:0, End:tokens.length-1, PageUp:active-12, PageDown:active+12}[event.key];
+    if (!Number.isInteger(target) || !tokens.length) return;
+    event.preventDefault();
+    move(target).button.focus();
+  });
+  words.addEventListener("click", event => {
+    const index = event.target.closest("button")?.wordIndex;
+    if (index === undefined) return;
+    const {from, to} = move(index);
+    if (anchor) {
+      start = Math.min(anchor.from, from); end = Math.max(anchor.to, to); anchor = null;
+    } else { start = from; end = to; anchor = { from, to }; }
+    update();
+  });
+  const steps = [["Start", -1], ["Start", 1], ["End", -1], ["End", 1]].map(([side, delta]) => {
+    const next = () => boundaries[boundaries.indexOf(side === "Start" ? start : end) + delta];
+    const button = el("button", { type: "button", class: "btn",
+      "aria-label": side + (delta < 0 ? " earlier" : " later"), onclick: () => {
+        if (side === "Start") start = next(); else end = next();
+        anchor = null; update();
+      }}, side + (delta < 0 ? " −" : " +"));
+    return { button, allowed: () => start < end && (side === "Start" ? next() < end : next() > start) };
+  });
+  // Only touch words in the previous and new selections. A refused range
+  // (over the limit or across hidden text) never repaints the whole message.
+  let marked = [];
+  function update() {
+    picked = sliceQuote(leaves, start, end);
+    for (const { button, text } of marked) {
+      button.setAttribute("aria-pressed", "false"); button.textContent = text;
+    }
+    marked = [];
+    if (picked) {
+      const limit = picked.at + picked.len;
+      let i = active;
+      while (i > 0 && tokens[i-1].to > picked.at) i--;
+      for (; i < tokens.length && tokens[i].from < limit; i++) {
+        const token = tokens[i], { button, text, from, to } = token;
+        if (to <= picked.at) continue;
+        const a = Math.max(0, picked.at - from), b = Math.min(text.length, limit - from);
+        button.setAttribute("aria-pressed", "true");
+        button.replaceChildren(text.slice(0, a), el("mark", {}, text.slice(a, b)), text.slice(b));
+        marked.push(token);
+      }
+    }
+    for (const step of steps) step.button.disabled = !step.allowed();
+    const selection = picked && source.slice(picked.at, picked.at + picked.len);
+    hint.textContent = !tokens.length ? "No selectable words in this message." :
+      !end ? "Tap the first word, then the last." :
+      !picked ? "Choose up to " + quoteMax + " characters without hidden text or shortened links." :
+      "Selected “" + selection + "”. " + (anchor ? "Tap the last word or quote this word." : "Adjust the ends or tap to start again.");
+    $("dialog-ok").disabled = !picked;
+  }
+  dialog({ title: "Select text", focus: tokens[0]?.button, body: [words, hint, el("div", { class: "quote-adjust" }, steps.map(s => s.button))],
+    ok: "Quote", run: async () => {
+      const row = state.dmData?.messages?.find(x => x.id === m.id);
+      if (!picked || !canQuote() || host !== currentHost || gen !== state.gen || !bubble.isConnected ||
+          !row || row.deleted || row.excerpt_pid || revisionTokenOf(row) !== revision || shownText(row) !== original || row.topic !== m.topic)
+        throw Error("The message changed. Close and select the text again.");
+      replyTo(row, { ...picked, to: row.lid || row.id });
+    } });
+  update();
+}
+
+// Telegram Desktop ee5819b corner, with the fixed order in MEL-966.
+// Keep the existing menu, picker and keyboard actions as the single targets.
+function messageTools(m, conv, bubble, details, canReply) {
+  const react = canDo(m, "react");
+  const more = () => {
+    details.open = true;
+    details.querySelector(".menu-items button")?.focus({ preventScroll: true });
+  };
+  const reply = () => { replyTo(m); $("body").focus(); };
+  const send = (emoji, button) => {
+    const remove = (m.reactions || []).some(r => r.emoji === emoji && r.mine);
+    if (button) { button.disabled = true; button.setAttribute("aria-pressed", String(!remove)); }
+    void control("react", { ...controlRef(m, conv), emoji, remove }, error => {
+      if (button) {
+        button.disabled = false;
+        if (error) button.setAttribute("aria-pressed", String(remove));
+      }
+    }, !remove);
+  };
+  const all = () => mediaDraft.openEmoji(emoji => send(emoji));
+  const action = (label, run) => el("button", { type: "button", onclick: () => { details.open = false; run(); } }, label);
+  const menu = details.querySelector(".menu-items");
+  if (canReply) menu.append(action("Reply", reply));
+  if (react) menu.append(action("All emoji", all));
+  if (canRemind() && !reminderOf(m.id)) menu.append(action("Remind me…", () => remindDialog(m)));
+  menu.append(action("Details", () => {
+    const tech = bubble.closest(".col")?.querySelector(".foot > details.tech");
+    if (tech) { tech.open = true; tech.querySelector("summary").focus(); }
+  }));
+  const corner = el("button", { type: "button", class: "tool-corner", "aria-label": "Message controls",
+    onclick: react ? all : more }, react ? "☺" : "…");
+  const bar = react && el("div", { class: "tool-bar", role: "group", "aria-label": "Quick actions" },
+    ["👍", "❤️", "😂"].map(emoji => el("button", { type: "button", "aria-label": "React " + emoji,
+      "aria-pressed": String((m.reactions || []).some(r => r.emoji === emoji && r.mine)),
+      onclick: e => send(emoji, e.currentTarget) }, emoji)),
+    el("button", { type: "button", "aria-label": "All emoji", title: "All emoji", onclick: all }, "☺"),
+    canReply && el("button", { type: "button", "aria-label": "Reply", title: "Reply", onclick: reply }, "↩"),
+    el("button", { type: "button", "aria-label": "More actions", title: "More actions",
+      onpointerdown: () => details.captureQuote?.(), onclick: more }, "…"));
+  const tools = el("div", { class: "message-tools" }, corner, bar);
+  tools.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); bubble.focus({ preventScroll: true }); }
+  });
+  bubble.prepend(tools);
 }
 
 function messageMenu(m, conv, bubble, body = bubble) {
@@ -5157,7 +5482,7 @@ function messageMenu(m, conv, bubble, body = bubble) {
   if (!frozen && canDo(m, "delete")) items.push(el("button", { type: "button", onclick: (e) => { e.currentTarget.closest("details").open = false; deleteDialog(m, conv); } }, "Delete…"));
   const quoteRoot = body?.querySelector("[data-quote-root]");
   let fragment;
-  const canQuote = () => alive && !!conv && state.dmData?.id === conv && !state.dmData.frozen &&
+  const canQuote = () => alive && !!conv && state.dm === conv && !state.thread && state.dmData?.id === conv && !state.dmData.frozen &&
     !m.event && !m.excerpt_pid && !dmVisitor() && (!dmHumanGuest(state.dmData) || guestAuthor(state.dmData));
   const quoteReply = !!quoteRoot && canQuote() &&
     el("button", {type:"button", hidden:true, onclick:event => {
@@ -5166,7 +5491,15 @@ function messageMenu(m, conv, bubble, body = bubble) {
       replyTo(m,{...fragment,to:m.lid || m.id});
       $("body").focus();
     }}, "Quote");
-  if (quoteReply) items.push(quoteReply);
+  if (quoteReply) {
+    items.push(quoteReply);
+    if (matchMedia("(any-pointer: coarse)").matches && quoteRoot.textContent.trim()) {
+      items.push(el("button", { type: "button", onclick: e => {
+        e.currentTarget.closest("details").open = false;
+        if (canQuote()) selectQuote(m, canQuote, bubble);
+      } }, "Select text"));
+    }
+  }
   if (!items.length) return null;
   // A hold opens this menu on a phone instead of the browser's own, so it offers Copy text, as Comic's sheet does.
   const text = decodeMentions(replyText(shownText(m))).text;
@@ -5177,6 +5510,7 @@ function messageMenu(m, conv, bubble, body = bubble) {
       fragment = selectedQuote(quoteRoot, shownText(m),parseCollective);
       quoteReply.hidden = !fragment;
     };
+    details.captureQuote = capture;
     const summary = details.querySelector("summary");
     summary.addEventListener("pointerdown",capture);
     summary.addEventListener("keydown",capture);
@@ -5187,6 +5521,15 @@ function messageMenu(m, conv, bubble, body = bubble) {
     bubble.addEventListener("contextmenu",capture);
     bubble.addEventListener("touchstart",capture,{passive:true});
   }
+  if (matchMedia("(hover: hover) and (pointer: fine)").matches) messageTools(m, conv, bubble, details, canQuote());
+  details.addEventListener("toggle", () => {
+    const menu = details.querySelector(".menu-items");
+    menu.classList.remove("menu-centered");
+    if (!details.open) return;
+    const frame = (details.closest(".timeline") || root).getBoundingClientRect(), r = menu.getBoundingClientRect();
+    if (r.top < frame.top || r.bottom > frame.bottom || r.left < frame.left || r.right > frame.right)
+      menu.classList.add("menu-centered");
+  });
   return details;
 }
 
@@ -5344,6 +5687,8 @@ function editInPlace(m, conv, bubble, rebased = null) {
   const attachBtn = canAttach ? el("button", { type: "button", class: "btn edit-attach", "aria-label": "Add files or images", onclick: () => { if (!saving && !stale) addInput.click(); } }, "Add files") : null;
   function renderEditFiles() {
     const locked = saving || stale;
+    if (mention) mention.disabled = locked;
+    if (locked) closePicker();
     fileList.hidden = !draftFiles.length;
     fill(fileList, ...draftFiles.map(f => el("li", { class: "attach-chip", "data-edit-file": f.kind === "keep" ? "keep:" + f.keep : "new:" + f.key },
       f.url ? draftPicture(el, f.url) : el("span", { class: "file-icon", "aria-hidden": "true" }, fileExt(f.name)),
@@ -5361,10 +5706,68 @@ function editInPlace(m, conv, bubble, rebased = null) {
       } }, "×"))));
     if (attachBtn) attachBtn.disabled = locked;
   }
-  ta.addEventListener("input", () => {
+  // The editor owns its picker. Do not retarget the new-message draft.
+  const picker = el("div", { class: "edit-mentions", hidden: true, role: "group", "aria-label": "Mention in edit" });
+  let active = 0, options = [];
+  function closePicker() {
+    picker.hidden = true; options = []; fill(picker);
+    ta.setAttribute("aria-expanded", "false");
+  }
+  function showPicker(force = false) {
+    closePicker();
+    const view = state.dmData;
+    if (!conv || !current() || view?.id !== conv || view.frozen || saving || stale) return;
+    const before = ta.value.slice(0, ta.selectionStart), match = before.match(/(?:^|\s)@([^@\s]*)$/);
+    if (!force && !match) return;
+    const start = match ? before.lastIndexOf("@") : ta.selectionStart, end = ta.selectionEnd, original = ta.value;
+    const people = mentionPeople(view).filter(p => force || p.name.toLowerCase().includes(match[1].toLowerCase()));
+    active = 0;
+    options = people.map((p, i) => el("button", { type: "button", class: "btn", "aria-pressed": String(i === 0), onclick: () => {
+      closePicker();
+      if (!current() || state.dmData?.id !== conv || state.dmData.frozen || saving || stale || ta.value !== original) return;
+      if (!mentionPeople(state.dmData).some(q => q.ref.kind === p.ref.kind && q.ref.id === p.ref.id && q.name === p.name)) {
+        err.textContent = "Participants changed. Pick the mention again."; return;
+      }
+      const token = "@" + p.name + " ";
+      ta.setRangeText(token, start, end, "end");
+      spans = shiftMentions(spans, edited, ta.value, ta.selectionStart).kept;
+      spans.push({ start, name: p.name, ref: p.ref });
+      edited = ta.value;
+      ta.focus();
+    } }, "@" + p.name + " · " + p.role));
+    fill(picker, options.length ? options : el("p", { class: "hint" }, "No matching participants."));
+    picker.hidden = false;
+    ta.setAttribute("aria-expanded", "true");
+  }
+  const mention = conv && el("button", { type: "button", class: "btn", "aria-label": "Mention someone in edit",
+    "aria-keyshortcuts": "Control+2 Meta+2", onclick: () => { ta.focus(); showPicker(true); } }, "@");
+  ta.addEventListener("keydown", e => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (conv && e.code === "Digit2" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+      e.preventDefault(); showPicker(true); return;
+    }
+    if (picker.hidden) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePicker(); }
+    else if (options.length && ["ArrowUp", "ArrowDown"].includes(e.key)) {
+      e.preventDefault();
+      options[active].setAttribute("aria-pressed", "false");
+      active = (active + (e.key === "ArrowUp" ? -1 : 1) + options.length) % options.length;
+      options[active].setAttribute("aria-pressed", "true");
+      options[active].scrollIntoView({ block: "nearest" });
+    } else if (options.length && e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault(); options[active].click();
+    } else if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) closePicker();
+  });
+  ta.addEventListener("click", closePicker);
+  box.addEventListener("focusout", e => { if (e.relatedTarget && !box.contains(e.relatedTarget)) closePicker(); });
+  ta.addEventListener("input", e => {
     if (stale) return;
-    const r = shiftMentions(spans, edited, ta.value);
+    // A replacement or a synthetic input can leave the caret at the end
+    // even when only a prefix changed. Preserve unchanged suffix mentions.
+    const typed = !e.isComposing && ["insertText", "deleteContentBackward", "deleteContentForward"].includes(e.inputType);
+    const r = shiftMentions(spans, edited, ta.value, typed ? ta.selectionStart : undefined);
     spans = r.kept; edited = ta.value;
+    if (!e.isComposing) showPicker();
     if (r.dropped.length) err.textContent = r.dropped.map(s => "@" + s.name).join(", ") + " is no longer an exact mention; the text stays.";
   });
   ta.addEventListener("paste", e => {
@@ -5475,7 +5878,7 @@ function editInPlace(m, conv, bubble, rebased = null) {
     if (!current()) { err.textContent = "Workspace changed. Reopen this edit there."; return; }
     const preCheck = checkRevision();
     if (preCheck.stale) { enterStale(preCheck.live, preCheck.reason); return; }
-    const encoded = encodeMentions(ta.value, spans).trim();
+    const encoded = encodeMentions(ta.value, spans, false).trim();
     const limitErr = editOverLimit(draftFiles);
     if (limitErr) { err.textContent = limitErr; return; }
     if (!encoded && !draftFiles.length) {
@@ -5571,9 +5974,9 @@ function editInPlace(m, conv, bubble, rebased = null) {
     status.textContent = "Reloaded the latest version. Review text and attachments before saving.";
   }
   renderEditFiles();
-  box.append(...present([field, fileList, addInput, replaceInput,
+  box.append(...present([field, picker, fileList, addInput, replaceInput,
     (m.kind === "question" || m.kind === "task") && el("p", { class: "hint" }, "Editing changes the text and files shown here and on their devices. What their agent already received stays as sent; nothing runs again."),
-    el("div", { class: "edit-actions" }, saveBtn, reloadBtn, cancelBtn, attachBtn), status, err]));
+    el("div", { class: "edit-actions" }, saveBtn, reloadBtn, cancelBtn, mention, attachBtn), status, err]));
   if (existingFilesEl) existingFilesEl.hidden = true;
   if (p) p.replaceWith(box);
   else if (existingFilesEl) existingFilesEl.before(box);
@@ -5583,7 +5986,7 @@ function editInPlace(m, conv, bubble, rebased = null) {
 
 function deleteDialog(m, conv) {
   dialog({ title: "Delete this message?", ok: "Delete",
-    body: [el("div", { class: "quote" }, collapsedText(shownText(m)) || "(files only)"),
+    body: [el("div", { class: "quote delete-preview" }, collapsedText(shownWithoutMarker(shownText(m))) || "(files only)"),
       el("p", {}, "It is removed here and on devices that can read deletions. Anyone who already read it, saved its files or gave it to an agent keeps what they have; nothing that is running is stopped."),
       (m.kind === "question" || m.kind === "task") && el("p", { class: "hint" }, "What was sent to their agent stays on record under Details.")],
     run: async () => { await control("delete", controlRef(m, conv)); } });
@@ -5694,7 +6097,9 @@ function execState(m, t) {
   const native = nativeActivity(e.detail);
   const local = (m.actions || []).includes("cancel") && (m.detail || m.job_detail);
   const activity = !local && e.state === "running" && !e.stale && !m.stop?.pending && !m.stop?.result ? native : null;
-  const detail = !native && e.detail && (blockerWord[e.detail] || e.detail); // retain unrelated bounded reasons
+  const detail = e.state === "not_run"
+    ? (e.detail === "not run: the agent left the chat" ? "the agent left the chat" : Object.hasOwn(blockerWord, e.detail) && blockerWord[e.detail])
+    : !native && e.detail && (blockerWord[e.detail] || e.detail);
   const text = word + " on " + e.host + (e.state === "running" && e.at ? " since " + when(e.at) : "") + (detail ? ": " + detail : "");
   return el("span", { class: "exec " + e.state + (e.stale ? " stale" : ""), title: "Asserted by " + e.host + (e.at ? " at " + new Date(e.at).toLocaleString() : "") },
     e.state === "running" && !e.stale && el("span", {class: "working-dots", "aria-hidden": "true"}, "···"), text, activity && " · ", activity, e.stale && el("span", { class: "exec-stale" }, " · last known " + (e.at ? ago(e.at) : "earlier") + ", not confirmed now"),
@@ -6674,7 +7079,7 @@ function keepDraft() {
   if (state.draftKey === null) return;
   const text = mediaDraft.value();
   if (text || state.answering || state.dmReply || state.dmAgent || state.deviceAgentID || state.replyReceiver || state.replyReceiverHost || state.files.length) {
-    state.drafts[state.draftKey] = { text, origin:state.dm?{kind:"dm",id:state.dm}:{kind:"thread",id:state.thread,binding:state.data?directBinding(state.data):undefined}, ...(state.dm?{topic:topicSelections[state.dm]||"",newTopic:!!topicFresh[state.dm]}:{}), kind: kindValue(), answering: state.answering, reply: state.dmReply, plain_reply: !!state.dmReply && !!state.dmPlainReply, agent: state.dmAgent, agent_id: state.dm ? "" : state.deviceAgentID || "", files: state.files, typedFor: state.typedFor, mentions: validMentions(state.mentions, text), reply_receiver: state.replyReceiver, ...(state.replyReceiverHost ? { reply_receiver_host: state.replyReceiverHost } : {}) };
+    state.drafts[state.draftKey] = { text, origin:state.dm?{kind:"dm",id:state.dm,person:state.dmData?.peer?.person}:{kind:"thread",id:state.thread,binding:state.data?directBinding(state.data):undefined}, ...(state.dm?{topic:topicSelections[state.dm]||"",newTopic:!!topicFresh[state.dm]}:{}), kind: kindValue(), answering: state.answering, reply: state.dmReply, plain_reply: !!state.dmReply && !!state.dmPlainReply, agent: state.dmAgent, agent_id: state.dm ? "" : state.deviceAgentID || "", files: state.files, typedFor: state.typedFor, mentions: validMentions(state.mentions, text), reply_receiver: state.replyReceiver, ...(state.replyReceiverHost ? { reply_receiver_host: state.replyReceiverHost } : {}) };
   }
   else delete state.drafts[state.draftKey];
 }
@@ -7184,6 +7589,32 @@ function renderProfile(o) {
     p && el("button", { type: "button", class: "btn", onclick: () => { $("settings").close(); devicesDialog(); } }, "Manage your devices"));
 }
 
+// Refresh the program list only. Keep unsaved names and folders in place.
+function installOptions(harnesses, host, route, update) {
+  const links = el("div", { class: "setup-links" });
+  const status = el("p", { role: "status", class: "hint" });
+  const refresh = el("button", { type: "button", class: "btn", onclick: async () => {
+    if (refresh.disabled || currentHost !== host || !links.isConnected) return;
+    refresh.disabled = true;
+    status.textContent = "Checking installed programs…";
+    try {
+      const view = await api(route, undefined, host);
+      if (!alive || host !== currentHost || !links.isConnected) return;
+      if (!view.harnesses || view.local === false) throw Error("Installed programs unavailable.");
+      update(view.harnesses);
+      draw(view.harnesses);
+      status.textContent = "Programs checked.";
+    } catch (e) { status.textContent = e.message; }
+    finally { refresh.disabled = false; }
+  } }, "Check again");
+  function draw(list) {
+    const install = list.map(h => installLink(root.ownerDocument, h)).filter(Boolean);
+    fill(links, install, install.length > 0 && refresh, status);
+  }
+  draw(harnesses || []);
+  return links;
+}
+
 // renderResponder is the Agent settings: which harness answers here, or
 // none, from GET /api/responder; a change goes through POST /api/responder
 // and shows exactly what the daemon says back. A browser device has no
@@ -7206,9 +7637,6 @@ async function renderResponder() {
     return;
   }
   if (!currentView()) return;
-  const found = (r.harnesses || []).filter((h) => h.found);
-  const options = [{ value: "manual", label: "No automatic answers: questions and tasks wait for me" },
-    ...(r.harnesses || []).map((h) => ({ value: h.name, label: h.name + (h.found ? " · installed" : " · not found on this computer"), disabled: !h.found }))];
   const current = !r.chosen ? "" : r.manual ? "manual" : r.harness;
   const dir = el("input", { type: "text", id: "responder-dir", value: r.dir || "", placeholder: "Folder it works in (absolute path)" });
   const err = el("p", { class: "error", role: "alert" });
@@ -7224,21 +7652,31 @@ async function renderResponder() {
       renderResponder();
     } catch (e) { if (currentView()) err.textContent = e.message; }
   };
+  const choices = el("div", { class: "responder-choice", role: "radiogroup", "aria-label": "Your agent" });
+  const absent = el("p", { class: "hint" }, "No supported agent program was found on this computer's PATH as AgentNet runs it.");
+  function programs(list) {
+    const selected = choices.querySelector("input:checked")?.value || current;
+    const options = [{ value: "manual", label: "No automatic answers: questions and tasks wait for me" },
+      ...list.map(h => ({ value: h.name, label: h.name + (h.found ? " · installed" : " · not found on this computer"), disabled: !h.found }))];
+    fill(choices, options.map(o =>
+      el("label", { class: o.disabled ? "off" : "" }, el("input", { type: "radio", name: "responder", value: o.value, checked: o.value === selected, disabled: o.disabled,
+        onchange: () => { if (o.value === "manual") save("manual"); } }), " ", o.label)));
+    absent.hidden = list.some(h => h.found);
+  }
+  programs(r.harnesses || []);
   fill(box,
     el("h3", {}, "Answers for you"), ownModelReport(state.overview?.me.address),ownModelReports(),
     el("p", {}, !r.chosen ? "Nothing chosen yet" + (r.problem ? ": " + r.problem : ".") : r.manual ? "No automatic responder: everything waits for you."
       : r.harness + " answers approved questions and runs accepted tasks in " + r.dir + (r.ready ? "." : ". Not ready: " + (r.problem || "check the folder and the program."))),
-    el("div", { class: "responder-choice", role: "radiogroup", "aria-label": "Your agent" }, options.map((o) =>
-      el("label", { class: o.disabled ? "off" : "" }, el("input", { type: "radio", name: "responder", value: o.value, checked: o.value === current, disabled: o.disabled,
-        onchange: () => { if (o.value === "manual") save("manual"); } }), " ", o.label))),
+    choices, installOptions(r.harnesses, host, "/api/responder", programs),
     el("label", { class: "field-label", for: "responder-dir" }, "Works in"), dir,
     el("p", { class: "hint" }, "Requests from other people start in this folder. Your own sessions stay as they are. Tasks usually change files here, within your normal permissions."),
     el("div", { class: "detail-actions" }, el("button", { type: "button", class: "btn primary", onclick: () => {
       const chosen = box.querySelector('input[name="responder"]:checked');
-      if (!chosen) { err.textContent = "Choose an agent, or no automatic answers."; return; }
+      if (!chosen || chosen.disabled) { err.textContent = "Choose an agent, or no automatic answers."; return; }
       save(chosen.value);
     } }, "Save")),
-    !found.length && el("p", { class: "hint" }, "No supported agent program was found on this computer's PATH as AgentNet runs it."),
+    absent,
     err);
   await renderNamedAgents("", host, gen);
 }
@@ -7288,19 +7726,25 @@ async function renderNamedAgents(note = "", host = currentHost, gen = state.gen,
   };
   const edit = entry => {
     const r = entry && entry.responder;
-    const harness = el("select", { id: "named-harness" }, el("option", { value: "" }, "Choose installed program"),
-      (view.harnesses || []).map(h => el("option", { value: h.name, disabled: !h.found, selected: r && r.harness === h.name }, h.name + (h.found ? " · found" : " · not found"))));
+    const harness = el("select", { id: "named-harness" });
+    const programs = list => {
+      const selected = harness.value || r?.harness;
+      fill(harness, el("option", { value: "" }, "Choose installed program"),
+        list.map(h => el("option", { value: h.name, disabled: !h.found, selected: selected === h.name }, h.name + (h.found ? " · found" : " · not found"))));
+      view.harnesses = list;
+    };
+    programs(view.harnesses || []);
     const dir = el("input", { type: "text", id: "named-dir", value: r && r.dir || "", placeholder: "Absolute working folder" });
     const label = !entry && el("input", { type: "text", id: "named-label", maxlength: "64", autocomplete: "off" });
     const records = (view.agents || []).map(a => a.record);
     dialog({ title: entry ? "Configure " + namedAgentLabel(entry.record.id, view.host, records) : "Create an agent on this computer", ok: "Save agent",
       body: [entry ? el("p", { title: entry.record.id + " · " + view.host }, catalogLabel(entry.record, records)) : [el("label", { for: "named-label", class: "field-label" }, "Agent name"), label],
-        el("label", { for: "named-harness", class: "field-label" }, "Local program"), harness,
+        el("label", { for: "named-harness", class: "field-label" }, "Local program"), harness, installOptions(view.harnesses, host, "/api/agents", programs),
         el("label", { for: "named-dir", class: "field-label" }, "Works in"), dir,
         el("p", { class: "hint" }, "Choose the program and folder this agent works in. Saving also tries to make it available to others. Installed program and folder checks do not test sign-in or model availability. Saving does not run the agent."),
         entry && el("p", { class: "hint" }, "Its context files (and any time limit you set) are kept.")],
       run: async () => {
-        if (!harness.value || !dir.value.trim() || (!entry && !label.value.trim())) throw new Error("Choose an installed program, an absolute working folder and a display label for a new agent.");
+        if (!harness.value || harness.selectedOptions[0]?.disabled || !dir.value.trim() || (!entry && !label.value.trim())) throw new Error("Choose an installed program, an absolute working folder and a display label for a new agent.");
         await change({ action: entry ? "update" : "create", ...(entry ? { id: entry.record.id } : { label: label.value.trim() }), harness: harness.value, dir: dir.value.trim() });
       } });
   };
@@ -7496,10 +7940,11 @@ async function renderAppControls() {
   paint();
 }
 
+let refreshConnection = () => {};
 function settingsTab(name) {
   appControlsRender++;
   if (name === "profile" || name === "device") renderAppControls();
-  if (name === "notifications") ensureTyping().then(ui => { if (ui) ui.showSettings(); });
+  if (name === "notifications") { void refreshConnection(); ensureTyping().then(ui => { if (ui) ui.showSettings(); }); }
   if (name === "device") { renderResponder(); renderAssistantSetup(); }
   if (name === "storage") { renderStorage(); renderFileStorage(); }
   for (const key of ["profile", "appearance", "notifications", "device", "storage"]) $("settings-" + key).hidden = key !== name;
@@ -7617,7 +8062,7 @@ function start() {
     root.addEventListener("click", (e) => { if (hold.swallows(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, capture);
     root.addEventListener("contextmenu", (e) => {
       const d = menuOf(e.target);
-      if (!d || !matchMedia("(pointer: coarse)").matches) return;
+      if (!d) return;
       e.preventDefault(); if (!hold.active() && !d.open) openMenu(d);
     }, on);
     root.addEventListener("keydown", (e) => {
@@ -7646,6 +8091,10 @@ function start() {
   for (const b of root.querySelectorAll("[data-settings]")) b.addEventListener("click", () => settingsTab(b.dataset.settings));
   for (const b of root.querySelectorAll("[data-theme]")) b.addEventListener("click", () => setTheme(b.dataset.theme));
   $("settings-notifications").append($("notify-line"));
+  refreshConnection = androidConnection(host.android, $("settings-notifications"));
+  if (host.android?.onVisibility) cleanups.push(host.android.onVisibility(visible => {
+    if (visible && $("settings").open && !$("settings-notifications").hidden) void refreshConnection();
+  }));
   renderInstalledInterfaces();
   if (currentHost.onSkinsChange) cleanups.push(currentHost.onSkinsChange(renderInstalledInterfaces));
   if (currentHost.manageLocalSkins) cleanups.push(currentHost.manageLocalSkins($("local-interfaces")) || (() => {}));

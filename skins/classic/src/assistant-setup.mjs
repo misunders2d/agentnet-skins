@@ -4,6 +4,7 @@
 // (GET /api/folders). Only a host offering can_create accepts a child name.
 
 // Installation guidance comes from this execution host, never the user agent.
+export const installHint = 'After installing, choose Check again. If the installer added a new folder to PATH, restart AgentNet on that computer so it can see the change.';
 export function installLink(doc, h) {
  if (!h?.install?.os || !h.install.url || h.found || h.detected) return null;
  let url;
@@ -51,7 +52,7 @@ export function agentStatus(h,catalog) {
  if(ready.length)return{word:'Ready',sentence:ready.map(a=>a.record.label).join(', ')+' is set up for chats, questions and approved tasks.'};
  if(agents.length)return{word:'Needs attention',sentence:agents.map(a=>a.record.label+': '+(a.responder?.problem||'It cannot start on this computer.')).join(' ')};
  if((catalog?.harnesses||[]).some(x=>x.name===h.id&&x.found))return{word:'Needs setup',sentence:'Choose a name and working folder for its agent.'};
- if(!h.detected)return{word:'Not found',sentence:'Not installed on this computer.'};
+ if(!h.detected)return{word:'Not found',sentence:'AgentNet could not find this program on this computer.'};
  if(!h.supported||!(catalog?.harnesses||[]).some(x=>x.name===h.id&&x.found))return{word:'Unavailable',sentence:'An AgentNet agent cannot run with this tool here yet.'};
  return{word:'Needs setup',sentence:'Choose a name and working folder for its agent.'};
 }
@@ -162,7 +163,11 @@ export async function mountAssistantSetup({ root, api, isCurrent = () => true, i
    }
   });
   create.disabled = !!state.creating;
-  field.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); create.click(); } };
+  field.onkeydown = e => {
+   if (e.isComposing) return;
+   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endBrowse(); }
+   if (e.key === 'Enter') { e.preventDefault(); create.click(); }
+  };
   const problem = node('p', state.problem, 'setup-error'); problem.setAttribute('role', 'alert');
   group.append(field, create, problem);
   if (state.creating) {
@@ -248,9 +253,10 @@ export async function mountAssistantSetup({ root, api, isCurrent = () => true, i
      list.append(config);
     }
    }
+   if (list.querySelector('.setup-install')) list.append(node('p', installHint, 'setup-note'));
    card.append(list, node('p', selected().length + ' selected', 'setup-count'));
    card.append(node('p', 'Review your agent setup. It grants no history or task permissions.', 'setup-note'));
-   const actions = node('div', '', 'setup-actions'); const cancel = button('Back to settings', close); cancel.disabled = busy; const next = button(busy ? 'Reading changes…' : 'Review changes', reviewSelection, true); next.disabled = busy || !!folders?.creating || !selected().length; const refresh = button('Check again', returned); refresh.disabled = busy || statusRead;
+   const actions = node('div', '', 'setup-actions'); const cancel = button('Back to settings', close); cancel.disabled = busy; const next = button(busy ? 'Reading changes…' : 'Review changes', reviewSelection, true); next.disabled = busy || !!folders?.creating || !selected().length; const refresh = button('Check again', returned); refresh.disabled = busy || statusRead === statusGeneration;
    actions.append(cancel, refresh, next); card.append(actions);
   } else if (stage === 'review' || stage === 'saved') {
    const rows = stage === 'review' ? review.harnesses.filter(h => chosen.has(h.id)) : view.harnesses.filter(h => chosen.has(h.id));
@@ -270,17 +276,26 @@ export async function mountAssistantSetup({ root, api, isCurrent = () => true, i
   root.replaceChildren(card); if (focus) heading.focus({ preventScroll: true });
  }
  draw();
- let statusRead = false;
+ let statusRead;
  const stop = () => { doc.defaultView?.removeEventListener('focus', returned); doc.removeEventListener?.('visibilitychange', returned); if (focusStops.get(doc) === stop) focusStops.delete(doc); };
  const ready = () => current() && !busy && (stage === 'choose' || stage === 'saved');
  const returned = async () => {
   if (!current()) { stop(); return; }
-  if (doc.visibilityState === 'hidden' || !ready() || statusRead) return;
-  statusRead = true; error.textContent = ""; draw();
-  const generation = statusGeneration;
-  try { const next = await call(); const nextCatalog=next.local===false?null:await agentAPI(); if (ready() && generation === statusGeneration) { view = next; catalog=nextCatalog; draw(); } }
-  catch (e) { if (ready() && generation === statusGeneration) { error.textContent = 'Setup status could not be refreshed: ' + e.message + ' Check again.'; draw(); } }
-  finally { statusRead = false; if (ready() && generation === statusGeneration) draw(); }
+  if (doc.visibilityState === 'hidden' || !ready() || statusRead === statusGeneration) return;
+  const generation = statusRead = statusGeneration;
+  error.textContent = ''; draw();
+  const fresh = () => ready() && generation === statusGeneration;
+  try {
+   const next = await call();
+   if (!fresh()) return;
+   const nextCatalog = next.local === false ? null : await agentAPI();
+   if (fresh()) { view = next; catalog = nextCatalog; }
+  } catch (e) {
+   if (fresh()) error.textContent = 'Setup status could not be refreshed: ' + e.message + ' Check again.';
+  } finally {
+   if (statusRead === generation) statusRead = undefined;
+   if (fresh()) draw();
+  }
  };
  if (!isBrowser) { doc.defaultView?.addEventListener('focus', returned); doc.addEventListener?.('visibilitychange', returned); focusStops.set(doc, stop); }
  return { refresh: choose, dispose: stop };

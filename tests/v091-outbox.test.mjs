@@ -366,7 +366,17 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
    assert.equal(await page.locator('#body').inputValue(),'Current unsent text');
    await currentRow.getByText('Delete draft…').click();await button('Delete draft').click();
    assert.equal(await page.locator('#body').inputValue(),'');
-   for(const change of ['scope','person','group','reply','agent','topic','empty','reading','interrupted']){
+   // The redirected view now binds the reply to an exact answered question.
+   // Nothing in the original draft chose an agent. An explicit plain reply
+   // must stay plain, an ambiguous implicit continuation must stay in Drafts.
+   await page.evaluate(()=>{
+    const pid='d'.repeat(32), host={...f.dm.peer,fingerprint:f.agent.host_key};
+    f.dm.agents=[{pid,host,agent_id:f.agentID,can_ask:true,tasks_from:[],shared:[],state:'active',topic:f.topic}];
+    const request={...f.original,id:'3'.repeat(32),pid,kind:'question',dir:'out',from:fixture.state.overview.me.address,
+     target:{...host,agent_id:f.agentID},exec:{host:host.address,state:'answered'}};
+    f.dm.messages=[request,{...f.original,pid,reply_to:request.id}];
+   });
+   for(const change of ['scope','person','group','reply','agent','topic','empty','reading','interrupted','implicit']){
     await earlier.waitFor();
     await page.evaluate(change=>{
      f.savedView=structuredClone(f.dm);
@@ -374,6 +384,7 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
      if(change==='person')f.dm.peer={...f.dm.peer,person:'different'};
      if(change==='group')f.dm.kind='group';
      if(change==='reply')f.dm.messages=[];
+     if(change==='implicit')delete fixture.state.drafts['dm:'+f.conv].plain_reply;
      if(change==='agent')fixture.state.drafts['dm:'+f.conv].agent='missing';
      if(change==='topic')f.dm.topics=[];
      if(['empty','reading','interrupted'].includes(change)){
@@ -384,16 +395,16 @@ test('standalone global Outbox keeps compact schedules, exact drafts and persona
     await earlier.click();
     await dialog.getByText(/Your draft stays here, unsent/).waitFor();
     assert(await page.evaluate(()=>!app.querySelector('#body').value&&fixture.state.drafts['dm:'+f.conv].files[0].file===f.dmFile));
-    await page.evaluate(()=>{f.dm=f.savedView;delete fixture.state.drafts['dm:'+f.conv].agent;fixture.state.drafts['dm:'+f.conv].files.length=2;});
+    await page.evaluate(()=>{f.dm=f.savedView;fixture.state.drafts['dm:'+f.conv].plain_reply=true;delete fixture.state.drafts['dm:'+f.conv].agent;fixture.state.drafts['dm:'+f.conv].files.length=2;});
     await button('Back to Drafts').click();
    }
    await earlier.click();await dialog.waitFor({state:'hidden'});
    assert.deepEqual(await page.evaluate(()=>{
     const state=fixture.state;
-    return {current:state.dm===f.dm.id,topic:fixture.topicSelections[f.dm.id]===f.topic,reply:state.dmReply?.id===f.original.id,
+    return {plain:!state.dmAgent&&state.dmPlainReply,current:state.dm===f.dm.id,topic:fixture.topicSelections[f.dm.id]===f.topic,reply:state.dmReply?.id===f.original.id,
      body:app.querySelector('#body').value,file:state.files[0]?.file===f.dmFile&&state.files[1]?.file===f.nativeFile,staged:!!state.files[0]?.staged,
      source:!!state.drafts['dm:'+f.conv],sent:f.calls.some(c=>/\/(send|ask)$/.test(c.path))};
-   }),{current:true,topic:true,reply:true,body:'Exact named-topic draft',file:true,staged:false,source:false,sent:false});
+   }),{plain:true,current:true,topic:true,reply:true,body:'Exact named-topic draft',file:true,staged:false,source:false,sent:false});
    await open();
    // Dedicated view closes with native Escape and returns focus to its nav opener.
    await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert(await page.locator('#nav-outbox').evaluate(b=>b.getRootNode().activeElement===b));

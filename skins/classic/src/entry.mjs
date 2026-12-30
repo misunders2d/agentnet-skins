@@ -1,5 +1,5 @@
 import { mediaFromText, mountMediaPicker,splitMediaDraft,mediaText,mediaSummary,motionButton,isAnimatedImageBytes,draftPicture,mountAnimation} from './media-picker.mjs';
-import {installLink} from './assistant-setup.mjs';
+import {installHint, installLink} from './assistant-setup.mjs';
 import {watchVisibleRows} from './visible-rows.mjs';
 import {nativeActivityDetail} from './native-activity.mjs';
 import {mountVideoFile,videoFileName} from './video-file.mjs';
@@ -1360,6 +1360,10 @@ function draftFitsDM(draft, view, topic) {
  const refs = validMentions(draft.mentions, draft.text);
  if (refs.length !== (draft.mentions || []).length) return false;
  const agents = new Set([...refs.flatMap(mentionAgentPIDs), ...(draft.agent ? [draft.agent] : [])]);
+ // A new live reply can derive an agent from its ancestry. A recovered
+ // draft must never acquire an agent the saved draft did not address.
+ if (draft.reply && !draft.plain_reply && !agents.size &&
+     replyFollowupAgent(view, topic, state.overview.me, draft.reply.id)) return false;
  for (const pid of agents) {
   const found = (view.agents || []).filter(a => a.pid === pid);
   if (found.length !== 1 || !found[0].can_ask ||
@@ -1576,40 +1580,55 @@ function androidConnection(android, panel) {
   const section = el("section", { class: "connection-settings", "aria-label": "Connection" });
   let ticket = 0, saving = false;
   const status = el("div", { role: "status" }), error = el("p", { role: "alert", class: "error" });
+  const retry = el("button", { type: "button", class: "btn", hidden: true, onclick: () => refresh() }, "Retry connection settings");
   const toggle = el("input", { type: "checkbox", disabled: true, onchange: async () => {
     if (saving) return;
+    const requested = toggle.checked;
     saving = toggle.disabled = true;
     ++ticket;
     error.textContent = "";
     fill(status, "Changing background connection…");
-    try { await android.setConnection(toggle.checked); }
-    catch { error.textContent = "Could not change the background connection. Check the saved choice."; }
-    finally { saving = false; void refresh(); }
+    try { await android.setConnection(requested); }
+    catch { /* Read back the saved preference even if the write failed. */ }
+    finally { saving = false; void refresh(requested); }
   } });
-  async function refresh() {
+  async function refresh(requested) {
     if (!alive || saving) return;
     const read = ++ticket;
+    retry.hidden = true;
+    error.textContent = "";
+    if (toggle.disabled) fill(status, "Reading Android connection settings…");
     try {
       const value = await android.connection?.();
       if (!alive || read !== ticket) return;
-      toggle.checked = value?.enabled === true;
-      toggle.disabled = typeof value?.enabled !== "boolean" || !android.setConnection;
+      if (typeof value?.enabled !== "boolean") throw Error("Missing saved preference");
+      toggle.checked = value.enabled;
+      toggle.indeterminate = false;
+      toggle.disabled = !android.setConnection;
+      if (requested !== undefined && value.enabled !== requested)
+        error.textContent = requested ? "Background connection stayed off. Check app notification permission and try again." :
+          "Could not turn off the background connection. Try again.";
+      const service = { starting: "Background service starting.", active: "Background service active.",
+        stopped: "Background service stopped.", failed: "Background service failed. Try again." };
       fill(status,
-        el("p", {}, typeof value?.enabled !== "boolean" ? "Saved preference unknown." :
-          value.enabled ? "Background connection requested." : "Background connection turned off."),
+        el("p", {}, value.enabled ? "Background connection requested." : "Background connection turned off."),
+        el("p", {}, Object.hasOwn(service, value.service) ? service[value.service] : "Background service status unknown."),
         el("p", {}, value?.restricted === true ? "Android restricts background activity. Allow background usage in App battery usage." :
           value?.restricted === false ? "Android reports no background restriction." : "Background restriction unknown."),
         el("p", {}, value?.ignoring_optimizations === true ? "Exempt from battery optimization." :
           value?.ignoring_optimizations === false ? "Battery optimization may delay sync." : "Battery optimization status unknown."),
-        el("p", {}, value?.app_notifications === false ? "App notifications are blocked. Allow notifications for AgentNet to see alerts." :
+        el("p", {}, value?.app_notifications === false ? "App notifications are blocked. To enable the background connection, open Android Settings → Apps → AgentNet → Notifications → Allow notifications." :
           value?.app_notifications === true ? "App notifications allowed." : "App notification permission unknown."),
-        el("p", {}, value?.channel_enabled === false ? "The Background connection notification is hidden." :
+        el("p", {}, value.channel_registered === false ? "Background connection notification category not created yet." :
+          value.channel_enabled === false ? "The Background connection notification is hidden." :
           value?.channel_enabled === true ? "Background connection notification category enabled." : "Background connection category status unknown."),
-        value?.badging && el("p", {}, "This category can show a dot without any unread messages."));
+        value.channel_registered !== false && value.badging && el("p", {}, "This category can show a dot without any unread messages."));
     } catch {
       if (!alive || read !== ticket) return;
-      toggle.disabled = true;
-      fill(status, "Could not read Android connection settings. Check Android App info.");
+      toggle.disabled = toggle.indeterminate = true;
+      retry.hidden = false;
+      fill(status);
+      error.textContent = "Could not read Android connection settings. Check Android App info.";
     }
   }
   function shortcut(label, method, steps) {
@@ -1627,8 +1646,9 @@ function androidConnection(android, panel) {
   }
   section.append(el("h3", {}, "Connection"),
     el("label", {}, toggle, " Stay connected in the background"),
-    el("p", { class: "hint" }, "Allow background usage in Android App info. Force-stopping AgentNet stops sync until you reopen it. The connection notification has a Stop button. Hiding it does not stop sync. Turning off Chat activity hides message alerts while messages can still arrive."),
-    status, error,
+    el("p", { class: "hint" }, "Allow app notifications to enable background connection. Chat activity controls message alerts only. Allow background usage in Android App info. Force-stopping AgentNet stops sync until you reopen it."),
+    el("p", { class: "hint" }, "The service status cannot confirm sync or delivery. Hiding the Background connection notification leaves the setting on. Tap Stop on the notification to turn it off."),
+    status, error, retry,
     shortcut("App battery settings", "connectionAppSettings", "Open Android Settings → Apps → AgentNet → App battery usage → Allow background usage."),
     shortcut("Background notification settings", "connectionSettings", "Open Android Settings → Apps → AgentNet → Notifications → Background connection."),
     shortcut("Chat activity settings", "notificationSettings", "Open Android Settings → Apps → AgentNet → Notifications → Chat activity."));
@@ -7039,7 +7059,7 @@ function cancelReply() { setAnswering(null); setDMReply(null); setDMAgent(null);
 
 // setDMReply chooses the message of the open DM a new message replies to
 // (or none). It is part of that DM's draft and never crosses to another.
-function setDMReply(m, plain = false, fragment = m?.fragment) {
+function setDMReply(m, plain = false, fragment = m?.fragment, savedAgent) {
   if (m && (dmVisitor() || m.excerpt_pid)) return;
   if (state.dmReplyAgent && state.dmAgent === state.dmReplyAgent && m?.id !== state.dmReply?.id) { state.dmAgent = null; if (humanGroup()) refreshTyping(); } // it came only from the earlier Reply
   state.dmReplyAgent = null;
@@ -7049,7 +7069,9 @@ function setDMReply(m, plain = false, fragment = m?.fragment) {
   // A Reply on an agent's answer or clarification continues that exact
   // request, as in Comic; removing the assistant (×) keeps an ordinary reply.
   const derived = m && !plain && !state.dmAgent && !state.answering && !topicFresh[state.dm] && !selectedAgentPIDs(undefined, undefined, null).length && replyFollowupAgent(state.dmData,topicSelections[state.dm]||"",state.overview?.me,m.id);
-  if (derived) {
+  // Live Reply may infer the target. On restore, even null is a saved
+  // choice. Only an exact match can retain the Reply-linked assistant.
+  if (derived && (savedAgent === undefined || savedAgent === derived)) {
     state.dmAgent = state.dmReplyAgent = derived;
     if (kindValue() === "message") setKind("question");
     if (humanGroup()) refreshTyping();
@@ -7104,7 +7126,7 @@ function restoreDraft(key, t) {
   setAnswering(m || null);
   // A DM's reply target comes back only if that message is in this DM.
   const r = state.dm && d && d.reply && t.messages.find((x) => x.id === d.reply.id);
-  setDMReply(r || null, !!(d && d.plain_reply), d?.reply?.fragment);
+  setDMReply(r || null, !!(d && d.plain_reply), d?.reply?.fragment, d?.agent || null);
   // An agent target comes back as it was, even when that agent cannot be
   // asked any more: the person, not a dismissal, moves the text elsewhere.
   // Reload snapshots retain exact mention refs even when the old single-
@@ -7591,28 +7613,38 @@ function renderProfile(o) {
 
 // Refresh the program list only. Keep unsaved names and folders in place.
 function installOptions(harnesses, host, route, update) {
+  let generation = 0;
   const links = el("div", { class: "setup-links" });
   const status = el("p", { role: "status", class: "hint" });
   const refresh = el("button", { type: "button", class: "btn", onclick: async () => {
     if (refresh.disabled || currentHost !== host || !links.isConnected) return;
+    const read = ++generation;
     refresh.disabled = true;
     status.textContent = "Checking installed programs…";
     try {
       const view = await api(route, undefined, host);
-      if (!alive || host !== currentHost || !links.isConnected) return;
+      if (read !== generation || !alive || host !== currentHost || !links.isConnected) return;
       if (!view.harnesses || view.local === false) throw Error("Installed programs unavailable.");
       update(view.harnesses);
       draw(view.harnesses);
       status.textContent = "Programs checked.";
-    } catch (e) { status.textContent = e.message; }
-    finally { refresh.disabled = false; }
+    } catch (e) { if (read === generation) status.textContent = e.message; }
+    finally { if (read === generation) refresh.disabled = false; }
   } }, "Check again");
   function draw(list) {
     const install = list.map(h => installLink(root.ownerDocument, h)).filter(Boolean);
-    fill(links, install, install.length > 0 && refresh, status);
+    fill(links, install, install.length > 0 && el("p", { class: "hint" }, installHint), install.length > 0 && refresh, status);
   }
   draw(harnesses || []);
-  return links;
+  // Saving supersedes any program lookup started in this form.
+  async function save(write) {
+    const id = ++generation;
+    refresh.disabled = true;
+    status.textContent = "";
+    try { return await write(); }
+    finally { if (id === generation) refresh.disabled = false; }
+  }
+  return { links, save };
 }
 
 // renderResponder is the Agent settings: which harness answers here, or
@@ -7645,7 +7677,7 @@ async function renderResponder() {
     err.textContent = "";
     try {
       if (!currentView()) throw new Error("Workspace changed. Reopen Agent settings there.");
-      const res = await api("/api/responder", body, host);
+      const res = await programsUI.save(() => api("/api/responder", body, host));
       if (!currentView()) return;
       announce(res.note || "Saved.");
       await loadOverview();
@@ -7664,11 +7696,12 @@ async function renderResponder() {
     absent.hidden = list.some(h => h.found);
   }
   programs(r.harnesses || []);
+  const programsUI = installOptions(r.harnesses, host, "/api/responder", programs);
   fill(box,
     el("h3", {}, "Answers for you"), ownModelReport(state.overview?.me.address),ownModelReports(),
     el("p", {}, !r.chosen ? "Nothing chosen yet" + (r.problem ? ": " + r.problem : ".") : r.manual ? "No automatic responder: everything waits for you."
       : r.harness + " answers approved questions and runs accepted tasks in " + r.dir + (r.ready ? "." : ". Not ready: " + (r.problem || "check the folder and the program."))),
-    choices, installOptions(r.harnesses, host, "/api/responder", programs),
+    choices, programsUI.links,
     el("label", { class: "field-label", for: "responder-dir" }, "Works in"), dir,
     el("p", { class: "hint" }, "Requests from other people start in this folder. Your own sessions stay as they are. Tasks usually change files here, within your normal permissions."),
     el("div", { class: "detail-actions" }, el("button", { type: "button", class: "btn primary", onclick: () => {
@@ -7734,18 +7767,19 @@ async function renderNamedAgents(note = "", host = currentHost, gen = state.gen,
       view.harnesses = list;
     };
     programs(view.harnesses || []);
+    const programsUI = installOptions(view.harnesses, host, "/api/agents", programs);
     const dir = el("input", { type: "text", id: "named-dir", value: r && r.dir || "", placeholder: "Absolute working folder" });
     const label = !entry && el("input", { type: "text", id: "named-label", maxlength: "64", autocomplete: "off" });
     const records = (view.agents || []).map(a => a.record);
     dialog({ title: entry ? "Configure " + namedAgentLabel(entry.record.id, view.host, records) : "Create an agent on this computer", ok: "Save agent",
       body: [entry ? el("p", { title: entry.record.id + " · " + view.host }, catalogLabel(entry.record, records)) : [el("label", { for: "named-label", class: "field-label" }, "Agent name"), label],
-        el("label", { for: "named-harness", class: "field-label" }, "Local program"), harness, installOptions(view.harnesses, host, "/api/agents", programs),
+        el("label", { for: "named-harness", class: "field-label" }, "Local program"), harness, programsUI.links,
         el("label", { for: "named-dir", class: "field-label" }, "Works in"), dir,
         el("p", { class: "hint" }, "Choose the program and folder this agent works in. Saving also tries to make it available to others. Installed program and folder checks do not test sign-in or model availability. Saving does not run the agent."),
         entry && el("p", { class: "hint" }, "Its context files (and any time limit you set) are kept.")],
       run: async () => {
         if (!harness.value || harness.selectedOptions[0]?.disabled || !dir.value.trim() || (!entry && !label.value.trim())) throw new Error("Choose an installed program, an absolute working folder and a display label for a new agent.");
-        await change({ action: entry ? "update" : "create", ...(entry ? { id: entry.record.id } : { label: label.value.trim() }), harness: harness.value, dir: dir.value.trim() });
+        await programsUI.save(() => change({ action: entry ? "update" : "create", ...(entry ? { id: entry.record.id } : { label: label.value.trim() }), harness: harness.value, dir: dir.value.trim() }));
       } });
   };
   const records = (view.agents || []).map(a => a.record);
@@ -8092,9 +8126,11 @@ function start() {
   for (const b of root.querySelectorAll("[data-theme]")) b.addEventListener("click", () => setTheme(b.dataset.theme));
   $("settings-notifications").append($("notify-line"));
   refreshConnection = androidConnection(host.android, $("settings-notifications"));
-  if (host.android?.onVisibility) cleanups.push(host.android.onVisibility(visible => {
-    if (visible && $("settings").open && !$("settings-notifications").hidden) void refreshConnection();
-  }));
+  const refreshOpenConnection = () => {
+    if (alive && $("settings").open && !$("settings-notifications").hidden) void refreshConnection();
+  };
+  if (host.android?.onVisibility) cleanups.push(host.android.onVisibility(visible => { if (visible) refreshOpenConnection(); }));
+  if (host.android?.onConnectionChange) cleanups.push(host.android.onConnectionChange(refreshOpenConnection));
   renderInstalledInterfaces();
   if (currentHost.onSkinsChange) cleanups.push(currentHost.onSkinsChange(renderInstalledInterfaces));
   if (currentHost.manageLocalSkins) cleanups.push(currentHost.manageLocalSkins($("local-interfaces")) || (() => {}));

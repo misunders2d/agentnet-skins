@@ -98,6 +98,7 @@ const host={version:1,platform:android?'android':new URL(location).searchParams.
   if(f.setup && ["/api/agents","/api/responder","/api/assistant-setup","/api/folders"].some(path=>p.startsWith(path)))return f.setup(p,b);
   if(p==='/api/message/edit'||p==='/api/message/delete'){f.controls.push({p,b:structuredClone(b)});return {note:'Saved'};}
   if(p.startsWith('/api/overview')){
+   f.overviewReads=(f.overviewReads||0)+1;
    if(f.holdOverview)await new Promise(resolve=>{f.releaseOverview=resolve;});
    return structuredClone(overview);
   }
@@ -130,6 +131,7 @@ const host={version:1,platform:android?'android':new URL(location).searchParams.
   return {};
  }};
 f.android=host.android;
+if(android)host.android.onConnectionChange=fn=>{f.connectionChanged=fn;return()=>{delete f.connectionChanged;};};
 if(new URL(location).searchParams.has('online')){
  let active=true, configured=true;
  const listeners=new Set(),notify=()=>listeners.forEach(l=>l());
@@ -160,7 +162,8 @@ if(new URL(location).searchParams.has('online')){
 const base='/skin/'+skin+'/',manifest=await(await fetch(base+'skin.json')).json();
 if(manifest.document){const style=new CSSStyleSheet();style.replaceSync((await(await fetch(base+manifest.document)).text()).replaceAll('url(m/','url('+base+'m/'));document.adoptedStyleSheets=[style]}
 const shadow=document.querySelector('#skin').attachShadow({mode:'open'}),style=new CSSStyleSheet();style.replaceSync(await(await fetch(base+manifest.style)).text());shadow.adoptedStyleSheets=[style];const root=document.createElement('div');root.className='skin-root';shadow.append(root);
-await(await import(base+manifest.entry)).mount(root,host);window.ready=true;
+const entry=await import(base+manifest.entry);
+await entry.mount(root,host);f.unmount=()=>entry.unmount(root);window.ready=true;
 `;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1');
@@ -1118,21 +1121,26 @@ test('MEL-961 MEL-962 Classic install guidance, refresh and nested folder creati
  await setup.getByRole('button',{name:'Set up your agents'}).click();
  const checkLink=async root=>{
   assert.equal(await root.locator('.setup-install').count(),1);
+  await root.getByText(/new folder to PATH, restart AgentNet/).waitFor();
   assert.equal(await root.getByRole('link',{name:'Install Codex for Windows'}).getAttribute('href'),'https://example.test/windows');
  };
  await checkLink(setup);
  await setup.getByLabel('Set up Pi').check();
  await setup.getByLabel('Choose working folder for Pi').click();
  const name=setup.getByLabel('New folder name'), create=setup.getByText('Create folder',{exact:true});
+ await name.fill('cancelled');await name.press('Escape');
+ assert(await setup.getByLabel('Choose working folder for Pi').evaluate(n=>n.getRootNode().activeElement===n));
+ await setup.getByLabel('Choose working folder for Pi').click();
  for(const [value,msg] of [['../x','Enter one'],['.hidden','Enter one'],['taken','Already exists'],['locked','No permission']]){
-  await name.fill(value); await create.click(); await setup.getByText(msg).waitFor();
+  await name.fill(value); await name.press('Enter'); await setup.getByText(msg).waitFor();
   assert.equal(await name.inputValue(),value);
+  assert(await name.evaluate(n=>n.getRootNode().activeElement===n));
  }
  for(const [value,path] of [['sub','/work/sub'],['child','/work/sub/child']]){
   await name.fill(value); await create.click(); await setup.getByText(path,{exact:true}).waitFor();
   assert.equal(await setup.getByText('No folder chosen yet').count(),1);
  }
- assert.deepEqual(await page.evaluate(()=>fixture.folders),['/work',{path:'/work',name:'taken'},{path:'/work',name:'locked'},{path:'/work',name:'sub'},'/work/sub',{path:'/work/sub',name:'child'},'/work/sub/child']);
+ assert.deepEqual(await page.evaluate(()=>fixture.folders),['/work','/work',{path:'/work',name:'taken'},{path:'/work',name:'locked'},{path:'/work',name:'sub'},'/work/sub',{path:'/work/sub',name:'child'},'/work/sub/child']);
  await setup.getByText('Use this folder').click();
  for(const action of ['Up','Cancel']){
   await setup.getByLabel('Change working folder for Pi').click();
@@ -1164,16 +1172,77 @@ test('MEL-961 MEL-962 Classic install guidance, refresh and nested folder creati
  await checkLink(page.locator('#dialog'));
  await page.locator('#named-label').fill('Local helper');
  await page.evaluate(()=>{fixture.installed=true;});
- await page.locator('#dialog').getByText('Check again').click();
+ await page.locator('#dialog').getByRole('button',{name:'Check again',exact:true}).click();
  assert.equal(await page.locator('#named-label').inputValue(),'Local helper');
  await page.locator('#named-harness').selectOption('codex');
  await page.locator('#dialog-cancel').click();
- await page.locator('#responder').getByText('Check again').click();
+ await page.locator('#responder').getByRole('button',{name:'Check again',exact:true}).click();
  await page.locator('#responder input[value=codex]').check();
- await setup.getByText('Check again').click();
+ // A background overview update must not invalidate an explicit read.
+ await page.evaluate(()=>{
+  const api=fixture.setup;
+  fixture.setup=async(p,b)=>{
+   if(p==='/api/assistant-setup'&&!b)await new Promise(resolve=>{fixture.releaseInstall=resolve;});
+   return api(p,b);
+  };
+ });
+ await setup.getByRole('button',{name:'Check again',exact:true}).click();
+ await page.evaluate(()=>{fixture.before=fixture.overviewReads;fixture.refresh();});
+ await page.waitForFunction(()=>fixture.overviewReads>fixture.before);
+ await page.evaluate(()=>fixture.releaseInstall());
  await setup.getByLabel('Set up Codex').check();
  assert.equal(await setup.locator('.setup-install').count(),0);
  await setup.getByText('/work/sub/child',{exact:true}).waitFor();
+ // Reviewing a newer choice supersedes a held read even after coming back.
+ await setup.getByLabel('Set up Codex').uncheck();
+ const refresh=setup.getByRole('button',{name:'Check again',exact:true});
+ await refresh.click();
+ await setup.getByText('Review changes',{exact:true}).click();
+ await setup.getByText('Your selection',{exact:true}).click();
+ assert(await refresh.isEnabled());
+ await page.evaluate(async()=>{fixture.installed=false;fixture.releaseInstall();await new Promise(r=>requestAnimationFrame(r));});
+ assert(await setup.getByLabel('Set up Codex').isEnabled());
+ await setup.getByText('/work/sub/child',{exact:true}).waitFor();
+}));
+
+test('MEL-961 a held program check cannot overwrite a newer responder save', () => classicFixture({},async page=>{
+ await page.evaluate(()=>{
+  const installed={name:'pi',found:true}, codex={name:'codex',found:false,install:{os:'Linux',url:'https://example.test/linux'}};
+  fixture.setup=async(p,b)=>{
+   if(p==='/api/responder'){
+    if(b){
+     fixture.saved=b;
+     await new Promise(resolve=>{fixture.finishSave=resolve;});
+     return {note:'Saved.'};
+    }
+    if(fixture.holdCheck){
+     fixture.holdCheck=false;
+     await new Promise(resolve=>{fixture.finishCheck=resolve;});
+     return {harnesses:[{...codex,found:true}]};
+    }
+    return {chosen:!!fixture.saved,ready:true,...fixture.saved,harnesses:[installed,codex]};
+   }
+   return {local:true,harnesses:[],agents:[]};
+  };
+ });
+ await page.locator('#settings-btn').click();
+ await page.locator('#settings-tab-device').click();
+ await page.getByText('Default answers and permissions').click();
+ const box=page.locator('#responder'),pi=box.locator('input[value=pi]');
+ await pi.check();
+ await box.locator('#responder-dir').fill('/work/pi');
+ await page.evaluate(()=>{fixture.holdCheck=true;});
+ await box.getByRole('button',{name:'Check again',exact:true}).click();
+ await box.getByText('Checking installed programs…').waitFor();
+ await box.getByText('Save',{exact:true}).click();
+ await page.waitForFunction(()=>fixture.finishSave);
+ await page.evaluate(async()=>{fixture.finishCheck();await new Promise(r=>requestAnimationFrame(r));});
+ assert(await pi.isChecked());
+ assert(await box.locator('input[value=codex]').isDisabled());
+ assert.deepEqual(await page.evaluate(()=>fixture.saved),{harness:'pi',dir:'/work/pi'});
+ await page.evaluate(()=>fixture.finishSave());
+ await box.getByText(/pi answers approved questions/).waitFor();
+ assert.equal(await box.locator('#responder-dir').inputValue(),'/work/pi');
 }));
 
 test('MEL-971 Android settings distinguish sync from visibility and refresh on return', () =>
@@ -1200,6 +1269,43 @@ test('MEL-971 Android settings distinguish sync from visibility and refresh on r
  await page.evaluate(()=>fixture.apply());
  await section.getByText('Background connection turned off.').waitFor();
  await section.getByText('Background restriction unknown.').waitFor();
+ await section.getByText('Background service status unknown.').waitFor();
+ const toggle=section.getByRole('checkbox'), error=section.locator('[role=alert]');
+ const signal=flags=>page.evaluate(value=>{fixture.flags=value;fixture.connectionChanged();},flags);
+ await signal({enabled:false,service:'failed',channel_registered:false,channel_enabled:false,app_notifications:false});
+ await section.getByText('Background service failed').waitFor();
+ await section.getByText('category not created yet').waitFor();
+ assert.equal(await section.getByText('notification is hidden').count(),0);
+ await page.evaluate(()=>{fixture.android.setConnection=async()=>({enabled:false});});
+ await toggle.tap();
+ await error.filter({hasText:'stayed off'}).waitFor();
+ assert.equal(await toggle.isChecked(),false);
+ await signal({enabled:true,service:'starting'});
+ await section.getByText('Background service starting.').waitFor();
+ assert.equal(await error.textContent(),'');
+ await page.evaluate(()=>{
+  fixture.android.connection=()=>new Promise(resolve=>{fixture.finishRead=()=>resolve({enabled:false,service:'failed'});});
+  fixture.connectionChanged();
+  fixture.android.connection=async()=>fixture.flags;
+ });
+ await signal({enabled:true,service:'active'});
+ await section.getByText('Background service active.').waitFor();
+ await page.evaluate(()=>fixture.finishRead());
+ assert(await toggle.isChecked());
+ await signal({enabled:false,service:'stopped'});
+ await section.getByText('Background service stopped.').waitFor();
+ assert.equal(await toggle.isChecked(),false);
+ await page.evaluate(()=>{fixture.android.connection=async()=>{throw Error('read failed');};fixture.connectionChanged();});
+ await error.filter({hasText:'Could not read'}).waitFor();
+ assert(await toggle.isDisabled());
+ assert.equal(await section.getByText('Background service stopped.').count(),0);
+ await page.evaluate(()=>{fixture.android.connection=async()=>({enabled:true,service:'active',app_notifications:true});});
+ await section.getByText('Retry connection settings').tap();
+ await section.getByText('Background service active.').waitFor();
+ assert.equal(await error.textContent(),'');
+ assert(await toggle.isEnabled());
+ await page.evaluate(()=>fixture.unmount());
+ assert.equal(await page.evaluate(()=>!!fixture.connectionChanged),false);
 }));
 
 test('MEL-966 Classic shows one corner then the approved bar in both themes', () => classicFixture({}, async page=>{
